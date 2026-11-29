@@ -9,8 +9,8 @@ android {
         applicationId = "com.sajeev.firewall"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "2.0"
+        versionCode = 100 + (System.getenv("GITHUB_RUN_NUMBER") ?: "0").toInt()
+        versionName = "3." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")
     }
     buildTypes {
         release {
