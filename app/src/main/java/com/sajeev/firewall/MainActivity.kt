@@ -23,6 +23,10 @@ class MainActivity : Activity() {
     private var query = ""
     private lateinit var master: Switch
     private lateinit var adapter: BaseAdapter
+    private lateinit var status: TextView
+    private val prefListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { p, k ->
+        if (k == "status") runOnUiThread { status.text = "Status: " + p.getString(k, "Off") }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -41,9 +45,13 @@ class MainActivity : Activity() {
             setOnCheckedChangeListener { _, on -> if (on) enable() else disable() }
         }
         root.addView(master)
+        status = TextView(this).apply { text = "Status: " + Rules.status(this@MainActivity); textSize = 15f }
+        root.addView(status)
+        getSharedPreferences("rules", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(prefListener)
 
         root.addView(TextView(this).apply {
-            text = "Tick an app's Wi-Fi or Data box to BLOCK its internet on that network."
+            text = "Tick an app's Wi-Fi or Data box to BLOCK its internet on that network. " +
+                "Then force-stop that app (or reopen it) so old connections are dropped."
             setPadding(0, px(4), 0, px(8))
         })
 
@@ -115,6 +123,14 @@ class MainActivity : Activity() {
                 .sortedBy { it.label.lowercase() }
             runOnUiThread { all = apps; filter() }
         }.start()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Keep the switch honest: if the VPN permission was revoked, show it off.
+        val on = Rules.isEnabled(this) && VpnService.prepare(this) == null
+        if (master.isChecked != on) master.isChecked = on
+        status.text = "Status: " + Rules.status(this)
     }
 
     private fun filter() {

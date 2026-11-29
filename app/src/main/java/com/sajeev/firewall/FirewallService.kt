@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.VpnService
 import android.os.ParcelFileDescriptor
 import android.util.Log
@@ -24,9 +25,15 @@ class FirewallService : VpnService() {
     private var onWifi: Boolean? = null
     private lateinit var cm: ConnectivityManager
 
+    // Watch only real (non-VPN) networks. Watching the "default" network was
+    // wrong: once our own tunnel is up it IS the default network, so mobile
+    // data was mis-detected as Wi-Fi and the Data rules were never applied.
     private val netCallback = object : ConnectivityManager.NetworkCallback() {
-        override fun onCapabilitiesChanged(n: Network, caps: NetworkCapabilities) {
-            val wifi = !caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
+        override fun onAvailable(n: Network) = check()
+        override fun onLost(n: Network) = check()
+        override fun onCapabilitiesChanged(n: Network, caps: NetworkCapabilities) = check()
+        private fun check() {
+            val wifi = currentIsWifi()
             if (wifi != onWifi) { onWifi = wifi; rebuild() }
         }
     }
@@ -34,12 +41,16 @@ class FirewallService : VpnService() {
     override fun onCreate() {
         super.onCreate()
         cm = getSystemService(ConnectivityManager::class.java)
-        cm.registerDefaultNetworkCallback(netCallback)
+        val req = NetworkRequest.Builder()
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+            .build()
+        cm.registerNetworkCallback(req, netCallback)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
-            stopTunnel(); stopSelf(); return START_NOT_STICKY
+            Rules.setStatus(this, "Off"); stopTunnel(); stopSelf(); return START_NOT_STICKY
         }
         rebuild()
         return START_STICKY
@@ -65,7 +76,7 @@ class FirewallService : VpnService() {
 
         val newTun = try { b.establish() } catch (e: Exception) {
             Log.e(TAG, "establish failed", e); null
-        } ?: run { stopSelf(); return }
+        } ?: run { Rules.setStatus(this, "Error: could not start VPN"); stopSelf(); return }
 
         stopTunnel()
         tun = newTun
@@ -77,12 +88,18 @@ class FirewallService : VpnService() {
                 }
             } catch (_: Exception) { }
         }.apply { isDaemon = true; start() }
+        Rules.setStatus(this, "ACTIVE on ${if (wifi) "Wi-Fi" else "Mobile data"} — blocking ${blocked.size} app(s)")
         Log.i(TAG, "Active on ${if (wifi) "Wi-Fi" else "mobile"}, blocking ${blocked.size} apps")
     }
 
-    private fun currentIsWifi(): Boolean {
-        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return true
-        return !caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
+    /** True if a real Wi-Fi (or Ethernet) network is connected; VPNs ignored. */
+    @Suppress("DEPRECATION")
+    private fun currentIsWifi(): Boolean = cm.allNetworks.any { n ->
+        val c = cm.getNetworkCapabilities(n) ?: return@any false
+        !c.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+            c.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            (c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                c.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))
     }
 
     private fun installed(pkg: String) = try {
@@ -95,7 +112,7 @@ class FirewallService : VpnService() {
         tun = null
     }
 
-    override fun onRevoke() { Rules.setEnabled(this, false); stopTunnel(); stopSelf() }
+    override fun onRevoke() { Rules.setEnabled(this, false); Rules.setStatus(this, "Stopped (another VPN took over)"); stopTunnel(); stopSelf() }
 
     override fun onDestroy() {
         try { cm.unregisterNetworkCallback(netCallback) } catch (_: Exception) { }

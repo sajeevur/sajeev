@@ -11,6 +11,9 @@ object Rules {
     fun isEnabled(c: Context) = p(c).getBoolean("enabled", false)
     fun setEnabled(c: Context, on: Boolean) = p(c).edit().putBoolean("enabled", on).apply()
 
+    fun status(c: Context) = p(c).getString("status", "Off")!!
+    fun setStatus(c: Context, s: String) = p(c).edit().putString("status", s).apply()
+
     fun blocked(c: Context, wifi: Boolean): Set<String> =
         p(c).getStringSet(if (wifi) "wifi" else "mobile", emptySet())!!.toSet()
 
