@@ -49,6 +49,7 @@ object ActivityLog {
         }
         val pm = ctx.packageManager
         val pkg = if (uid >= 0) pm.getPackagesForUid(uid)?.firstOrNull() else null
+        if (pkg != null) Recent.touch(ctx, pkg, now)
         val label = when {
             pkg != null -> try {
                 pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
@@ -104,5 +105,27 @@ object ActivityLog {
             .setContentIntent(open)
             .build()
         try { nm.notify(NOTIF_ID, n) } catch (_: SecurityException) { }
+    }
+}
+
+/** Remembers when each app last tried to connect (survives restarts). */
+object Recent {
+    private const val PREFS = "recent"
+    private const val DAY = 24 * 3600 * 1000L
+    private val mem = HashMap<String, Long>()
+
+    fun touch(c: Context, pkg: String, t: Long) {
+        synchronized(mem) {
+            if (t - (mem[pkg] ?: 0L) < 60_000) return // write at most once a minute per app
+            mem[pkg] = t
+        }
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putLong(pkg, t).apply()
+    }
+
+    /** package → last attempt time, only for the last 24 hours. */
+    fun last24h(c: Context): Map<String, Long> {
+        val cutoff = System.currentTimeMillis() - DAY
+        return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).all
+            .mapNotNull { (k, v) -> (v as? Long)?.takeIf { it >= cutoff }?.let { k to it } }.toMap()
     }
 }

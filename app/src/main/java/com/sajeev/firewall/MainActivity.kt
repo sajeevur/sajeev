@@ -44,6 +44,8 @@ class MainActivity : Activity() {
 
     private var all = listOf<AppItem>()
     private var shown = listOf<AppItem>()
+    private var rows = listOf<Any>()          // String = section header, AppItem = app
+    private var recent = mapOf<String, Long>()
     private var groups = listOf<Group>()
     private var showSystem = false
     private var query = ""
@@ -196,10 +198,19 @@ class MainActivity : Activity() {
         appsPanel.addView(sysRow)
         val appsList = ListView(this).apply { divider = null; dividerHeight = 0; isVerticalScrollBarEnabled = false; isFastScrollEnabled = true; selector = android.graphics.drawable.ColorDrawable(0) }
         appsAdapter = object : BaseAdapter() {
-            override fun getCount() = shown.size
-            override fun getItem(i: Int) = shown[i]
+            override fun getCount() = rows.size
+            override fun getItem(i: Int) = rows[i]
+            override fun getViewTypeCount() = 2
+            override fun getItemViewType(i: Int) = if (rows[i] is String) 1 else 0
+            override fun isEnabled(i: Int) = rows[i] !is String
             override fun getItemId(i: Int) = i.toLong()
-            override fun getView(i: Int, convert: View?, parent: ViewGroup?): View = appRow(shown[i], convert)
+            override fun getView(i: Int, convert: View?, parent: ViewGroup?): View {
+                val r = rows[i]
+                if (r is String) return (convert as? TextView ?: text("", 13f, cSub, true).apply {
+                    setPadding(px(6), px(14), 0, px(6)); isAllCaps = true; letterSpacing = 0.06f
+                }).also { it.text = r }
+                return appRow(r as AppItem, convert)
+            }
         }
         appsList.adapter = appsAdapter
         appsPanel.addView(appsList, lp(MATCH, 0, 1f))
@@ -327,7 +338,9 @@ class MainActivity : Activity() {
         h.item = item
         h.icon.setImageDrawable(item.icon)
         h.name.text = item.label
-        h.pkg.text = item.pkg
+        val t = recent[item.pkg]
+        if (t != null) { h.pkg.text = "Tried to connect · ${ago(t)}"; h.pkg.setTextColor(cRed) }
+        else { h.pkg.text = item.pkg; h.pkg.setTextColor(cSub) }
         styleChip(h.wifi, "Wi-Fi", allowedCached(true, item.pkg))
         styleChip(h.data, "Data", allowedCached(false, item.pkg))
         return (h.icon.parent.parent as View)
@@ -537,6 +550,7 @@ class MainActivity : Activity() {
         logAdapter.notifyDataSetChanged()
         updateStats()
         if (currentTab == 2) buildCharts()
+        if (currentTab == 0 && Recent.last24h(this).keys != recent.keys) filter()
     }
 
     // ---------- summary + charts ----------
@@ -681,10 +695,15 @@ class MainActivity : Activity() {
     }
 
     private fun filter() {
+        recent = Recent.last24h(this)
         shown = all.filter {
-            (showSystem || !it.system) &&
+            (showSystem || !it.system || it.pkg in recent) &&
                 (query.isBlank() || it.label.contains(query, true) || it.pkg.contains(query, true))
         }
+        val rec = shown.filter { it.pkg in recent }.sortedByDescending { recent[it.pkg] }
+        rows = if (rec.isEmpty()) listOf<Any>("All apps · ${shown.size}") + shown
+            else listOf<Any>("Recent · last 24 hours · ${rec.size}") + rec +
+                listOf<Any>("All apps · ${shown.size}") + shown
         appsAdapter.notifyDataSetChanged()
     }
 
