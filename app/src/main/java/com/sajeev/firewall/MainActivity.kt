@@ -53,6 +53,8 @@ class MainActivity : Activity() {
     private var query = ""
     private var logQuery = ""
     private var chartQuery = ""
+    /** The three search boxes (Apps, Activity, Charts) share one text. */
+    private val searchBoxes = arrayOfNulls<EditText>(3)
     private var shownGroups = listOf<Group>()
     private lateinit var summaryHint: TextView
     /** Charts/Summary range: 0 = today, 1 = last 24 hours, 2 = last 7 days. */
@@ -258,6 +260,7 @@ class MainActivity : Activity() {
             })
         }
         clear.setOnClickListener { search.setText("") }
+        searchBoxes[0] = search
         searchBar.addView(search, lp(0, WRAP, 1f))
         searchBar.addView(clear)
         appsPanel.addView(searchBar)
@@ -315,7 +318,7 @@ class MainActivity : Activity() {
             }
         })
         logPanel.addView(logTop)
-        logPanel.addView(searchField("Search apps in activity") { logQuery = it; refreshLog() },
+        logPanel.addView(searchField("Search apps in activity", 1) { logQuery = it; refreshLog() },
             lp(MATCH, WRAP).apply { bottomMargin = px(6) })
         logEmpty = text("No blocked connections yet.\nBlocked attempts will appear here.", 14f, cSub).apply {
             gravity = Gravity.CENTER; setPadding(0, px(40), 0, px(40))
@@ -339,7 +342,7 @@ class MainActivity : Activity() {
         chartsPanel = ScrollView(this).apply { visibility = View.GONE; isVerticalScrollBarEnabled = false }
         chartsBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, 0, px(16)) }
         val chartsWrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        chartsWrap.addView(searchField("Filter charts by app") { chartQuery = it; buildCharts() },
+        chartsWrap.addView(searchField("Filter charts by app", 2) { chartQuery = it; buildCharts() },
             lp(MATCH, WRAP).apply { bottomMargin = px(10) })
         chartsWrap.addView(chartsBox)
         chartsPanel.addView(chartsWrap)
@@ -605,6 +608,9 @@ class MainActivity : Activity() {
     private fun showTab(logTab: Boolean) = selectTab(if (logTab) 1 else 0)
 
     private fun selectTab(n: Int) {
+        // Carry the search text from the tab we're leaving to the one we open.
+        val q = searchBoxes.getOrNull(currentTab)?.text?.toString() ?: ""
+        searchBoxes.getOrNull(n)?.let { if (it.text.toString() != q) { it.setText(q); it.setSelection(q.length) } }
         currentTab = n
         appsPanel.visibility = if (n == 0) View.VISIBLE else View.GONE
         logPanel.visibility = if (n == 1) View.VISIBLE else View.GONE
@@ -849,6 +855,19 @@ class MainActivity : Activity() {
             }.setNegativeButton("Cancel", null).show()
     }
 
+    /** Undo an allowed address: it goes back to being blocked for blocked apps. */
+    private fun askBlockIp(ip: String) {
+        AlertDialog.Builder(this).setTitle("Block $ip again?")
+            .setMessage("$ip is currently allowed for all apps. Blocking it removes it from the allowed list, " +
+                "so blocked apps can't reach it any more.")
+            .setPositiveButton("Block address") { _, _ ->
+                Rules.setIpAllowed(this, ip, false); restartIfOn()
+                Toast.makeText(this, "$ip blocked", Toast.LENGTH_SHORT).show()
+            }
+            .setNeutralButton("Look up…") { _, _ -> lookupOnline(ip) }
+            .setNegativeButton("Cancel", null).show()
+    }
+
     private fun askTrace() {
         val et = EditText(this).apply { hint = "IP or hostname, e.g. 8.8.8.8"; isSingleLine = true }
         AlertDialog.Builder(this).setTitle("Trace route")
@@ -859,9 +878,16 @@ class MainActivity : Activity() {
 
     /** Live trace: one row per hop with its IP, time and country. */
     private fun traceDialog(target: String) {
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(px(18), px(8), px(18), px(8)) }
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(px(20), px(8), px(20), px(8)) }
         val status = text("Tracing… (up to 30 hops, about 2 s each when a hop doesn't answer)", 12f, cSub).apply { setPadding(0, 0, 0, px(8)) }
         box.addView(status)
+        val hdr = LinearLayout(this).apply { setPadding(0, px(4), 0, px(4)) }
+        hdr.addView(text("#", 11f, cSub, true).apply { gravity = Gravity.END }, lp(px(24), WRAP))
+        hdr.addView(text("ADDRESS", 11f, cSub, true).apply { setPadding(px(10), 0, 0, 0) }, lp(0, WRAP, 1f))
+        hdr.addView(text("COUNTRY", 11f, cSub, true), lp(px(64), WRAP))
+        hdr.addView(text("TIME", 11f, cSub, true).apply { gravity = Gravity.END }, lp(px(64), WRAP))
+        box.addView(hdr)
+        box.addView(View(this).apply { setBackgroundColor(cLine) }, lp(MATCH, px(1)))
         var running = true
         val dlg = AlertDialog.Builder(this).setTitle("Route to $target")
             .setView(ScrollView(this).apply { addView(box) })
@@ -872,15 +898,21 @@ class MainActivity : Activity() {
                 Trace.run(target) { h ->
                     if (h.ip != null) any = true
                     runOnUiThread {
-                        val where = when {
-                            h.ip == null -> "*  no answer"
-                            else -> "${h.ip}   ${GeoIp.flag(h.country)} ${h.country ?: "?"}   ${h.ms ?: "?"} ms"
-                        }
-                        box.addView(text("${h.n.toString().padStart(2)}.  $where", 13f, if (h.reached) cGreen else cText,
-                            h.reached).apply {
-                            typeface = android.graphics.Typeface.MONOSPACE; setPadding(0, px(5), 0, px(5))
+                        val col = if (h.reached) cGreen else if (h.ip == null) cSub else cText
+                        val r = LinearLayout(this).apply {
+                            gravity = Gravity.CENTER_VERTICAL; setPadding(0, px(7), 0, px(7))
                             if (h.ip != null) setOnClickListener { lookupOnline(h.ip) }
-                        })
+                        }
+                        r.addView(text("${h.n}", 13f, cSub, true).apply { gravity = Gravity.END }, lp(px(24), WRAP))
+                        r.addView(text(h.ip ?: "* no answer", 13f, col, h.reached).apply {
+                            setPadding(px(10), 0, px(6), 0); isSingleLine = true; ellipsize = TextUtils.TruncateAt.MIDDLE
+                        }, lp(0, WRAP, 1f))
+                        r.addView(text(if (h.ip == null) "" else "${GeoIp.flag(h.country)} ${h.country ?: "?"}", 13f, col),
+                            lp(px(64), WRAP))
+                        r.addView(text(if (h.ip == null) "" else "${h.ms ?: "?"} ms", 13f, col).apply { gravity = Gravity.END },
+                            lp(px(64), WRAP))
+                        box.addView(r)
+                        box.addView(View(this).apply { setBackgroundColor(cLine) }, lp(MATCH, px(1)))
                     }
                     running
                 }
@@ -898,6 +930,7 @@ class MainActivity : Activity() {
         if (Build.VERSION.SDK_INT < 33) {
             Toast.makeText(this, "Allowing single addresses needs Android 13 or newer.", Toast.LENGTH_LONG).show(); return
         }
+        if (e.ip in Rules.allowedIps(this)) { askBlockIp(e.ip); return }
         AlertDialog.Builder(this)
             .setTitle("Allow ${e.ip}?")
             .setMessage("${GeoIp.flag(e.country)} ${e.country ?: "Unknown country"}\n\n" +
@@ -999,7 +1032,7 @@ class MainActivity : Activity() {
     }
 
     /** Rounded search box with fixed icon and a clear button. */
-    private fun searchField(hint: String, onChange: (String) -> Unit): LinearLayout {
+    private fun searchField(hint: String, slot: Int, onChange: (String) -> Unit): LinearLayout {
         val bar = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL; background = round(cCard, 22); setPadding(px(14), 0, px(6), 0)
         }
@@ -1017,6 +1050,7 @@ class MainActivity : Activity() {
             })
         }
         clear.setOnClickListener { et.setText("") }
+        searchBoxes[slot] = et
         bar.addView(et, lp(0, WRAP, 1f)); bar.addView(clear)
         return bar
     }
@@ -1108,8 +1142,10 @@ class MainActivity : Activity() {
         line(es.groupBy { it.port }.map { (p, v) -> "$p (${if (v.first().proto == 17) "UDP" else "TCP"}) × ${hits(v)}" }.joinToString(" · "))
         val b = AlertDialog.Builder(this).setTitle(title)
             .setView(ScrollView(this).apply { addView(box) }).setNegativeButton("Close", null)
-        if (ip != null && first != null && ip !in Rules.allowedIps(this))
-            b.setPositiveButton("Allow address…") { _, _ -> askAllowIp(first) }
+        if (ip != null && first != null) {
+            if (ip in Rules.allowedIps(this)) b.setPositiveButton("Block address…") { _, _ -> askBlockIp(ip) }
+            else b.setPositiveButton("Allow address…") { _, _ -> askAllowIp(first) }
+        }
         if (ip != null) b.setNeutralButton("Look up…") { _, _ -> lookupOnline(ip) }
         b.show()
     }
