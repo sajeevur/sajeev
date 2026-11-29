@@ -149,19 +149,17 @@ object ActivityLog {
         nm.createNotificationChannel(
             NotificationChannel(CHANNEL, "Blocked activity summary", NotificationManager.IMPORTANCE_LOW)
         )
-        val top: List<Pair<String, Int>>
-        val t: Int
-        synchronized(this) {
-            top = counts.entries.sortedByDescending { it.value }.map { it.key to it.value }
-            t = total
+        // One line: which apps were blocked in the last hour (newly installed apps marked "new").
+        val hourAgo = System.currentTimeMillis() - 3600_000L
+        val recent = synchronized(this) { entries.filter { it.time >= hourAgo && it.pkg != null } }
+        if (recent.isEmpty()) { nm.cancel(NOTIF_ID); return }
+        val pm = ctx.packageManager
+        val dayAgo = System.currentTimeMillis() - 24 * 3600_000L
+        val apps = recent.groupBy { it.pkg!! }.entries.sortedByDescending { e -> e.value.maxOf { it.time } }.map { (pkg, v) ->
+            val fresh = try { pm.getPackageInfo(pkg, 0).firstInstallTime >= dayAgo } catch (_: Exception) { false }
+            v.first().label + if (fresh) " (new)" else ""
         }
-        if (top.isEmpty()) return
-        val names = top.take(3).joinToString(", ") { it.first } +
-            if (top.size > 3) " +${top.size - 3} more" else ""
-        val style = Notification.InboxStyle()
-            .setBigContentTitle("$t blocked attempts · ${top.size} app(s)")
-        top.take(6).forEach { (n, c) -> style.addLine("$n — $c") }
-        if (top.size > 6) style.setSummaryText("+${top.size - 6} more apps")
+        val line = apps.take(4).joinToString(", ") + if (apps.size > 4) " +${apps.size - 4}" else ""
         val open = PendingIntent.getActivity(
             ctx, 0,
             Intent(ctx, MainActivity::class.java).putExtra("tab", "log").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
@@ -169,11 +167,10 @@ object ActivityLog {
         )
         val n = Notification.Builder(ctx, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_lock_lock)
-            .setContentTitle("Firewall blocked $t attempts")
-            .setContentText(names)
-            .setStyle(style)
-            .setNumber(t)
+            .setContentTitle("Blocked in last hour: $line")
             .setOnlyAlertOnce(true)
+            .setShowWhen(true)
+            .setTimeoutAfter(3600_000L)          // disappears if nothing new is blocked for an hour
             .setContentIntent(open)
             .build()
         try { nm.notify(NOTIF_ID, n) } catch (_: SecurityException) { }
