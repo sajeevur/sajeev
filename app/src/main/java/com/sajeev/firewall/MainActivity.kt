@@ -570,6 +570,18 @@ class MainActivity : Activity() {
             setPadding(0, 0, 0, px(8))
         })
         box.addView(destTable(dests, clickable = true))
+        if (g.pkg != null && DataUsage.hasAccess(this)) {
+            val du = text("", 12.5f, cText).apply { setPadding(0, px(12), 0, px(4)) }
+            box.addView(du)
+            val pkg = g.pkg; val start = rangeStart()
+            Thread {
+                val v = DataUsage.query(this, start, System.currentTimeMillis())[pkg]
+                runOnUiThread {
+                    du.text = "Data used (${rangeNames[range]}): " + if (v == null) "none" else
+                        "${DataUsage.fmt(v.total)} · Wi-Fi ${DataUsage.fmt(v.wifi)} · Mobile ${DataUsage.fmt(v.mobile)}"
+                }
+            }.start()
+        }
         scroll.addView(box)
         val b = AlertDialog.Builder(this).setTitle(g.label).setView(scroll).setNegativeButton("Close", null)
         if (g.pkg != null) b.setPositiveButton("Allow / block app…") { _, _ -> askAllow(g) }
@@ -704,6 +716,57 @@ class MainActivity : Activity() {
         return v
     }
 
+    private fun appLabel(pkg: String): String =
+        all.firstOrNull { it.pkg == pkg }?.label ?: try {
+            packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
+        } catch (_: Exception) { pkg }
+
+    /** Charts card: top apps by data used in the selected range (Android network stats). */
+    private fun dataUsageSection() {
+        val sec = section("Data usage", "Wi-Fi + mobile data per app · from Android's stats (updates every few minutes)")
+        if (!DataUsage.hasAccess(this)) {
+            sec.addView(text("To show data used by each app, allow Usage access for Firewall. " +
+                "Nothing leaves your phone.", 13f, cText).apply { setPadding(0, px(8), 0, px(8)) })
+            sec.addView(text("Allow Usage access ›", 14f, cAccent, true).apply {
+                setPadding(0, px(6), 0, px(4))
+                setOnClickListener { try { startActivity(DataUsage.settingsIntent()) } catch (_: Exception) { } }
+            })
+            return
+        }
+        val loading = text("Loading…", 13f, cSub).apply { setPadding(0, px(8), 0, 0) }
+        sec.addView(loading)
+        val start = rangeStart(); val end = System.currentTimeMillis()
+        Thread {
+            val u = DataUsage.query(this, start, end).entries.sortedByDescending { it.value.total }
+            runOnUiThread {
+                sec.removeView(loading)
+                if (u.isEmpty()) { sec.addView(text("No data used in this period.", 13f, cSub).apply { setPadding(0, px(8), 0, 0) }); return@runOnUiThread }
+                val tw = u.sumOf { it.value.wifi }; val tm = u.sumOf { it.value.mobile }
+                val t = LinearLayout(this).apply { setPadding(0, px(10), 0, px(4)) }
+                statTile(t, "Total").text = DataUsage.fmt(tw + tm)
+                statTile(t, "Wi-Fi").text = DataUsage.fmt(tw)
+                statTile(t, "Mobile").text = DataUsage.fmt(tm)
+                sec.addView(t)
+                val max = u.first().value.total
+                u.take(10).forEach { (pkg, v) ->
+                    val name = appLabel(pkg)
+                    // bar values in KB so large totals fit in Int
+                    bar(sec, name, (v.total / 1024).toInt(), (max / 1024).toInt().coerceAtLeast(1), iconFor(pkg),
+                        DataUsage.fmt(v.total)) { usageDialog(name, v) }
+                }
+            }
+        }.start()
+    }
+
+    private fun usageDialog(name: String, v: DataUsage.Usage) {
+        AlertDialog.Builder(this).setTitle(name).setMessage(
+            "${rangeNames[range]} · ${rangeLabel()}\n\n" +
+            "Wi-Fi: ${DataUsage.fmt(v.wifi)}\n   ↓ ${DataUsage.fmt(v.wifiRx)}   ↑ ${DataUsage.fmt(v.wifiTx)}\n\n" +
+            "Mobile data: ${DataUsage.fmt(v.mobile)}\n   ↓ ${DataUsage.fmt(v.mobRx)}   ↑ ${DataUsage.fmt(v.mobTx)}\n\n" +
+            "Total: ${DataUsage.fmt(v.total)}"
+        ).setPositiveButton("Close", null).show()
+    }
+
     /** Detail dialog for one IP or one country: which apps, addresses, ports, hostnames. */
     private fun breakdown(title: String, es: List<ActivityLog.Entry>, ip: String?) {
         fun hits(l: List<ActivityLog.Entry>) = ActivityLog.count(l)
@@ -766,6 +829,11 @@ class MainActivity : Activity() {
         head("Status")
         line(if (on) "On · ${Rules.status(this)}" else "Off · nothing is being blocked")
         line("Strict mode: ${if (strict) "on (block unless allowed)" else "off (allow unless blocked)"}")
+        head("Data used")
+        if (!DataUsage.hasAccess(this)) none("Allow Usage access (Charts → Data usage) to see this")
+        else DataUsage.query(this, rangeStart(), System.currentTimeMillis()).values.let { u ->
+            line("Total ${DataUsage.fmt(u.sumOf { it.total })} · Wi-Fi ${DataUsage.fmt(u.sumOf { it.wifi })} · Mobile ${DataUsage.fmt(u.sumOf { it.mobile })}")
+        }
         head("Blocked attempts · ${hits.sumOf { it.second }}")
         if (hits.isEmpty()) none("Nothing blocked yet")
         hits.forEach { (g, n) -> line("${g.label} — $n") }
@@ -811,7 +879,7 @@ class MainActivity : Activity() {
     }
 
     /** One horizontal bar: label · bar (length ∝ value, one hue) · value. */
-    private fun bar(parent: LinearLayout, label: String, value: Int, max: Int, icon: Drawable? = null, onTap: (() -> Unit)? = null) {
+    private fun bar(parent: LinearLayout, label: String, value: Int, max: Int, icon: Drawable? = null, shown: String? = null, onTap: (() -> Unit)? = null) {
         val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0, px(7), 0, px(7)) }
         if (onTap != null) { row.setOnClickListener { onTap() }; row.isClickable = true }
         if (icon != null) row.addView(ImageView(this).apply { setImageDrawable(icon) }, lp(px(20), px(20)).apply { rightMargin = px(8) })
@@ -823,7 +891,7 @@ class MainActivity : Activity() {
             lp(0, px(12), value.toFloat().coerceAtLeast(0.001f)))
         if (max > value) track.addView(View(this), lp(0, px(12), (max - value).toFloat()))
         row.addView(track, lp(0, WRAP, 1f).apply { leftMargin = px(8); rightMargin = px(8) })
-        row.addView(text(value.toString(), 12.5f, cText, true).apply { gravity = Gravity.END }, lp(px(40), WRAP))
+        row.addView(text(shown ?: value.toString(), 12.5f, cText, true).apply { gravity = Gravity.END }, lp(px(if (shown != null) 64 else 40), WRAP))
         if (onTap != null) row.addView(text("›", 16f, cSub).apply { gravity = Gravity.END }, lp(px(14), WRAP))
         parent.addView(row)
     }
@@ -843,6 +911,7 @@ class MainActivity : Activity() {
         chartsBox.addView(text(rangeLabel(), 12f, cSub).apply {
             gravity = Gravity.CENTER; setPadding(0, px(6), 0, px(10))
         })
+        dataUsageSection()
         val snapAll = rangeSnap()
         val apps = appHits(groupsOf(snapAll)).filter { it.first.pkg != null }
         if (apps.isEmpty()) {
