@@ -876,55 +876,7 @@ class MainActivity : Activity() {
             .setNegativeButton("Cancel", null).show()
     }
 
-    /** Live trace: one row per hop with its IP, time and country. */
-    private fun traceDialog(target: String) {
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(px(20), px(8), px(20), px(8)) }
-        val status = text("Tracing… (up to 30 hops, about 2 s each when a hop doesn't answer)", 12f, cSub).apply { setPadding(0, 0, 0, px(8)) }
-        box.addView(status)
-        val hdr = LinearLayout(this).apply { setPadding(0, px(4), 0, px(4)) }
-        hdr.addView(text("#", 11f, cSub, true).apply { gravity = Gravity.END }, lp(px(24), WRAP))
-        hdr.addView(text("ADDRESS", 11f, cSub, true).apply { setPadding(px(10), 0, 0, 0) }, lp(0, WRAP, 1f))
-        hdr.addView(text("COUNTRY", 11f, cSub, true), lp(px(64), WRAP))
-        hdr.addView(text("TIME", 11f, cSub, true).apply { gravity = Gravity.END }, lp(px(64), WRAP))
-        box.addView(hdr)
-        box.addView(View(this).apply { setBackgroundColor(cLine) }, lp(MATCH, px(1)))
-        var running = true
-        val dlg = AlertDialog.Builder(this).setTitle("Route to $target")
-            .setView(ScrollView(this).apply { addView(box) })
-            .setNegativeButton("Close", null).setOnDismissListener { running = false }.show()
-        Thread {
-            var any = false
-            try {
-                Trace.run(target) { h ->
-                    if (h.ip != null) any = true
-                    runOnUiThread {
-                        val col = if (h.reached) cGreen else if (h.ip == null) cSub else cText
-                        val r = LinearLayout(this).apply {
-                            gravity = Gravity.CENTER_VERTICAL; setPadding(0, px(7), 0, px(7))
-                            if (h.ip != null) setOnClickListener { lookupOnline(h.ip) }
-                        }
-                        r.addView(text("${h.n}", 13f, cSub, true).apply { gravity = Gravity.END }, lp(px(24), WRAP))
-                        r.addView(text(h.ip ?: "* no answer", 13f, col, h.reached).apply {
-                            setPadding(px(10), 0, px(6), 0); isSingleLine = true; ellipsize = TextUtils.TruncateAt.MIDDLE
-                        }, lp(0, WRAP, 1f))
-                        r.addView(text(if (h.ip == null) "" else "${GeoIp.flag(h.country)} ${h.country ?: "?"}", 13f, col),
-                            lp(px(64), WRAP))
-                        r.addView(text(if (h.ip == null) "" else "${h.ms ?: "?"} ms", 13f, col).apply { gravity = Gravity.END },
-                            lp(px(64), WRAP))
-                        box.addView(r)
-                        box.addView(View(this).apply { setBackgroundColor(cLine) }, lp(MATCH, px(1)))
-                    }
-                    running
-                }
-                runOnUiThread { status.text = if (any) "Done. Tap a hop to look it up." else
-                    "No hop answered. If the firewall is on in normal mode with no apps blocked, turn it off and try again; " +
-                    "some networks also block trace route." }
-            } catch (e: Exception) {
-                runOnUiThread { status.text = "Couldn't trace: ${e.message ?: "unknown address"}" }
-            }
-        }.start()
-        dlg.setCanceledOnTouchOutside(false)
-    }
+    private fun traceDialog(target: String) = TraceActivity.open(this, target)
 
     private fun askAllowIp(e: ActivityLog.Entry) {
         if (Build.VERSION.SDK_INT < 33) {

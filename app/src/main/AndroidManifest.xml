@@ -31,6 +31,9 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity android:name=".TraceActivity" android:exported="false" />
+        <provider android:name=".ShareProvider" android:authorities="com.sajeev.firewall.share"
+            android:exported="false" android:grantUriPermissions="true" />
 
         <service
             android:name=".FirewallService"
