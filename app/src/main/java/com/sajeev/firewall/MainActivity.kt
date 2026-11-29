@@ -433,8 +433,8 @@ class MainActivity : Activity() {
     }
 
     /** ListView rows can't have margins, so wrap each card with spacing. */
-    private fun wrapGap(v: View) = FrameLayout(this).apply {
-        setPadding(0, px(4), 0, px(4))
+    private fun wrapGap(v: View, gap: Int = 4) = FrameLayout(this).apply {
+        setPadding(0, px(gap), 0, px(gap))
         addView(v, FrameLayout.LayoutParams(MATCH, WRAP))
     }
 
@@ -463,7 +463,7 @@ class MainActivity : Activity() {
 
     private fun groupRow(g: Group): View {
         val card = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; background = round(cCard, 14)
+            orientation = LinearLayout.VERTICAL; background = round(cCard, 14, cLine)
             setPadding(px(14), px(12), px(12), px(12))
             setOnClickListener { showDetails(g) }
         }
@@ -497,7 +497,7 @@ class MainActivity : Activity() {
         if (dests.size > 4) card.addView(text("+${dests.size - 4} more — tap for full table", 12f, cAccent).apply {
             setPadding(0, px(6), 0, 0)
         })
-        return wrapGap(card)
+        return wrapGap(card, 8)
     }
 
     private fun showDetails(g: Group) {
