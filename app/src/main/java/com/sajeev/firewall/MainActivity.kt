@@ -540,7 +540,7 @@ class MainActivity : Activity() {
             setPadding(0, px(10), px(24), px(10))
             setOnClickListener {
                 dlgRef[0]?.dismiss()
-                val name = "firewall-backup-" + java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(java.util.Date()) + ".json"
+                val name = "firewall-backup-" + java.text.SimpleDateFormat("yyyyMMdd-HHmm", java.util.Locale.US).format(java.util.Date()) + ".json"
                 @Suppress("DEPRECATION") startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT)
                     .addCategory(Intent.CATEGORY_OPENABLE).setType("application/json")
                     .putExtra(Intent.EXTRA_TITLE, name), REQ_BACKUP)
