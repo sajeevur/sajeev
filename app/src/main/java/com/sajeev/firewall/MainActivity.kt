@@ -591,7 +591,11 @@ class MainActivity : Activity() {
     private fun manageIps() {
         val ips = Rules.allowedIps(this).sorted()
         if (ips.isEmpty()) {
-            Toast.makeText(this, "No allowed addresses yet. Open an app in Activity and tap an address.", Toast.LENGTH_LONG).show(); return
+            AlertDialog.Builder(this).setTitle("Allowed IPs")
+                .setMessage("You haven't allowed any IP addresses.\n\nTo allow one: open Activity, tap an app's card, " +
+                    "then tap the address you want and choose \"Allow address\".\n\n" +
+                    "Note: uninstalling Firewall erases all your settings, including this list.")
+                .setPositiveButton("OK", null).show(); return
         }
         AlertDialog.Builder(this).setTitle("Allowed addresses — tap to remove")
             .setItems(ips.map { ip ->
