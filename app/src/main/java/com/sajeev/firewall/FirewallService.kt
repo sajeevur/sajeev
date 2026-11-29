@@ -83,7 +83,11 @@ class FirewallService : VpnService() {
                 b.excludeRoute(android.net.IpPrefix(a, if (a.address.size == 4) 32 else 128))
             } catch (e: Exception) { Log.w(TAG, "bad ip $ip", e) }
         }
-        if (strict) {
+        val cut = ScreenOff.active(this)
+        if (cut) {
+            // Screen-off cut: every app except us goes into the dropping tunnel.
+            b.addDisallowedApplication(packageName)
+        } else if (strict) {
             // Everything goes into the (dropping) tunnel except allowed apps.
             b.addDisallowedApplication(packageName)
             listed.forEach { b.addDisallowedApplication(it) }
@@ -118,7 +122,7 @@ class FirewallService : VpnService() {
         }.apply { isDaemon = true; start() }
 
         val what = if (strict) "strict · ${listed.size} app(s) allowed" else "${listed.size} app(s) blocked"
-        Rules.setStatus(this, "${if (wifi) "Wi-Fi" else "Mobile data"} · $what")
+        Rules.setStatus(this, if (cut) "Screen off · all internet blocked" else "${if (wifi) "Wi-Fi" else "Mobile data"} · $what")
     }
 
     /** Work out which app sent a dropped packet and where it was going. */
@@ -148,7 +152,7 @@ class FirewallService : VpnService() {
         val uid = if (Build.VERSION.SDK_INT >= 29) try {
             cm.getConnectionOwnerUid(proto, InetSocketAddress(src, sport), InetSocketAddress(dst, dport))
         } catch (_: Exception) { -1 } else -1
-        ActivityLog.add(this, uid, host, dport, proto, GeoIp.country(dst), dst.hostAddress ?: "")
+        if (!ScreenOff.active(this)) ActivityLog.add(this, uid, host, dport, proto, GeoIp.country(dst), dst.hostAddress ?: "")
     }
 
     private fun dnsName(b: ByteArray, start: Int, len: Int): String? {

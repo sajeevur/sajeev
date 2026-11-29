@@ -379,6 +379,25 @@ class MainActivity : Activity() {
         lockSw.isEnabled = secure
         val adminSw = row("Uninstall protection",
             "Android blocks uninstalling Firewall while this is on", Security.adminActive(this))
+        // Screen-off internet cut
+        box.addView(text("SCREEN OFF", 12f, cSub, true).apply { setPadding(0, px(14), 0, px(2)); letterSpacing = 0.06f })
+        val soLabel = { m: Int -> if (m == 0) "Off" else "After $m min" }
+        val so = text("", 14f, cAccent, true).apply { setPadding(0, px(8), 0, px(4)) }
+        fun soText() { so.text = "Cut internet when screen is off: ${soLabel(ScreenOff.minutes(this))} ›" }
+        soText()
+        so.setOnClickListener {
+            val names = ScreenOff.CHOICES.map { soLabel(it) }.toTypedArray()
+            AlertDialog.Builder(this).setTitle("Cut internet when screen is off")
+                .setSingleChoiceItems(names, ScreenOff.CHOICES.indexOf(ScreenOff.minutes(this)).coerceAtLeast(0)) { d, w ->
+                    val m = ScreenOff.CHOICES[w]
+                    if (m > 0 && VpnService.prepare(this) != null)
+                        Toast.makeText(this, "Turn the firewall on once first, so Android grants VPN permission", Toast.LENGTH_LONG).show()
+                    ScreenOff.setMinutes(this, m); soText(); d.dismiss()
+                }.setNegativeButton("Cancel", null).show()
+        }
+        box.addView(so)
+        box.addView(text("Blocks every app after the screen has been off this long, and restores when it turns on. " +
+            "Skipped while hotspot is on.", 12.5f, cSub))
         val newSw = row("Ask about new apps",
             "Notify with Allow / Block when an app is installed (while the firewall is on)", NewApps.enabled(this))
         newSw.setOnCheckedChangeListener { _, on -> NewApps.setEnabled(this, on) }
@@ -1015,6 +1034,7 @@ class MainActivity : Activity() {
         super.onResume()
         if (Rules.isEnabled(this) && VpnService.prepare(this) != null) Rules.setEnabled(this, false)
         ActivityLog.init(this)
+        if (ScreenOff.minutes(this) > 0) try { ScreenOff.sync(this) } catch (_: Exception) { }
         refreshHeader()
         ActivityLog.listener = { runOnUiThread { refreshLog() } }
         refreshLog()
