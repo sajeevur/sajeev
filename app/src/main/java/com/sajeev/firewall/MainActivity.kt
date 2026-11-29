@@ -362,15 +362,12 @@ class MainActivity : Activity() {
             })
         }
         card.addView(top)
-        val seen = LinkedHashSet<String>()
-        g.events.forEach { seen.add(dest(it)) }
-        val divider = View(this).apply { setBackgroundColor(cLine) }
-        card.addView(divider, lp(MATCH, px(1)).apply { topMargin = px(10); bottomMargin = px(6) })
-        seen.take(3).forEach { card.addView(text(it, 12.5f, cText).apply {
-            typeface = Typeface.MONOSPACE; isSingleLine = true; ellipsize = TextUtils.TruncateAt.MIDDLE
-            setPadding(0, px(2), 0, px(2))
-        }) }
-        if (seen.size > 3) card.addView(text("+${seen.size - 3} more destinations — tap for details", 12f, cAccent))
+        val dests = destinations(g)
+        card.addView(View(this).apply { setBackgroundColor(cLine) }, lp(MATCH, px(1)).apply { topMargin = px(10); bottomMargin = px(4) })
+        card.addView(destTable(dests.take(4), clickable = false))
+        if (dests.size > 4) card.addView(text("+${dests.size - 4} more — tap for full table", 12f, cAccent).apply {
+            setPadding(0, px(6), 0, 0)
+        })
         return wrapGap(card)
     }
 
@@ -383,16 +380,67 @@ class MainActivity : Activity() {
                 .setPositiveButton("OK", null).show()
             return
         }
-        val evs = g.events.distinctBy { it.ip + ":" + it.port }.take(60)
-        val items = evs.map {
-            android.text.format.DateFormat.format("HH:mm", it.time).toString() + "  " + dest(it)
-        }.toTypedArray()
-        val b = AlertDialog.Builder(this)
-            .setTitle("${g.label} — tap an address to allow it")
-            .setItems(items) { _, i -> askAllowIp(evs[i]) }
-            .setNegativeButton("Close", null)
+        val dests = destinations(g)
+        val scroll = ScrollView(this).apply { setPadding(px(18), px(8), px(18), 0) }
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        box.addView(text("${dests.sumOf { it.hits }} attempts to ${dests.size} destination(s). " +
+            if (Build.VERSION.SDK_INT >= 33) "Tap a row to allow that address." else "", 12f, cSub).apply {
+            setPadding(0, 0, 0, px(8))
+        })
+        box.addView(destTable(dests, clickable = true))
+        scroll.addView(box)
+        val b = AlertDialog.Builder(this).setTitle(g.label).setView(scroll).setNegativeButton("Close", null)
         if (g.pkg != null) b.setPositiveButton("Allow / block app…") { _, _ -> askAllow(g) }
         b.show()
+    }
+
+    data class Dest(val ip: String, val host: String, val port: Int, val proto: Int,
+                    val country: String?, val hits: Int, val last: Long, val sample: ActivityLog.Entry)
+
+    /** Collapse a group's events into one row per address:port, most-tried first. */
+    private fun destinations(g: Group): List<Dest> =
+        g.events.groupBy { it.ip + "|" + it.port + "|" + it.host }.map { (_, v) ->
+            val e = v.first()
+            Dest(e.ip, e.host, e.port, e.proto, e.country,
+                v.distinctBy { it.key }.sumOf { ActivityLog.hits(it.key) }.coerceAtLeast(v.size),
+                v.maxOf { it.time }, e)
+        }.sortedWith(compareByDescending<Dest> { it.hits }.thenByDescending { it.last })
+
+    private fun cell(s: String, w: Int, weight: Float = 0f, color: Int = cText, bold: Boolean = false,
+                     mono: Boolean = false, end: Boolean = false) =
+        text(s, 12f, color, bold).apply {
+            isSingleLine = true; ellipsize = TextUtils.TruncateAt.MIDDLE
+            if (mono) typeface = Typeface.MONOSPACE
+            gravity = if (end) Gravity.END else Gravity.START
+            layoutParams = lp(if (weight > 0) 0 else px(w), WRAP, weight)
+        }
+
+    /** Table: Country | Address | Type | Port | Hits */
+    private fun destTable(rows: List<Dest>, clickable: Boolean): View {
+        val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val head = LinearLayout(this).apply { setPadding(0, px(4), 0, px(4)) }
+        head.addView(cell("COUNTRY", 66, color = cSub, bold = true))
+        head.addView(cell("ADDRESS", 0, 1f, cSub, true))
+        head.addView(cell("TYPE", 44, color = cSub, bold = true))
+        head.addView(cell("PORT", 54, color = cSub, bold = true))
+        head.addView(cell("HITS", 40, color = cSub, bold = true, end = true))
+        t.addView(head)
+        rows.forEachIndexed { i, d ->
+            val r = LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL; setPadding(0, px(6), 0, px(6))
+                if (i % 2 == 0) background = round(if (dark) 0xFF232831.toInt() else 0xFFF5F7FA.toInt(), 6)
+            }
+            val dns = d.port == 53
+            val cc = if (dns) "DNS" else when (d.country) { null -> "??"; "LAN" -> "LAN"; else -> d.country }
+            r.addView(cell((if (dns) "🔎" else GeoIp.flag(d.country)) + " " + cc, 66))
+            r.addView(cell(if (dns) d.host else d.ip, 0, 1f, mono = true))
+            r.addView(cell(if (dns) "name" else if (d.ip.contains(':')) "IPv6" else "IPv4", 44, color = cSub))
+            r.addView(cell("${d.port}/${if (d.proto == 6) "tcp" else "udp"}", 54, color = cSub, mono = true))
+            r.addView(cell(d.hits.toString(), 40, color = cRed, bold = true, end = true))
+            if (clickable && !dns) r.setOnClickListener { askAllowIp(d.sample) }
+            t.addView(r)
+        }
+        return t
     }
 
     private fun askAllowIp(e: ActivityLog.Entry) {

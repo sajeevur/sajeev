@@ -14,7 +14,7 @@ object ActivityLog {
     data class Entry(
         val time: Long, val pkg: String?, val label: String,
         val host: String, val port: Int, val proto: Int, val country: String?,
-        val ip: String,
+        val ip: String, val key: String,
     )
 
     private const val CHANNEL = "summary"
@@ -22,6 +22,10 @@ object ActivityLog {
     private val entries = ArrayDeque<Entry>()
     private val lastSeen = HashMap<String, Long>()
     private val counts = LinkedHashMap<String, Int>()
+    private val hits = HashMap<String, Int>()
+
+    /** Total packets-level attempts (including rapid retries) for a destination key. */
+    fun hits(key: String): Int = synchronized(this) { hits[key] ?: 1 }
     private var total = 0
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var pending = false
@@ -30,7 +34,7 @@ object ActivityLog {
     fun snapshot(): List<Entry> = synchronized(this) { entries.toList() }
 
     fun clear(ctx: Context) {
-        synchronized(this) { entries.clear(); lastSeen.clear(); counts.clear(); total = 0 }
+        synchronized(this) { entries.clear(); lastSeen.clear(); counts.clear(); hits.clear(); total = 0 }
         ctx.getSystemService(NotificationManager::class.java).cancel(NOTIF_ID)
         listener?.invoke()
     }
@@ -39,6 +43,7 @@ object ActivityLog {
         val now = System.currentTimeMillis()
         val key = "$uid|$host|$port"
         synchronized(this) {
+            hits[key] = (hits[key] ?: 0) + 1
             if ((lastSeen[key] ?: 0L) > now - 10_000) return // ignore rapid retries
             lastSeen[key] = now
         }
@@ -52,7 +57,7 @@ object ActivityLog {
             else -> "Unidentified"
         }
         synchronized(this) {
-            entries.addFirst(Entry(now, pkg, label, host, port, proto, country, ip))
+            entries.addFirst(Entry(now, pkg, label, host, port, proto, country, ip, key))
             while (entries.size > 500) entries.removeLast()
             counts[label] = (counts[label] ?: 0) + 1
             total++
