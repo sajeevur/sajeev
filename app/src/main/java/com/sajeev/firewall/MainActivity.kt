@@ -83,6 +83,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         actionBar?.hide()
         GeoIp.init(this)
+        reloadRules()
         window.statusBarColor = cAccent
 
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(cBg) }
@@ -138,7 +139,7 @@ class MainActivity : Activity() {
         strict.addView(Switch(this).apply {
             isChecked = Rules.strict(this@MainActivity)
             setOnCheckedChangeListener { _, on ->
-                Rules.setStrict(this@MainActivity, on)
+                Rules.setStrict(this@MainActivity, on); reloadRules()
                 if (on) Toast.makeText(this@MainActivity,
                     "All apps blocked. Allow the ones you trust (browser, WhatsApp, Play Store, Google Play services…).",
                     Toast.LENGTH_LONG).show()
@@ -173,12 +174,12 @@ class MainActivity : Activity() {
         sysRow.addView(text("Show system apps", 14f, cSub), lp(0, WRAP, 1f))
         sysRow.addView(Switch(this).apply { setOnCheckedChangeListener { _, on -> showSystem = on; filter() } })
         appsPanel.addView(sysRow)
-        val appsList = ListView(this).apply { divider = null; dividerHeight = 0; isVerticalScrollBarEnabled = false }
+        val appsList = ListView(this).apply { divider = null; dividerHeight = 0; isVerticalScrollBarEnabled = false; isFastScrollEnabled = true; selector = android.graphics.drawable.ColorDrawable(0) }
         appsAdapter = object : BaseAdapter() {
             override fun getCount() = shown.size
             override fun getItem(i: Int) = shown[i]
             override fun getItemId(i: Int) = i.toLong()
-            override fun getView(i: Int, convert: View?, parent: ViewGroup?): View = appRow(shown[i])
+            override fun getView(i: Int, convert: View?, parent: ViewGroup?): View = appRow(shown[i], convert)
         }
         appsList.adapter = appsAdapter
         appsPanel.addView(appsList, lp(MATCH, 0, 1f))
@@ -197,7 +198,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER; setPadding(0, px(40), 0, px(40))
         }
         logPanel.addView(logEmpty)
-        val logList = ListView(this).apply { divider = null; dividerHeight = 0; isVerticalScrollBarEnabled = false }
+        val logList = ListView(this).apply { divider = null; dividerHeight = 0; isVerticalScrollBarEnabled = false; selector = android.graphics.drawable.ColorDrawable(0) }
         logAdapter = object : BaseAdapter() {
             override fun getCount() = groups.size
             override fun getItem(i: Int) = groups[i]
@@ -236,33 +237,66 @@ class MainActivity : Activity() {
 
     // ---------- Apps list ----------
 
-    private fun chip(label: String, allowed: Boolean, onTap: () -> Unit) =
-        text((if (allowed) "✓ " else "✕ ") + label, 12f, if (allowed) cGreen else cRed, true).apply {
-            gravity = Gravity.CENTER
-            background = round(if (allowed) cGreenSoft else cRedSoft, 14)
-            setPadding(px(8), px(6), px(8), px(6))
-            setOnClickListener { onTap() }
-        }
+    // Rule sets cached in memory so scrolling never touches storage.
+    private var strictCache = false
+    private var wifiSet = setOf<String>()
+    private var dataSet = setOf<String>()
+    private fun reloadRules() {
+        strictCache = Rules.strict(this)
+        wifiSet = Rules.listed(this, true); dataSet = Rules.listed(this, false)
+    }
+    private fun allowedCached(wifi: Boolean, pkg: String) =
+        (pkg in (if (wifi) wifiSet else dataSet)) == strictCache
 
-    private fun appRow(item: AppItem): View {
-        val row = LinearLayout(this).apply {
-            gravity = Gravity.CENTER_VERTICAL; background = round(cCard, 14)
-            setPadding(px(12), px(10), px(10), px(10))
-            layoutParams = AbsListView.LayoutParams(MATCH, WRAP)
+    private class AppHolder(val icon: ImageView, val name: TextView, val pkg: TextView,
+                            val wifi: TextView, val data: TextView) { var item: AppItem? = null }
+
+    private fun styleChip(tv: TextView, label: String, allowed: Boolean) {
+        tv.text = (if (allowed) "✓ " else "✕ ") + label
+        tv.setTextColor(if (allowed) cGreen else cRed)
+        tv.background = if (allowed) chipOn else chipOff
+    }
+    private val chipOn by lazy { round(cGreenSoft, 14) }
+    private val chipOff by lazy { round(cRedSoft, 14) }
+
+    private fun appRow(item: AppItem, convert: View?): View {
+        val h = convert?.tag as? AppHolder ?: run {
+            val row = LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL; background = round(cCard, 14)
+                setPadding(px(12), px(10), px(10), px(10))
+            }
+            val icon = ImageView(this)
+            row.addView(icon, lp(px(40), px(40)))
+            val names = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(px(12), 0, px(6), 0) }
+            val name = text("", 15f, cText, true).apply { isSingleLine = true; ellipsize = TextUtils.TruncateAt.END }
+            val pkg = text("", 11f, cSub).apply { isSingleLine = true; ellipsize = TextUtils.TruncateAt.END }
+            names.addView(name); names.addView(pkg)
+            row.addView(names, lp(0, WRAP, 1f))
+            val chips = listOf(true, false).map { wifi ->
+                text("", 12f, cGreen, true).apply {
+                    gravity = Gravity.CENTER; setPadding(px(8), px(6), px(8), px(6))
+                    row.addView(this, lp(px(74), WRAP).apply { leftMargin = px(6) })
+                }
+            }
+            val holder = AppHolder(icon, name, pkg, chips[0], chips[1])
+            for ((tv, wifi) in listOf(chips[0] to true, chips[1] to false)) tv.setOnClickListener {
+                val it2 = holder.item ?: return@setOnClickListener
+                val allowed = allowedCached(wifi, it2.pkg)
+                Rules.setAllowed(this, wifi, it2.pkg, !allowed)
+                reloadRules()
+                styleChip(tv, if (wifi) "Wi-Fi" else "Data", !allowed)
+                restartIfOn()
+            }
+            wrapGap(row).also { it.tag = holder }
+            holder
         }
-        row.addView(ImageView(this).apply { setImageDrawable(item.icon) }, lp(px(40), px(40)))
-        val names = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(px(12), 0, px(6), 0) }
-        names.addView(text(item.label, 15f, cText, true).apply { isSingleLine = true; ellipsize = TextUtils.TruncateAt.END })
-        names.addView(text(item.pkg, 11f, cSub).apply { isSingleLine = true; ellipsize = TextUtils.TruncateAt.END })
-        row.addView(names, lp(0, WRAP, 1f))
-        for (wifi in listOf(true, false)) {
-            val allowed = Rules.isAllowed(this, wifi, item.pkg)
-            row.addView(chip(if (wifi) "Wi-Fi" else "Data", allowed) {
-                Rules.setAllowed(this, wifi, item.pkg, !allowed)
-                appsAdapter.notifyDataSetChanged(); restartIfOn()
-            }, lp(px(74), WRAP).apply { leftMargin = px(6) })
-        }
-        return wrapGap(row)
+        h.item = item
+        h.icon.setImageDrawable(item.icon)
+        h.name.text = item.label
+        h.pkg.text = item.pkg
+        styleChip(h.wifi, "Wi-Fi", allowedCached(true, item.pkg))
+        styleChip(h.data, "Data", allowedCached(false, item.pkg))
+        return (h.icon.parent.parent as View)
     }
 
     /** ListView rows can't have margins, so wrap each card with spacing. */
@@ -343,6 +377,7 @@ class MainActivity : Activity() {
             .setItems(arrayOf("Allow on Wi-Fi", "Allow on mobile data", "Allow on both")) { _, w ->
                 if (w != 1) Rules.setAllowed(this, true, pkg, true)
                 if (w != 0) Rules.setAllowed(this, false, pkg, true)
+                reloadRules()
                 appsAdapter.notifyDataSetChanged(); restartIfOn()
                 Toast.makeText(this, "${g.label} allowed", Toast.LENGTH_SHORT).show()
             }
