@@ -659,6 +659,44 @@ class MainActivity : Activity() {
         return v
     }
 
+    /** Detail dialog for one IP or one country: which apps, addresses, ports, hostnames. */
+    private fun breakdown(title: String, es: List<ActivityLog.Entry>, ip: String?) {
+        fun hits(l: List<ActivityLog.Entry>) = l.distinctBy { it.key }.sumOf { ActivityLog.hits(it.key) }.coerceAtLeast(l.size)
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(px(22), px(4), px(22), px(8)) }
+        fun head(t: String) = box.addView(text(t, 13f, cAccent, true).apply { setPadding(0, px(14), 0, px(4)) })
+        fun line(t: String) = box.addView(text(t, 13.5f, cText).apply { setPadding(0, px(3), 0, px(3)) })
+        val first = es.firstOrNull()
+        head("Overview")
+        line("Blocked attempts: ${hits(es)}")
+        if (first != null) {
+            if (ip != null) {
+                line("Country: ${GeoIp.flag(first.country)} ${first.country ?: "unknown"}")
+                line("Type: ${if (ip.contains(':')) "IPv6" else "IPv4"}")
+                if (ip in Rules.allowedIps(this)) line("Status: allowed")
+            }
+            val tf = java.text.SimpleDateFormat("d MMM, HH:mm", java.util.Locale.getDefault())
+            line("First seen: ${tf.format(es.minOf { it.time })}")
+            line("Last seen: ${tf.format(es.maxOf { it.time })}")
+        }
+        head("Apps")
+        es.groupBy { it.label }.map { it.key to hits(it.value) }.sortedByDescending { it.second }
+            .forEach { line("${it.first} — ${it.second}") }
+        val names = es.map { it.host }.filter { it.isNotBlank() && it != ip }.distinct()
+        if (names.isNotEmpty()) { head("Hostnames"); names.take(20).forEach { line(it) } }
+        if (ip == null) {
+            head("IP addresses")
+            es.groupBy { it.ip }.map { it.key to hits(it.value) }.sortedByDescending { it.second }
+                .take(30).forEach { line("${it.first} — ${it.second}") }
+        }
+        head("Ports")
+        line(es.groupBy { it.port }.map { (p, v) -> "$p (${if (v.first().proto == 17) "UDP" else "TCP"}) × ${hits(v)}" }.joinToString(" · "))
+        val b = AlertDialog.Builder(this).setTitle(title)
+            .setView(ScrollView(this).apply { addView(box) }).setNegativeButton("Close", null)
+        if (ip != null && first != null && ip !in Rules.allowedIps(this))
+            b.setPositiveButton("Allow address…") { _, _ -> askAllowIp(first) }
+        b.show()
+    }
+
     /** Full breakdown behind the summary card. */
     private fun showSummary() {
         val on = Rules.isEnabled(this)
@@ -725,8 +763,9 @@ class MainActivity : Activity() {
     }
 
     /** One horizontal bar: label · bar (length ∝ value, one hue) · value. */
-    private fun bar(parent: LinearLayout, label: String, value: Int, max: Int, icon: Drawable? = null) {
+    private fun bar(parent: LinearLayout, label: String, value: Int, max: Int, icon: Drawable? = null, onTap: (() -> Unit)? = null) {
         val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0, px(7), 0, px(7)) }
+        if (onTap != null) { row.setOnClickListener { onTap() }; row.isClickable = true }
         if (icon != null) row.addView(ImageView(this).apply { setImageDrawable(icon) }, lp(px(20), px(20)).apply { rightMargin = px(8) })
         row.addView(text(label, 12.5f, cText).apply {
             isSingleLine = true; ellipsize = TextUtils.TruncateAt.MIDDLE
@@ -737,6 +776,7 @@ class MainActivity : Activity() {
         if (max > value) track.addView(View(this), lp(0, px(12), (max - value).toFloat()))
         row.addView(track, lp(0, WRAP, 1f).apply { leftMargin = px(8); rightMargin = px(8) })
         row.addView(text(value.toString(), 12.5f, cText, true).apply { gravity = Gravity.END }, lp(px(40), WRAP))
+        if (onTap != null) row.addView(text("›", 16f, cSub).apply { gravity = Gravity.END }, lp(px(14), WRAP))
         parent.addView(row)
     }
 
@@ -763,8 +803,8 @@ class MainActivity : Activity() {
         head.addView(text("▼ Lowest: ${lo.first.label} — ${lo.second}", 13f, cText).apply { setPadding(0, px(4), 0, 0) })
 
         // Apps
-        val sa = section("Apps trying to connect", "Top ${minOf(10, apps.size)} by attempts")
-        apps.take(10).forEach { (g, n) -> bar(sa, g.label, n, hi.second, iconFor(g.pkg)) }
+        val sa = section("Apps trying to connect", "Top ${minOf(10, apps.size)} by attempts · tap for details")
+        apps.take(10).forEach { (g, n) -> bar(sa, g.label, n, hi.second, iconFor(g.pkg)) { showDetails(g) } }
 
         // Destinations (IP)
         val snap = ActivityLog.snapshot().filter { it.port != 53 }
@@ -772,9 +812,9 @@ class MainActivity : Activity() {
             Triple(ip, v.first().country, v.distinctBy { it.key }.sumOf { ActivityLog.hits(it.key) })
         }.sortedByDescending { it.third }
         if (ips.isNotEmpty()) {
-            val si = section("Most-contacted IP addresses", "Top ${minOf(10, ips.size)} of ${ips.size}")
+            val si = section("Most-contacted IP addresses", "Top ${minOf(10, ips.size)} of ${ips.size} · tap for details")
             val m = ips.first().third
-            ips.take(10).forEach { (ip, cc, n) -> bar(si, "${GeoIp.flag(cc)} $ip", n, m) }
+            ips.take(10).forEach { (ip, cc, n) -> bar(si, "${GeoIp.flag(cc)} $ip", n, m) { breakdown(ip, snap.filter { it.ip == ip }, ip) } }
         }
 
         // Countries
@@ -782,9 +822,11 @@ class MainActivity : Activity() {
             cc to v.distinctBy { it.key }.sumOf { ActivityLog.hits(it.key) }
         }.sortedByDescending { it.second }
         if (ctry.isNotEmpty()) {
-            val sc = section("Countries", "Where blocked traffic was headed")
+            val sc = section("Countries", "Where blocked traffic was headed · tap for details")
             val m = ctry.first().second
-            ctry.take(10).forEach { (cc, n) -> bar(sc, "${GeoIp.flag(if (cc == "??") null else cc)} $cc", n, m) }
+            ctry.take(10).forEach { (cc, n) -> bar(sc, "${GeoIp.flag(if (cc == "??") null else cc)} $cc", n, m) {
+                breakdown("${GeoIp.flag(if (cc == "??") null else cc)} Country $cc", snap.filter { (it.country ?: "??") == cc }, null)
+            } }
         }
 
         // IPv4 vs IPv6
