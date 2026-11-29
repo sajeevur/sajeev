@@ -22,7 +22,13 @@ jobs:
           mkdir -p app/src/main/assets
           python3 scripts/build_geoip.py dbip.csv.gz app/src/main/assets/geoip.bin
           ls -la app/src/main/assets
+      - name: Restore signing key
+        env: { SIGNING_KEYSTORE: '${{ secrets.SIGNING_KEYSTORE }}' }
+        run: |
+          if [ -n "$SIGNING_KEYSTORE" ]; then echo "$SIGNING_KEYSTORE" | base64 -d > app/release.keystore
+          else echo "::warning::SIGNING_KEYSTORE secret not set; using a throwaway key (updates won't install over old builds)"; fi
       - run: gradle :app:assembleRelease
+        env: { SIGNING_PASSWORD: '${{ secrets.SIGNING_PASSWORD }}' }
       - run: cp app/build/outputs/apk/release/*.apk Firewall.apk
       - uses: actions/upload-artifact@v4
         with: { name: firewall-apk, path: Firewall.apk }
