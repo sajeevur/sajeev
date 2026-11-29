@@ -105,8 +105,8 @@ class FirewallService : VpnService() {
             } catch (_: Exception) { }
         }.apply { isDaemon = true; start() }
 
-        val what = if (strict) "allowing only ${listed.size} app(s)" else "blocking ${listed.size} app(s)"
-        Rules.setStatus(this, "ON (${if (wifi) "Wi-Fi" else "Mobile data"}) — $what")
+        val what = if (strict) "strict · ${listed.size} app(s) allowed" else "${listed.size} app(s) blocked"
+        Rules.setStatus(this, "${if (wifi) "Wi-Fi" else "Mobile data"} · $what")
     }
 
     /** Work out which app sent a dropped packet and where it was going. */
