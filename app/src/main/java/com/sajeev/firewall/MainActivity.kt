@@ -5,36 +5,60 @@ import android.app.AlertDialog
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.ApplicationInfo
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
 import android.text.Editable
+import android.text.TextUtils
 import android.text.TextWatcher
-import android.text.format.DateFormat
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowInsets
 import android.widget.*
 
 class MainActivity : Activity() {
 
     data class AppItem(val pkg: String, val label: String, val icon: Drawable, val system: Boolean)
+    data class Group(val key: String, val pkg: String?, val label: String, val events: List<ActivityLog.Entry>)
+
+    // ---- palette (light / dark) ----
+    private val dark by lazy {
+        (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+    }
+    private val cBg get() = if (dark) 0xFF101317.toInt() else 0xFFF2F4F8.toInt()
+    private val cCard get() = if (dark) 0xFF1C2027.toInt() else Color.WHITE
+    private val cText get() = if (dark) 0xFFE8EAED.toInt() else 0xFF1B1F24.toInt()
+    private val cSub get() = if (dark) 0xFF9AA0A6.toInt() else 0xFF5F6368.toInt()
+    private val cLine get() = if (dark) 0xFF2A2F37.toInt() else 0xFFE3E6EB.toInt()
+    private val cAccent = 0xFF1A56DB.toInt()
+    private val cGreen = 0xFF1E8E3E.toInt()
+    private val cRed = 0xFFD93025.toInt()
+    private val cGreenSoft get() = if (dark) 0xFF17331F.toInt() else 0xFFE6F4EA.toInt()
+    private val cRedSoft get() = if (dark) 0xFF3A1D1B.toInt() else 0xFFFCE8E6.toInt()
 
     private var all = listOf<AppItem>()
     private var shown = listOf<AppItem>()
-    private var log = listOf<ActivityLog.Entry>()
+    private var groups = listOf<Group>()
     private var showSystem = false
     private var query = ""
+    private val icons = HashMap<String, Drawable?>()
 
-    private lateinit var toggle: Button
-    private lateinit var status: TextView
-    private lateinit var hWifi: TextView
-    private lateinit var hData: TextView
+    private lateinit var statusCard: LinearLayout
+    private lateinit var statusTitle: TextView
+    private lateinit var statusSub: TextView
+    private lateinit var power: TextView
+    private lateinit var tabApps: TextView
+    private lateinit var tabLog: TextView
     private lateinit var appsPanel: LinearLayout
     private lateinit var logPanel: LinearLayout
+    private lateinit var logSummary: TextView
+    private lateinit var logEmpty: TextView
     private lateinit var appsAdapter: BaseAdapter
     private lateinit var logAdapter: BaseAdapter
 
@@ -43,64 +67,113 @@ class MainActivity : Activity() {
     }
 
     private fun px(v: Int) = (v * resources.displayMetrics.density).toInt()
+    private fun round(color: Int, r: Int, stroke: Int? = null) = GradientDrawable().apply {
+        setColor(color); cornerRadius = px(r).toFloat()
+        if (stroke != null) setStroke(px(1), stroke)
+    }
+    private fun text(s: String, size: Float, color: Int, bold: Boolean = false) = TextView(this).apply {
+        text = s; textSize = size; setTextColor(color)
+        if (bold) setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL))
+    }
+    private fun lp(w: Int, h: Int, weight: Float = 0f) = LinearLayout.LayoutParams(w, h, weight)
+    private val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
+    private val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(px(12), px(36), px(12), 0)
+        actionBar?.hide()
+        GeoIp.init(this)
+        window.statusBarColor = cAccent
+
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(cBg) }
+        // Keep content clear of the status / navigation bars (Android 15 draws edge-to-edge).
+        root.setOnApplyWindowInsetsListener { v, insets ->
+            val top: Int; val bottom: Int
+            if (Build.VERSION.SDK_INT >= 30) {
+                val b = insets.getInsets(WindowInsets.Type.systemBars()); top = b.top; bottom = b.bottom
+            } else {
+                @Suppress("DEPRECATION") run { top = insets.systemWindowInsetTop; bottom = insets.systemWindowInsetBottom }
+            }
+            v.setPadding(0, 0, 0, bottom)
+            header.setPadding(px(20), top + px(14), px(20), px(18))
+            insets
         }
 
-        root.addView(TextView(this).apply {
-            text = "Firewall"; textSize = 26f; setTypeface(null, Typeface.BOLD)
-        })
-        status = TextView(this).apply { textSize = 15f; setPadding(0, px(4), 0, px(4)) }
-        root.addView(status)
-        toggle = Button(this).apply {
-            textSize = 18f
-            setOnClickListener { if (Rules.isEnabled(this@MainActivity)) disable() else enable() }
-        }
-        root.addView(toggle)
+        // ---- header ----
+        header = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(cAccent) }
+        header.addView(text("🛡  Firewall", 24f, Color.WHITE, true))
+        header.addView(text("Per-app internet control · no root", 13f, 0xCCFFFFFF.toInt()))
+        root.addView(header)
 
-        root.addView(CheckBox(this).apply {
-            text = "Strict mode: block ALL apps unless I allow them"
+        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(px(14), px(14), px(14), 0) }
+        root.addView(body, lp(MATCH, 0, 1f))
+
+        // ---- status card ----
+        statusCard = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL; setPadding(px(18), px(16), px(16), px(16))
+            setOnClickListener { toggleFirewall() }
+        }
+        val st = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        statusTitle = text("", 20f, Color.WHITE, true)
+        statusSub = text("", 13f, 0xE6FFFFFF.toInt())
+        st.addView(statusTitle); st.addView(statusSub)
+        statusCard.addView(st, lp(0, WRAP, 1f))
+        power = text("⏻", 28f, Color.WHITE).apply {
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0x33FFFFFF) }
+            setOnClickListener { toggleFirewall() }
+        }
+        statusCard.addView(power, lp(px(60), px(60)))
+        body.addView(statusCard)
+
+        // ---- strict mode card ----
+        val strict = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL; background = round(cCard, 14)
+            setPadding(px(18), px(12), px(12), px(12))
+        }
+        val sv = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        sv.addView(text("Strict mode", 16f, cText, true))
+        sv.addView(text("Block every app unless you allow it", 13f, cSub))
+        strict.addView(sv, lp(0, WRAP, 1f))
+        strict.addView(Switch(this).apply {
             isChecked = Rules.strict(this@MainActivity)
             setOnCheckedChangeListener { _, on ->
                 Rules.setStrict(this@MainActivity, on)
                 if (on) Toast.makeText(this@MainActivity,
-                    "Every app is now blocked. Allow the ones you trust (browser, WhatsApp, Play Store, Google Play services…).",
+                    "All apps blocked. Allow the ones you trust (browser, WhatsApp, Play Store, Google Play services…).",
                     Toast.LENGTH_LONG).show()
-                refreshHeader(); appsAdapter.notifyDataSetChanged(); restartIfOn()
+                appsAdapter.notifyDataSetChanged(); restartIfOn(); refreshHeader()
             }
         })
+        body.addView(strict, lp(MATCH, WRAP).apply { topMargin = px(10) })
 
-        val tabs = LinearLayout(this)
-        val tabApps = Button(this).apply { text = "Apps" }
-        val tabLog = Button(this).apply { text = "Activity log" }
-        tabs.addView(tabApps, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        tabs.addView(tabLog, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        root.addView(tabs)
+        // ---- segmented tabs ----
+        val seg = LinearLayout(this).apply { background = round(cCard, 22); setPadding(px(4), px(4), px(4), px(4)) }
+        tabApps = text("Apps", 15f, cText, true).apply { gravity = Gravity.CENTER; setPadding(0, px(10), 0, px(10)) }
+        tabLog = text("Activity", 15f, cText, true).apply { gravity = Gravity.CENTER; setPadding(0, px(10), 0, px(10)) }
+        seg.addView(tabApps, lp(0, WRAP, 1f)); seg.addView(tabLog, lp(0, WRAP, 1f))
+        tabApps.setOnClickListener { showTab(false) }
+        tabLog.setOnClickListener { showTab(true) }
+        body.addView(seg, lp(MATCH, WRAP).apply { topMargin = px(12); bottomMargin = px(10) })
 
-        // ---- Apps panel ----
+        // ---- apps panel ----
         appsPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        appsPanel.addView(EditText(this).apply {
-            hint = "Search apps"; isSingleLine = true
+        val search = EditText(this).apply {
+            hint = "🔍  Search apps"; isSingleLine = true; textSize = 15f
+            setTextColor(cText); setHintTextColor(cSub)
+            background = round(cCard, 22); setPadding(px(16), px(10), px(16), px(10))
             addTextChangedListener(object : TextWatcher {
                 override fun afterTextChanged(s: Editable?) { query = s.toString(); filter() }
                 override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
                 override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             })
-        })
-        appsPanel.addView(CheckBox(this).apply {
-            text = "Show system apps"
-            setOnCheckedChangeListener { _, on -> showSystem = on; filter() }
-        })
-        val header = LinearLayout(this).apply { gravity = Gravity.END }
-        hWifi = TextView(this).apply { width = px(64); gravity = Gravity.CENTER }
-        hData = TextView(this).apply { width = px(64); gravity = Gravity.CENTER }
-        header.addView(hWifi); header.addView(hData)
-        appsPanel.addView(header)
-        val appsList = ListView(this)
+        }
+        appsPanel.addView(search)
+        val sysRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(px(6), px(6), 0, px(4)) }
+        sysRow.addView(text("Show system apps", 14f, cSub), lp(0, WRAP, 1f))
+        sysRow.addView(Switch(this).apply { setOnCheckedChangeListener { _, on -> showSystem = on; filter() } })
+        appsPanel.addView(sysRow)
+        val appsList = ListView(this).apply { divider = null; dividerHeight = 0; isVerticalScrollBarEnabled = false }
         appsAdapter = object : BaseAdapter() {
             override fun getCount() = shown.size
             override fun getItem(i: Int) = shown[i]
@@ -108,45 +181,44 @@ class MainActivity : Activity() {
             override fun getView(i: Int, convert: View?, parent: ViewGroup?): View = appRow(shown[i])
         }
         appsList.adapter = appsAdapter
-        appsPanel.addView(appsList, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        root.addView(appsPanel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        appsPanel.addView(appsList, lp(MATCH, 0, 1f))
+        body.addView(appsPanel, lp(MATCH, 0, 1f))
 
-        // ---- Log panel ----
+        // ---- activity panel ----
         logPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
-        val logTop = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        logTop.addView(TextView(this).apply {
-            text = "Apps the firewall stopped from connecting. Tap one to allow it."
-        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        logTop.addView(Button(this).apply { text = "Clear"; setOnClickListener { ActivityLog.clear() } })
+        val logTop = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(px(4), 0, 0, px(6)) }
+        logSummary = text("", 14f, cSub)
+        logTop.addView(logSummary, lp(0, WRAP, 1f))
+        logTop.addView(text("CLEAR", 13f, cAccent, true).apply {
+            setPadding(px(14), px(8), px(10), px(8)); setOnClickListener { ActivityLog.clear(this@MainActivity) }
+        })
         logPanel.addView(logTop)
-        val logList = ListView(this)
+        logEmpty = text("No blocked connections yet.\nBlocked attempts will appear here.", 14f, cSub).apply {
+            gravity = Gravity.CENTER; setPadding(0, px(40), 0, px(40))
+        }
+        logPanel.addView(logEmpty)
+        val logList = ListView(this).apply { divider = null; dividerHeight = 0; isVerticalScrollBarEnabled = false }
         logAdapter = object : BaseAdapter() {
-            override fun getCount() = log.size
-            override fun getItem(i: Int) = log[i]
+            override fun getCount() = groups.size
+            override fun getItem(i: Int) = groups[i]
             override fun getItemId(i: Int) = i.toLong()
-            override fun getView(i: Int, convert: View?, parent: ViewGroup?): View {
-                val e = log[i]
-                return TextView(this@MainActivity).apply {
-                    setPadding(px(4), px(8), px(4), px(8))
-                    text = "${DateFormat.format("HH:mm:ss", e.time)}  ${e.label}\n" +
-                        "   → ${e.host}:${e.port} ${if (e.proto == 6) "TCP" else "UDP"}   BLOCKED"
-                }
-            }
+            override fun getView(i: Int, convert: View?, parent: ViewGroup?): View = groupRow(groups[i])
         }
         logList.adapter = logAdapter
-        logList.setOnItemClickListener { _, _, i, _ -> askAllow(log[i]) }
-        logPanel.addView(logList, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        root.addView(logPanel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        logPanel.addView(logList, lp(MATCH, 0, 1f))
+        logPanel.addView(text("Country data: IP geolocation by DB-IP.com (offline)", 11f, cSub).apply {
+            gravity = Gravity.CENTER; setPadding(0, px(4), 0, px(6))
+        })
+        body.addView(logPanel, lp(MATCH, 0, 1f))
 
-        tabApps.setOnClickListener { showTab(false) }
-        tabLog.setOnClickListener { showTab(true) }
         setContentView(root)
-
+        showTab(intent?.getStringExtra("tab") == "log")
         getSharedPreferences(Rules.PREFS, MODE_PRIVATE).registerOnSharedPreferenceChangeListener(prefListener)
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 2)
-        if (intent?.getStringExtra("tab") == "log") showTab(true)
         loadApps()
     }
+
+    private lateinit var header: LinearLayout
 
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
@@ -156,47 +228,140 @@ class MainActivity : Activity() {
     private fun showTab(logTab: Boolean) {
         appsPanel.visibility = if (logTab) View.GONE else View.VISIBLE
         logPanel.visibility = if (logTab) View.VISIBLE else View.GONE
+        for ((tv, sel) in listOf(tabApps to !logTab, tabLog to logTab)) {
+            tv.background = if (sel) round(cAccent, 18) else null
+            tv.setTextColor(if (sel) Color.WHITE else cSub)
+        }
     }
+
+    // ---------- Apps list ----------
+
+    private fun chip(label: String, allowed: Boolean, onTap: () -> Unit) =
+        text((if (allowed) "✓ " else "✕ ") + label, 12f, if (allowed) cGreen else cRed, true).apply {
+            gravity = Gravity.CENTER
+            background = round(if (allowed) cGreenSoft else cRedSoft, 14)
+            setPadding(px(8), px(6), px(8), px(6))
+            setOnClickListener { onTap() }
+        }
 
     private fun appRow(item: AppItem): View {
         val row = LinearLayout(this).apply {
-            gravity = Gravity.CENTER_VERTICAL; setPadding(0, px(6), 0, px(6))
+            gravity = Gravity.CENTER_VERTICAL; background = round(cCard, 14)
+            setPadding(px(12), px(10), px(10), px(10))
+            layoutParams = AbsListView.LayoutParams(MATCH, WRAP)
         }
-        row.addView(ImageView(this).apply {
-            setImageDrawable(item.icon); layoutParams = LinearLayout.LayoutParams(px(36), px(36))
-        })
-        row.addView(TextView(this).apply {
-            text = item.label; setPadding(px(10), 0, 0, 0)
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        })
+        row.addView(ImageView(this).apply { setImageDrawable(item.icon) }, lp(px(40), px(40)))
+        val names = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(px(12), 0, px(6), 0) }
+        names.addView(text(item.label, 15f, cText, true).apply { isSingleLine = true; ellipsize = TextUtils.TruncateAt.END })
+        names.addView(text(item.pkg, 11f, cSub).apply { isSingleLine = true; ellipsize = TextUtils.TruncateAt.END })
+        row.addView(names, lp(0, WRAP, 1f))
         for (wifi in listOf(true, false)) {
-            row.addView(CheckBox(this).apply {
-                layoutParams = LinearLayout.LayoutParams(px(64), ViewGroup.LayoutParams.WRAP_CONTENT)
-                isChecked = item.pkg in Rules.listed(this@MainActivity, wifi)
-                setOnCheckedChangeListener { _, b ->
-                    Rules.setListed(this@MainActivity, wifi, item.pkg, b); restartIfOn()
-                }
-            })
+            val allowed = Rules.isAllowed(this, wifi, item.pkg)
+            row.addView(chip(if (wifi) "Wi-Fi" else "Data", allowed) {
+                Rules.setAllowed(this, wifi, item.pkg, !allowed)
+                appsAdapter.notifyDataSetChanged(); restartIfOn()
+            }, lp(px(74), WRAP).apply { leftMargin = px(6) })
         }
-        return row
+        return wrapGap(row)
     }
 
-    private fun askAllow(e: ActivityLog.Entry) {
-        val pkg = e.pkg ?: run {
-            Toast.makeText(this, "Can't tell which app this was, so it can't be allowed from here.", Toast.LENGTH_LONG).show()
-            return
+    /** ListView rows can't have margins, so wrap each card with spacing. */
+    private fun wrapGap(v: View) = FrameLayout(this).apply {
+        setPadding(0, px(4), 0, px(4))
+        addView(v, FrameLayout.LayoutParams(MATCH, WRAP))
+    }
+
+    // ---------- Activity list ----------
+
+    private fun iconFor(pkg: String?): Drawable? = pkg?.let {
+        icons.getOrPut(it) { try { packageManager.getApplicationIcon(it) } catch (_: Exception) { null } }
+    }
+
+    private fun ago(t: Long): String {
+        val s = (System.currentTimeMillis() - t) / 1000
+        return when {
+            s < 60 -> "just now"
+            s < 3600 -> "${s / 60} min ago"
+            s < 86400 -> "${s / 3600} h ago"
+            else -> "${s / 86400} d ago"
         }
+    }
+
+    private fun dest(e: ActivityLog.Entry): String {
+        val cc = e.country?.let { if (it == "LAN") "Local" else it } ?: "??"
+        val host = if (e.host.contains(':')) "[${e.host}]" else e.host
+        return "${GeoIp.flag(e.country)}  $cc   $host:${e.port} · ${if (e.proto == 6) "TCP" else "UDP"}"
+    }
+
+    private fun groupRow(g: Group): View {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; background = round(cCard, 14)
+            setPadding(px(14), px(12), px(12), px(12))
+            setOnClickListener { showDetails(g) }
+        }
+        val top = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        val ic = iconFor(g.pkg)
+        if (ic != null) top.addView(ImageView(this).apply { setImageDrawable(ic) }, lp(px(36), px(36)))
+        else top.addView(text("❔", 22f, cSub).apply { gravity = Gravity.CENTER }, lp(px(36), px(36)))
+        val names = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(px(12), 0, px(6), 0) }
+        names.addView(text(g.label, 15f, cText, true).apply { isSingleLine = true; ellipsize = TextUtils.TruncateAt.END })
+        val countries = g.events.mapNotNull { it.country }.filter { it != "LAN" }.distinct()
+        names.addView(text("${g.events.size} blocked · ${ago(g.events.first().time)}" +
+            if (countries.isNotEmpty()) " · " + countries.take(4).joinToString(" ") { GeoIp.flag(it) } else "",
+            12f, cSub))
+        top.addView(names, lp(0, WRAP, 1f))
+        if (g.pkg != null) top.addView(text("ALLOW", 12f, Color.WHITE, true).apply {
+            background = round(cAccent, 14); setPadding(px(14), px(7), px(14), px(7))
+            setOnClickListener { askAllow(g) }
+        })
+        card.addView(top)
+        val seen = LinkedHashSet<String>()
+        g.events.forEach { seen.add(dest(it)) }
+        val divider = View(this).apply { setBackgroundColor(cLine) }
+        card.addView(divider, lp(MATCH, px(1)).apply { topMargin = px(10); bottomMargin = px(6) })
+        seen.take(3).forEach { card.addView(text(it, 12.5f, cText).apply {
+            typeface = Typeface.MONOSPACE; isSingleLine = true; ellipsize = TextUtils.TruncateAt.MIDDLE
+            setPadding(0, px(2), 0, px(2))
+        }) }
+        if (seen.size > 3) card.addView(text("+${seen.size - 3} more destinations — tap for details", 12f, cAccent))
+        return wrapGap(card)
+    }
+
+    private fun showDetails(g: Group) {
+        val lines = g.events.take(100).joinToString("\n") {
+            android.text.format.DateFormat.format("HH:mm:ss", it.time).toString() + "  " + dest(it)
+        }
+        val b = AlertDialog.Builder(this).setTitle(g.label).setMessage(lines).setNegativeButton("Close", null)
+        if (g.pkg != null) b.setPositiveButton("Allow…") { _, _ -> askAllow(g) }
+        b.show()
+    }
+
+    private fun askAllow(g: Group) {
+        val pkg = g.pkg ?: return
         AlertDialog.Builder(this)
-            .setTitle("Allow ${e.label}?")
-            .setItems(arrayOf("Allow on Wi-Fi", "Allow on Mobile data", "Allow on both")) { _, w ->
+            .setTitle("Allow ${g.label}?")
+            .setItems(arrayOf("Allow on Wi-Fi", "Allow on mobile data", "Allow on both")) { _, w ->
                 if (w != 1) Rules.setAllowed(this, true, pkg, true)
                 if (w != 0) Rules.setAllowed(this, false, pkg, true)
                 appsAdapter.notifyDataSetChanged(); restartIfOn()
-                Toast.makeText(this, "${e.label} allowed", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "${g.label} allowed", Toast.LENGTH_SHORT).show()
             }
             .setNegativeButton("Keep blocked", null)
             .show()
     }
+
+    private fun refreshLog() {
+        val snap = ActivityLog.snapshot()
+        groups = snap.groupBy { it.pkg ?: it.label }
+            .map { (k, v) -> Group(k, v.first().pkg, v.first().label, v) }
+            .sortedByDescending { it.events.first().time }
+        logSummary.text = if (snap.isEmpty()) "Recent activity"
+            else "${snap.size} blocked attempts · ${groups.size} app(s)"
+        logEmpty.visibility = if (snap.isEmpty()) View.VISIBLE else View.GONE
+        logAdapter.notifyDataSetChanged()
+    }
+
+    // ---------- common ----------
 
     private fun loadApps() = Thread {
         val pm = packageManager
@@ -215,19 +380,18 @@ class MainActivity : Activity() {
         super.onResume()
         if (Rules.isEnabled(this) && VpnService.prepare(this) != null) Rules.setEnabled(this, false)
         refreshHeader()
-        ActivityLog.listener = { runOnUiThread { log = ActivityLog.snapshot(); logAdapter.notifyDataSetChanged() } }
-        log = ActivityLog.snapshot(); logAdapter.notifyDataSetChanged()
+        ActivityLog.listener = { runOnUiThread { refreshLog() } }
+        refreshLog()
     }
 
     override fun onPause() { ActivityLog.listener = null; super.onPause() }
 
     private fun refreshHeader() {
         val on = Rules.isEnabled(this)
-        toggle.text = if (on) "TURN FIREWALL OFF" else "TURN FIREWALL ON"
-        status.text = if (on) "Status: " + Rules.status(this) else "Status: OFF — nothing is blocked"
-        status.setTextColor(if (on) Color.rgb(0x2E, 0x9E, 0x44) else Color.rgb(0xD0, 0x40, 0x40))
-        val verb = if (Rules.strict(this)) "Allow" else "Block"
-        hWifi.text = "$verb\nWi-Fi"; hData.text = "$verb\nData"
+        statusCard.background = round(if (on) cGreen else 0xFF5F6368.toInt(), 18)
+        statusTitle.text = if (on) "Protected" else "Firewall is off"
+        statusSub.text = if (on) Rules.status(this).removePrefix("ON ").trim()
+            else "Tap to turn on · nothing is blocked"
     }
 
     private fun filter() {
@@ -240,26 +404,23 @@ class MainActivity : Activity() {
 
     private fun restartIfOn() { if (Rules.isEnabled(this)) FirewallService.start(this) }
 
-    private fun enable() {
-        val ask = VpnService.prepare(this)  // shows Android's VPN permission dialog the first time
-        if (ask != null) startActivityForResult(ask, REQ_VPN) else onActivityResult(REQ_VPN, RESULT_OK, null)
-    }
-
-    private fun disable() {
-        Rules.setEnabled(this, false)
-        FirewallService.stop(this)
-        refreshHeader()
+    private fun toggleFirewall() {
+        if (Rules.isEnabled(this)) {
+            Rules.setEnabled(this, false); FirewallService.stop(this); refreshHeader()
+        } else {
+            val ask = VpnService.prepare(this)  // Android's VPN permission dialog (first time only)
+            if (ask != null) startActivityForResult(ask, REQ_VPN) else onActivityResult(REQ_VPN, RESULT_OK, null)
+        }
     }
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(req: Int, res: Int, data: Intent?) {
         if (req != REQ_VPN) return
         if (res == RESULT_OK) {
-            Rules.setEnabled(this, true)
-            FirewallService.start(this)
+            Rules.setEnabled(this, true); FirewallService.start(this)
         } else {
             Toast.makeText(this,
-                "VPN permission was refused. If another VPN app is set as Always-on, turn that off first.",
+                "VPN permission refused. If another VPN is set as Always-on, turn it off first.",
                 Toast.LENGTH_LONG).show()
         }
         refreshHeader()

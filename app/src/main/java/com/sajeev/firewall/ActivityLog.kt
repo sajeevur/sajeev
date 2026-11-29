@@ -6,27 +6,39 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
 
-/** In-memory list of connection attempts the firewall stopped. */
+/** In-memory record of blocked connection attempts + one summary notification. */
 object ActivityLog {
     data class Entry(
         val time: Long, val pkg: String?, val label: String,
-        val host: String, val port: Int, val proto: Int,
+        val host: String, val port: Int, val proto: Int, val country: String?,
     )
 
+    private const val CHANNEL = "summary"
+    private const val NOTIF_ID = 1
     private val entries = ArrayDeque<Entry>()
     private val lastSeen = HashMap<String, Long>()
-    private val notified = HashSet<String>()
+    private val counts = LinkedHashMap<String, Int>()
+    private var total = 0
+    private val main = Handler(Looper.getMainLooper())
+    @Volatile private var pending = false
     @Volatile var listener: (() -> Unit)? = null
 
     fun snapshot(): List<Entry> = synchronized(this) { entries.toList() }
-    fun clear() { synchronized(this) { entries.clear(); lastSeen.clear() }; listener?.invoke() }
 
-    fun add(ctx: Context, uid: Int, host: String, port: Int, proto: Int) {
+    fun clear(ctx: Context) {
+        synchronized(this) { entries.clear(); lastSeen.clear(); counts.clear(); total = 0 }
+        ctx.getSystemService(NotificationManager::class.java).cancel(NOTIF_ID)
+        listener?.invoke()
+    }
+
+    fun add(ctx: Context, uid: Int, host: String, port: Int, proto: Int, country: String?) {
         val now = System.currentTimeMillis()
         val key = "$uid|$host|$port"
         synchronized(this) {
-            if ((lastSeen[key] ?: 0L) > now - 10_000) return // de-duplicate retries
+            if ((lastSeen[key] ?: 0L) > now - 10_000) return // ignore rapid retries
             lastSeen[key] = now
         }
         val pm = ctx.packageManager
@@ -36,35 +48,55 @@ object ActivityLog {
                 pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
             } catch (_: Exception) { pkg }
             port == 53 -> "DNS lookup"
-            else -> "Unknown app"
+            else -> "Unidentified"
         }
-        val e = Entry(now, pkg, label, host, port, proto)
         synchronized(this) {
-            entries.addFirst(e)
-            while (entries.size > 300) entries.removeLast()
+            entries.addFirst(Entry(now, pkg, label, host, port, proto, country))
+            while (entries.size > 500) entries.removeLast()
+            counts[label] = (counts[label] ?: 0) + 1
+            total++
         }
         listener?.invoke()
-        if (pkg != null && synchronized(this) { notified.add(pkg) }) notify(ctx, e)
+        if (!pending) {
+            pending = true
+            val app = ctx.applicationContext
+            main.postDelayed({ pending = false; postSummary(app) }, 3000)
+        }
     }
 
-    private fun notify(ctx: Context, e: Entry) {
+    private fun postSummary(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
+        try { nm.deleteNotificationChannel("blocked") } catch (_: Exception) { } // old per-app channel
         nm.createNotificationChannel(
-            NotificationChannel("blocked", "Blocked apps", NotificationManager.IMPORTANCE_DEFAULT)
+            NotificationChannel(CHANNEL, "Blocked activity summary", NotificationManager.IMPORTANCE_LOW)
         )
+        val top: List<Pair<String, Int>>
+        val t: Int
+        synchronized(this) {
+            top = counts.entries.sortedByDescending { it.value }.map { it.key to it.value }
+            t = total
+        }
+        if (top.isEmpty()) return
+        val names = top.take(3).joinToString(", ") { it.first } +
+            if (top.size > 3) " +${top.size - 3} more" else ""
+        val style = Notification.InboxStyle()
+            .setBigContentTitle("$t blocked attempts · ${top.size} app(s)")
+        top.take(6).forEach { (n, c) -> style.addLine("$n — $c") }
+        if (top.size > 6) style.setSummaryText("+${top.size - 6} more apps")
         val open = PendingIntent.getActivity(
             ctx, 0,
-            Intent(ctx, MainActivity::class.java).putExtra("tab", "log")
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            Intent(ctx, MainActivity::class.java).putExtra("tab", "log").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val n = Notification.Builder(ctx, "blocked")
+        val n = Notification.Builder(ctx, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_lock_lock)
-            .setContentTitle("Blocked: ${e.label}")
-            .setContentText("Tried to connect to ${e.host}:${e.port}. Tap to review.")
+            .setContentTitle("Firewall blocked $t attempts")
+            .setContentText(names)
+            .setStyle(style)
+            .setNumber(t)
+            .setOnlyAlertOnce(true)
             .setContentIntent(open)
-            .setAutoCancel(true)
             .build()
-        try { nm.notify(e.pkg.hashCode(), n) } catch (_: SecurityException) { }
+        try { nm.notify(NOTIF_ID, n) } catch (_: SecurityException) { }
     }
 }

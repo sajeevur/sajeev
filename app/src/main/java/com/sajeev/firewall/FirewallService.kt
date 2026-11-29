@@ -41,6 +41,7 @@ class FirewallService : VpnService() {
     override fun onCreate() {
         super.onCreate()
         cm = getSystemService(ConnectivityManager::class.java)
+        GeoIp.init(this)
         val req = NetworkRequest.Builder()
             .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
             .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
@@ -135,7 +136,7 @@ class FirewallService : VpnService() {
         val uid = if (Build.VERSION.SDK_INT >= 29) try {
             cm.getConnectionOwnerUid(proto, InetSocketAddress(src, sport), InetSocketAddress(dst, dport))
         } catch (_: Exception) { -1 } else -1
-        ActivityLog.add(this, uid, host, dport, proto)
+        ActivityLog.add(this, uid, host, dport, proto, GeoIp.country(dst))
     }
 
     private fun dnsName(b: ByteArray, start: Int, len: Int): String? {

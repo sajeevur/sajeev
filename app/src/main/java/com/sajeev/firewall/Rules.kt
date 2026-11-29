@@ -32,6 +32,9 @@ object Rules {
         p(c).edit().putStringSet(key(c, wifi), s).apply()
     }
 
+    fun isAllowed(c: Context, wifi: Boolean, pkg: String) =
+        (pkg in listed(c, wifi)) == strict(c)
+
     /** Allow (or block) an app regardless of which mode is active. */
     fun setAllowed(c: Context, wifi: Boolean, pkg: String, allow: Boolean) =
         setListed(c, wifi, pkg, if (strict(c)) allow else !allow)
