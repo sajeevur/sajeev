@@ -379,7 +379,35 @@ class MainActivity : Activity() {
         lockSw.isEnabled = secure
         val adminSw = row("Uninstall protection",
             "Android blocks uninstalling Firewall while this is on", Security.adminActive(this))
-        val dlg = AlertDialog.Builder(this).setTitle("Security").setView(box).setPositiveButton("Done", null).show()
+        val newSw = row("Ask about new apps",
+            "Notify with Allow / Block when an app is installed (while the firewall is on)", NewApps.enabled(this))
+        newSw.setOnCheckedChangeListener { _, on -> NewApps.setEnabled(this, on) }
+        box.addView(text("BACKUP", 12f, cSub, true).apply { setPadding(0, px(14), 0, px(2)); letterSpacing = 0.06f })
+        box.addView(text("Saves app rules, strict mode and allowed IPs to a file.", 12.5f, cSub))
+        val bk = LinearLayout(this).apply { setPadding(0, px(6), 0, px(10)) }
+        val dlgRef = arrayOfNulls<AlertDialog>(1)
+        bk.addView(text("BACK UP…", 14f, cAccent, true).apply {
+            setPadding(0, px(10), px(24), px(10))
+            setOnClickListener {
+                dlgRef[0]?.dismiss()
+                val name = "firewall-backup-" + java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(java.util.Date()) + ".json"
+                @Suppress("DEPRECATION") startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE).setType("application/json")
+                    .putExtra(Intent.EXTRA_TITLE, name), REQ_BACKUP)
+            }
+        })
+        bk.addView(text("RESTORE…", 14f, cAccent, true).apply {
+            setPadding(0, px(10), 0, px(10))
+            setOnClickListener {
+                dlgRef[0]?.dismiss()
+                @Suppress("DEPRECATION") startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), REQ_RESTORE)
+            }
+        })
+        box.addView(bk)
+        val dlg = AlertDialog.Builder(this).setTitle("Security & settings").setView(ScrollView(this).apply { addView(box) })
+            .setPositiveButton("Done", null).show()
+        dlgRef[0] = dlg
 
         lockSw.setOnCheckedChangeListener { sw, on ->
             if (on) { Security.setLockEnabled(this, true); return@setOnCheckedChangeListener }
@@ -1036,6 +1064,23 @@ class MainActivity : Activity() {
                 Toast.LENGTH_SHORT).show()
             return
         }
+        if (req == REQ_BACKUP || req == REQ_RESTORE) {
+            val uri = data?.data
+            if (res != RESULT_OK || uri == null) return
+            try {
+                if (req == REQ_BACKUP) {
+                    Backup.export(this, uri)
+                    Toast.makeText(this, "Backup saved", Toast.LENGTH_SHORT).show()
+                } else {
+                    val n = Backup.import(this, uri)
+                    restartIfOn(); recreate()
+                    Toast.makeText(this, "Restored $n setting(s)", Toast.LENGTH_SHORT).show()
+                }
+            } catch (e: Exception) {
+                Toast.makeText(this, "Failed: ${e.message}", Toast.LENGTH_LONG).show()
+            }
+            return
+        }
         if (req != REQ_VPN) return
         if (res == RESULT_OK) {
             Rules.setEnabled(this, true); FirewallService.start(this)
@@ -1047,5 +1092,5 @@ class MainActivity : Activity() {
         refreshHeader()
     }
 
-    companion object { private const val REQ_VPN = 1; private const val REQ_ADMIN = 3 }
+    companion object { private const val REQ_VPN = 1; private const val REQ_ADMIN = 3; private const val REQ_BACKUP = 4; private const val REQ_RESTORE = 5 }
 }

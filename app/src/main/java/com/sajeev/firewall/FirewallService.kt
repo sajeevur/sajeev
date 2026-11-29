@@ -47,9 +47,14 @@ class FirewallService : VpnService() {
             .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
             .build()
         cm.registerNetworkCallback(req, netCallback)
+        val f = android.content.IntentFilter(Intent.ACTION_PACKAGE_ADDED).apply { addDataScheme("package") }
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(NewApps.watcher, f, RECEIVER_EXPORTED)
+        else registerReceiver(NewApps.watcher, f)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        try { android.service.quicksettings.TileService.requestListeningState(this,
+            android.content.ComponentName(this, FirewallTile::class.java)) } catch (_: Exception) { }
         if (intent?.action == ACTION_STOP) {
             Rules.setStatus(this, "Off"); stopTunnel(); stopSelf(); return START_NOT_STICKY
         }
@@ -188,6 +193,7 @@ class FirewallService : VpnService() {
 
     override fun onDestroy() {
         try { cm.unregisterNetworkCallback(netCallback) } catch (_: Exception) { }
+        try { unregisterReceiver(NewApps.watcher) } catch (_: Exception) { }
         stopTunnel(); super.onDestroy()
     }
 

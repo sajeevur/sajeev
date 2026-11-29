@@ -45,6 +45,19 @@
             </intent-filter>
         </receiver>
 
+        <receiver android:name=".NewAppAction" android:exported="false" />
+
+        <service android:name=".FirewallTile"
+            android:exported="true"
+            android:label="Firewall"
+            android:icon="@drawable/ic_tile"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="true" />
+        </service>
+
         <receiver android:name=".BootReceiver" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
