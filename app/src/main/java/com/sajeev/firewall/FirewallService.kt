@@ -50,6 +50,16 @@ class FirewallService : VpnService() {
         val f = android.content.IntentFilter(Intent.ACTION_PACKAGE_ADDED).apply { addDataScheme("package") }
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(NewApps.watcher, f, RECEIVER_EXPORTED)
         else registerReceiver(NewApps.watcher, f)
+        registerReceiver(screenRx, android.content.IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_SCREEN_OFF)
+        })
+    }
+
+    // Re-apply rules when the screen turns on/off, if any app is set to "block when screen off".
+    private val screenRx = object : android.content.BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            if (tun != null && Extras.screenOnly(c).isNotEmpty() && !ScreenOff.active(c)) rebuild()
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -72,7 +82,10 @@ class FirewallService : VpnService() {
         // Apps blocked by an active schedule: removed from the allow-list (strict) or added to the block-list.
         val sched = Schedules.blockedNow(this)
         val base = Rules.listed(this, wifi)
-        val listed = (if (strict) base - sched else base + sched).filter { installed(it) }
+        // Apps set to "block when screen off", while the screen is off.
+        val dark = if (Extras.screenIsOn(this)) emptySet() else Extras.screenOnly(this)
+        val temp = Extras.tempAllowed(this)
+        val listed = (if (strict) base - sched - dark + temp else base + sched + dark - temp).filter { installed(it) }
 
         val b = Builder()
             .setSession("Firewall")
@@ -204,6 +217,7 @@ class FirewallService : VpnService() {
     override fun onDestroy() {
         try { cm.unregisterNetworkCallback(netCallback) } catch (_: Exception) { }
         try { unregisterReceiver(NewApps.watcher) } catch (_: Exception) { }
+        try { unregisterReceiver(screenRx) } catch (_: Exception) { }
         stopTunnel(); super.onDestroy()
     }
 

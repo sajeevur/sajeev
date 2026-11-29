@@ -503,6 +503,15 @@ class MainActivity : Activity() {
         box.addView(text("Block apps at set times: ${if (schedCount == 0) "none yet" else "$schedCount schedule(s)"} ›", 14f, cAccent, true).apply {
             setPadding(0, px(8), 0, px(4)); setOnClickListener { schedulesDialog() }
         })
+        // Battery optimisation
+        box.addView(text("BATTERY", 12f, cSub, true).apply { setPadding(0, px(14), 0, px(2)); letterSpacing = 0.06f })
+        box.addView(text(if (Extras.batteryFree(this)) "Battery: Unrestricted ✓" else "Battery: Optimised — tap to set Unrestricted ›",
+            14f, cAccent, true).apply {
+            setPadding(0, px(8), 0, px(4))
+            setOnClickListener { try { startActivity(Extras.batteryIntent(this@MainActivity)) } catch (_: Exception) {
+                startActivity(Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } }
+        })
+        box.addView(text("Stops Android from killing the firewall to save battery.", 12.5f, cSub))
         // Always-on VPN (only the user can turn it on, in Android settings)
         box.addView(text("ALWAYS-ON VPN", 12f, cSub, true).apply { setPadding(0, px(14), 0, px(2)); letterSpacing = 0.06f })
         val ap = getSharedPreferences(Rules.PREFS, MODE_PRIVATE)
@@ -825,6 +834,19 @@ class MainActivity : Activity() {
         return t
     }
 
+    /** Trace-route alternative: Firewall has no internet permission, so open the browser instead. */
+    private fun lookupOnline(ip: String) {
+        val opts = listOf(
+            "Owner & network (bgp.he.net)" to "https://bgp.he.net/ip/$ip",
+            "Location & company (ipinfo.io)" to "https://ipinfo.io/$ip",
+            "Trace route / ping from many countries (ping.pe)" to "https://ping.pe/$ip")
+        AlertDialog.Builder(this).setTitle("Look up $ip")
+            .setItems(opts.map { it.first }.toTypedArray()) { _, w ->
+                try { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(opts[w].second))) }
+                catch (_: Exception) { Toast.makeText(this, "No browser found", Toast.LENGTH_SHORT).show() }
+            }.setNegativeButton("Cancel", null).show()
+    }
+
     private fun askAllowIp(e: ActivityLog.Entry) {
         if (Build.VERSION.SDK_INT < 33) {
             Toast.makeText(this, "Allowing single addresses needs Android 13 or newer.", Toast.LENGTH_LONG).show(); return
@@ -838,6 +860,7 @@ class MainActivity : Activity() {
                 Rules.setIpAllowed(this, e.ip, true); restartIfOn()
                 Toast.makeText(this, "${e.ip} allowed", Toast.LENGTH_SHORT).show()
             }
+            .setNeutralButton("Look up…") { _, _ -> lookupOnline(e.ip) }
             .setNegativeButton("Cancel", null).show()
     }
 
@@ -863,9 +886,29 @@ class MainActivity : Activity() {
 
     private fun askAllow(g: Group) {
         val pkg = g.pkg ?: return
+        val until = Extras.tempUntil(this, pkg)
+        val dark = pkg in Extras.screenOnly(this)
+        val fmtT = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
         AlertDialog.Builder(this)
             .setTitle(g.label)
-            .setItems(arrayOf("Allow on Wi-Fi", "Allow on mobile data", "Allow on both", "Block everywhere")) { _, w ->
+            .setItems(arrayOf("Allow on Wi-Fi", "Allow on mobile data", "Allow on both", "Block everywhere",
+                if (until != null) "End temporary allow (until ${fmtT.format(java.util.Date(until))})" else "Allow for 15 minutes",
+                "Allow for 1 hour",
+                if (dark) "✓ Block when screen is off (tap to stop)" else "Block when screen is off")) { _, w ->
+                if (w >= 4) {
+                    when (w) {
+                        4 -> if (until != null) Extras.endTemp(this, pkg) else Extras.allowFor(this, pkg, 15)
+                        5 -> Extras.allowFor(this, pkg, 60)
+                        6 -> Extras.setScreenOnly(this, pkg, !dark)
+                    }
+                    reloadRules(); appsAdapter.notifyDataSetChanged(); logAdapter.notifyDataSetChanged(); restartIfOn()
+                    Toast.makeText(this, when (w) {
+                        4 -> if (until != null) "${g.label}: temporary allow ended" else "${g.label} allowed for 15 min"
+                        5 -> "${g.label} allowed for 1 hour"
+                        else -> if (dark) "${g.label}: no longer blocked when screen off" else "${g.label} blocked while screen is off"
+                    }, Toast.LENGTH_SHORT).show()
+                    return@setItems
+                }
                 if (w == 3) {
                     Rules.setAllowed(this, true, pkg, false); Rules.setAllowed(this, false, pkg, false)
                     reloadRules(); appsAdapter.notifyDataSetChanged(); logAdapter.notifyDataSetChanged(); restartIfOn()
@@ -1020,6 +1063,7 @@ class MainActivity : Activity() {
             .setView(ScrollView(this).apply { addView(box) }).setNegativeButton("Close", null)
         if (ip != null && first != null && ip !in Rules.allowedIps(this))
             b.setPositiveButton("Allow address…") { _, _ -> askAllowIp(first) }
+        if (ip != null) b.setNeutralButton("Look up…") { _, _ -> lookupOnline(ip) }
         b.show()
     }
 
@@ -1235,6 +1279,15 @@ class MainActivity : Activity() {
         ActivityLog.init(this)
         if (ScreenOff.minutes(this) > 0) try { ScreenOff.sync(this) } catch (_: Exception) { }
         try { Schedules.apply(this, restart = false); DailySummary.schedule(this) } catch (_: Exception) { }
+        val bp = getSharedPreferences(Rules.PREFS, MODE_PRIVATE)
+        if (Rules.isEnabled(this) && !Extras.batteryFree(this) && !bp.getBoolean("battery_asked", false)) {
+            bp.edit().putBoolean("battery_asked", true).apply()
+            AlertDialog.Builder(this).setTitle("Keep Firewall running")
+                .setMessage("Android may stop Firewall to save battery, and blocked apps would then connect. " +
+                    "Allow Firewall to run unrestricted? (You can change this later in Security & settings.)")
+                .setPositiveButton("Allow") { _, _ -> try { startActivity(Extras.batteryIntent(this)) } catch (_: Exception) { } }
+                .setNegativeButton("Not now", null).show()
+        }
         refreshHeader()
         ActivityLog.listener = { runOnUiThread { refreshLog() } }
         refreshLog()
