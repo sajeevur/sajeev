@@ -53,6 +53,9 @@ class FirewallService : VpnService() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Remember whether Android has us set as Always-on VPN (only knowable from inside the service).
+        if (Build.VERSION.SDK_INT >= 29) getSharedPreferences(Rules.PREFS, MODE_PRIVATE).edit()
+            .putBoolean("always_on", isAlwaysOn).putBoolean("always_on_known", true).apply()
         try { android.service.quicksettings.TileService.requestListeningState(this,
             android.content.ComponentName(this, FirewallTile::class.java)) } catch (_: Exception) { }
         if (intent?.action == ACTION_STOP) {

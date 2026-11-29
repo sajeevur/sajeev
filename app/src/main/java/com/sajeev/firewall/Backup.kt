@@ -7,7 +7,7 @@ import org.json.JSONObject
 
 /** Export / import app rules, strict mode and allowed IPs as a JSON file. */
 object Backup {
-    private val SKIP = setOf("enabled", "status", "applock", "screenoff_active", "screenoff_started")
+    private val SKIP = setOf("enabled", "status", "applock", "screenoff_active", "screenoff_started", "always_on", "always_on_known")
 
     fun export(c: Context, uri: Uri) {
         val o = JSONObject().put("app", "firewall").put("version", 1)

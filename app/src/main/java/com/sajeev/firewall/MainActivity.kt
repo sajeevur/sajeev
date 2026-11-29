@@ -379,6 +379,23 @@ class MainActivity : Activity() {
         lockSw.isEnabled = secure
         val adminSw = row("Uninstall protection",
             "Android blocks uninstalling Firewall while this is on", Security.adminActive(this))
+        // Always-on VPN (only the user can turn it on, in Android settings)
+        box.addView(text("ALWAYS-ON VPN", 12f, cSub, true).apply { setPadding(0, px(14), 0, px(2)); letterSpacing = 0.06f })
+        val ap = getSharedPreferences(Rules.PREFS, MODE_PRIVATE)
+        val aoState = when {
+            Build.VERSION.SDK_INT < 29 || !ap.getBoolean("always_on_known", false) -> "Unknown (turn the firewall on to check)"
+            ap.getBoolean("always_on", false) -> "On ✓"
+            else -> "Off"
+        }
+        box.addView(text("Always-on VPN: $aoState — Open VPN settings ›", 14f, cAccent, true).apply {
+            setPadding(0, px(8), 0, px(4))
+            setOnClickListener {
+                try { startActivity(Intent(android.provider.Settings.ACTION_VPN_SETTINGS)) }
+                catch (_: Exception) { startActivity(Intent(android.provider.Settings.ACTION_SETTINGS)) }
+            }
+        })
+        box.addView(text("Keeps Firewall running after reboots or if Android stops it. In VPN settings tap ⚙ next to " +
+            "Firewall → turn on Always-on VPN. Leave \"Block connections without VPN\" off.", 12.5f, cSub))
         // Screen-off internet cut
         box.addView(text("SCREEN OFF", 12f, cSub, true).apply { setPadding(0, px(14), 0, px(2)); letterSpacing = 0.06f })
         val soLabel = { m: Int -> if (m == 0) "Off" else "After $m min" }
