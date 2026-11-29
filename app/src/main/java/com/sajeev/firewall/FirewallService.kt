@@ -8,15 +8,17 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.net.VpnService
+import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.util.Log
 import java.io.FileInputStream
+import java.net.InetAddress
+import java.net.InetSocketAddress
 
 /**
  * No-root firewall. Blocked apps are routed into a local VPN tunnel whose
- * packets are silently dropped, so they get no network at all. All other
- * apps bypass the tunnel and use the network normally (no slowdown, no
- * traffic ever leaves the phone through us).
+ * packets are dropped (and logged); allowed apps bypass the tunnel entirely,
+ * so their traffic never passes through this app.
  */
 class FirewallService : VpnService() {
 
@@ -25,16 +27,14 @@ class FirewallService : VpnService() {
     private var onWifi: Boolean? = null
     private lateinit var cm: ConnectivityManager
 
-    // Watch only real (non-VPN) networks. Watching the "default" network was
-    // wrong: once our own tunnel is up it IS the default network, so mobile
-    // data was mis-detected as Wi-Fi and the Data rules were never applied.
+    // Watch only real (non-VPN) networks; our own tunnel must not count.
     private val netCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(n: Network) = check()
         override fun onLost(n: Network) = check()
         override fun onCapabilitiesChanged(n: Network, caps: NetworkCapabilities) = check()
         private fun check() {
             val wifi = currentIsWifi()
-            if (wifi != onWifi) { onWifi = wifi; rebuild() }
+            if (wifi != onWifi && tun != null) { onWifi = wifi; rebuild() }
         }
     }
 
@@ -58,8 +58,9 @@ class FirewallService : VpnService() {
 
     @Synchronized
     private fun rebuild() {
-        val wifi = onWifi ?: currentIsWifi()
-        val blocked = Rules.blocked(this, wifi).filter { installed(it) }
+        val wifi = currentIsWifi().also { onWifi = it }
+        val strict = Rules.strict(this)
+        val listed = Rules.listed(this, wifi).filter { installed(it) }
 
         val b = Builder()
             .setSession("Firewall")
@@ -69,14 +70,24 @@ class FirewallService : VpnService() {
             .addRoute("0.0.0.0", 0)
             .addRoute("::", 0)
             .addDnsServer("10.111.222.2")
-        // A VPN with no allowed apps would capture EVERY app, so when nothing
-        // is blocked we put only ourselves in the tunnel (harmless) to stay up.
-        if (blocked.isEmpty()) b.addAllowedApplication(packageName)
-        else blocked.forEach { b.addAllowedApplication(it) }
+        if (strict) {
+            // Everything goes into the (dropping) tunnel except allowed apps.
+            b.addDisallowedApplication(packageName)
+            listed.forEach { b.addDisallowedApplication(it) }
+        } else if (listed.isEmpty()) {
+            // An empty allow-list would capture EVERY app; capture only ourselves.
+            b.addAllowedApplication(packageName)
+        } else {
+            listed.forEach { b.addAllowedApplication(it) }
+        }
 
         val newTun = try { b.establish() } catch (e: Exception) {
             Log.e(TAG, "establish failed", e); null
-        } ?: run { Rules.setStatus(this, "Error: could not start VPN"); stopSelf(); return }
+        }
+        if (newTun == null) {
+            Rules.setStatus(this, "Error: VPN permission missing. Turn the firewall off and on.")
+            stopSelf(); return
+        }
 
         stopTunnel()
         tun = newTun
@@ -84,12 +95,61 @@ class FirewallService : VpnService() {
             val buf = ByteArray(32767)
             try {
                 FileInputStream(newTun.fileDescriptor).use { inp ->
-                    while (!Thread.interrupted()) { if (inp.read(buf) < 0) break } // drop
+                    while (!Thread.interrupted()) {
+                        val n = inp.read(buf)
+                        if (n < 0) break
+                        try { inspect(buf, n) } catch (_: Exception) { }
+                    }
                 }
             } catch (_: Exception) { }
         }.apply { isDaemon = true; start() }
-        Rules.setStatus(this, "ACTIVE on ${if (wifi) "Wi-Fi" else "Mobile data"} — blocking ${blocked.size} app(s)")
-        Log.i(TAG, "Active on ${if (wifi) "Wi-Fi" else "mobile"}, blocking ${blocked.size} apps")
+
+        val what = if (strict) "allowing only ${listed.size} app(s)" else "blocking ${listed.size} app(s)"
+        Rules.setStatus(this, "ON (${if (wifi) "Wi-Fi" else "Mobile data"}) — $what")
+    }
+
+    /** Work out which app sent a dropped packet and where it was going. */
+    private fun inspect(b: ByteArray, len: Int) {
+        if (len < 20) return
+        val ver = (b[0].toInt() shr 4) and 0xF
+        val proto: Int; val src: InetAddress; val dst: InetAddress; val off: Int
+        if (ver == 4) {
+            off = (b[0].toInt() and 0xF) * 4
+            proto = b[9].toInt() and 0xFF
+            src = InetAddress.getByAddress(b.copyOfRange(12, 16))
+            dst = InetAddress.getByAddress(b.copyOfRange(16, 20))
+        } else if (ver == 6 && len >= 40) {
+            off = 40
+            proto = b[6].toInt() and 0xFF
+            src = InetAddress.getByAddress(b.copyOfRange(8, 24))
+            dst = InetAddress.getByAddress(b.copyOfRange(24, 40))
+        } else return
+        if ((proto != 6 && proto != 17) || len < off + 4) return
+        if (proto == 6 && (len < off + 14 || (b[off + 13].toInt() and 0x02) == 0)) return // TCP SYN only
+        val sport = ((b[off].toInt() and 0xFF) shl 8) or (b[off + 1].toInt() and 0xFF)
+        val dport = ((b[off + 2].toInt() and 0xFF) shl 8) or (b[off + 3].toInt() and 0xFF)
+
+        var host = dst.hostAddress ?: "?"
+        if (proto == 17 && dport == 53) dnsName(b, off + 8, len)?.let { host = it }
+
+        val uid = if (Build.VERSION.SDK_INT >= 29) try {
+            cm.getConnectionOwnerUid(proto, InetSocketAddress(src, sport), InetSocketAddress(dst, dport))
+        } catch (_: Exception) { -1 } else -1
+        ActivityLog.add(this, uid, host, dport, proto)
+    }
+
+    private fun dnsName(b: ByteArray, start: Int, len: Int): String? {
+        var i = start + 12
+        val sb = StringBuilder()
+        while (i < len) {
+            val l = b[i].toInt() and 0xFF
+            if (l == 0) return sb.toString().ifEmpty { null }
+            if (l > 63 || i + 1 + l > len) return null
+            if (sb.isNotEmpty()) sb.append('.')
+            sb.append(String(b, i + 1, l, Charsets.US_ASCII))
+            i += 1 + l
+        }
+        return null
     }
 
     /** True if a real Wi-Fi (or Ethernet) network is connected; VPNs ignored. */
@@ -112,7 +172,11 @@ class FirewallService : VpnService() {
         tun = null
     }
 
-    override fun onRevoke() { Rules.setEnabled(this, false); Rules.setStatus(this, "Stopped (another VPN took over)"); stopTunnel(); stopSelf() }
+    override fun onRevoke() {
+        Rules.setEnabled(this, false)
+        Rules.setStatus(this, "Off (another VPN took over)")
+        stopTunnel(); stopSelf()
+    }
 
     override fun onDestroy() {
         try { cm.unregisterNetworkCallback(netCallback) } catch (_: Exception) { }
@@ -122,7 +186,6 @@ class FirewallService : VpnService() {
     companion object {
         private const val TAG = "Firewall"
         private const val ACTION_STOP = "stop"
-
         fun start(c: Context) { c.startService(Intent(c, FirewallService::class.java)) }
         fun stop(c: Context) {
             c.startService(Intent(c, FirewallService::class.java).setAction(ACTION_STOP))
