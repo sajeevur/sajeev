@@ -40,6 +40,8 @@ class MainActivity : Activity() {
     private val cGreen = 0xFF1E8E3E.toInt()
     private val cRed = 0xFFD93025.toInt()
     private val cGreenSoft get() = if (dark) 0xFF17331F.toInt() else 0xFFE6F4EA.toInt()
+    private val cBlueSoft get() = if (dark) 0xFF16233F.toInt() else 0xFFE8F0FE.toInt()
+    private val cBlueLine get() = if (dark) 0xFF2B3F66.toInt() else 0xFFC6D7FB.toInt()
     private val cRedSoft get() = if (dark) 0xFF3A1D1B.toInt() else 0xFFFCE8E6.toInt()
 
     private var all = listOf<AppItem>()
@@ -141,10 +143,11 @@ class MainActivity : Activity() {
 
         // ---- summary card ----
         statusCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; background = round(cCard, 16)
+            orientation = LinearLayout.VERTICAL; background = round(cBlueSoft, 16, cBlueLine)
             setPadding(px(16), px(14), px(16), px(14))
+            setOnClickListener { showSummary() }
         }
-        statusTitle = text("", 16f, cText, true)
+        statusTitle = text("", 16f, cAccent, true)
         statusSub = text("", 12f, cSub)
         statusCard.addView(statusTitle); statusCard.addView(statusSub)
         val tiles = LinearLayout(this).apply { setPadding(0, px(12), 0, 0) }
@@ -153,6 +156,9 @@ class MainActivity : Activity() {
         statCountries = statTile(tiles, "Countries")
         statIps = statTile(tiles, "Allowed IPs")
         statusCard.addView(tiles)
+        statusCard.addView(text("Tap for details ›", 12f, cAccent).apply {
+            gravity = Gravity.END; setPadding(0, px(8), 0, 0)
+        })
         body.addView(statusCard)
 
         // ---- strict mode card ----
@@ -653,6 +659,46 @@ class MainActivity : Activity() {
         return v
     }
 
+    /** Full breakdown behind the summary card. */
+    private fun showSummary() {
+        val on = Rules.isEnabled(this)
+        val hits = appHits().filter { it.first.pkg != null }
+        val snap = ActivityLog.snapshot()
+        val ctry = snap.mapNotNull { it.country }.filter { it != "LAN" }
+            .groupingBy { it }.eachCount().entries.sortedByDescending { it.value }
+        val strict = Rules.strict(this)
+        val word = if (strict) "Allowed" else "Blocked"
+        val lw = Rules.listed(this, true); val ld = Rules.listed(this, false)
+        val allowW = all.filter { it.pkg in lw }.map { it.label }
+        val allowD = all.filter { it.pkg in ld }.map { it.label }
+        val ips = Rules.allowedIps(this).sorted()
+
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(px(22), px(4), px(22), px(8)) }
+        fun head(t: String) = box.addView(text(t, 13f, cAccent, true).apply { setPadding(0, px(14), 0, px(4)) })
+        fun line(t: String) = box.addView(text(t, 13.5f, cText).apply { setPadding(0, px(3), 0, px(3)) })
+        fun none(t: String) = box.addView(text(t, 13f, cSub).apply { setPadding(0, px(3), 0, px(3)) })
+
+        head("Status")
+        line(if (on) "On · ${Rules.status(this)}" else "Off · nothing is being blocked")
+        line("Strict mode: ${if (strict) "on (block unless allowed)" else "off (allow unless blocked)"}")
+        head("Blocked attempts · ${hits.sumOf { it.second }}")
+        if (hits.isEmpty()) none("Nothing blocked yet")
+        hits.forEach { (g, n) -> line("${g.label} — $n") }
+        head("Countries · ${ctry.size}")
+        if (ctry.isEmpty()) none("None yet")
+        ctry.forEach { line("${GeoIp.flag(it.key)} ${it.key} — ${it.value}") }
+        head("$word on Wi-Fi · ${allowW.size}")
+        if (allowW.isEmpty()) none("None") else line(allowW.joinToString(", "))
+        head("$word on mobile data · ${allowD.size}")
+        if (allowD.isEmpty()) none("None") else line(allowD.joinToString(", "))
+        head("Allowed IPs · ${ips.size}")
+        if (ips.isEmpty()) none("None") else ips.forEach { line(it) }
+
+        AlertDialog.Builder(this).setTitle("Summary")
+            .setView(ScrollView(this).apply { addView(box) })
+            .setPositiveButton("Close", null).show()
+    }
+
     /** Attempts per app, counting every retry. */
     private fun appHits(): List<Pair<Group, Int>> = groups.map { g ->
         g to g.events.distinctBy { it.key }.sumOf { ActivityLog.hits(it.key) }.coerceAtLeast(g.events.size)
@@ -669,12 +715,12 @@ class MainActivity : Activity() {
 
     private fun section(title: String, note: String? = null): LinearLayout {
         val c = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; background = round(cCard, 14)
+            orientation = LinearLayout.VERTICAL; background = round(cCard, 14, cLine)
             setPadding(px(16), px(14), px(16), px(12))
         }
         c.addView(text(title, 15f, cText, true))
         if (note != null) c.addView(text(note, 12f, cSub).apply { setPadding(0, px(2), 0, 0) })
-        chartsBox.addView(c, lp(MATCH, WRAP).apply { bottomMargin = px(10) })
+        chartsBox.addView(c, lp(MATCH, WRAP).apply { bottomMargin = px(16) })
         return c
     }
 
