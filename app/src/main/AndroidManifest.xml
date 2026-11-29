@@ -50,6 +50,8 @@
 
         <receiver android:name=".NewAppAction" android:exported="false" />
         <receiver android:name=".ScreenOffAlarm" android:exported="false" />
+        <receiver android:name=".ScheduleAlarm" android:exported="false" />
+        <receiver android:name=".DailySummaryAlarm" android:exported="false" />
         <service android:name=".ScreenWatch"
             android:exported="false"
             android:foregroundServiceType="specialUse">

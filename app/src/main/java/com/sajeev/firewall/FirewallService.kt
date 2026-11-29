@@ -69,7 +69,10 @@ class FirewallService : VpnService() {
     private fun rebuild() {
         val wifi = currentIsWifi().also { onWifi = it }
         val strict = Rules.strict(this)
-        val listed = Rules.listed(this, wifi).filter { installed(it) }
+        // Apps blocked by an active schedule: removed from the allow-list (strict) or added to the block-list.
+        val sched = Schedules.blockedNow(this)
+        val base = Rules.listed(this, wifi)
+        val listed = (if (strict) base - sched else base + sched).filter { installed(it) }
 
         val b = Builder()
             .setSession("Firewall")
@@ -124,7 +127,7 @@ class FirewallService : VpnService() {
             } catch (_: Exception) { }
         }.apply { isDaemon = true; start() }
 
-        val what = if (strict) "strict · ${listed.size} app(s) allowed" else "${listed.size} app(s) blocked"
+        val what = (if (sched.isNotEmpty()) "schedule on · " else "") + if (strict) "strict · ${listed.size} app(s) allowed" else "${listed.size} app(s) blocked"
         Rules.setStatus(this, if (cut) "Screen off · all internet blocked" else "${if (wifi) "Wi-Fi" else "Mobile data"} · $what")
     }
 

@@ -51,6 +51,9 @@ class MainActivity : Activity() {
     private var groups = listOf<Group>()
     private var showSystem = false
     private var query = ""
+    private var logQuery = ""
+    private var chartQuery = ""
+    private var shownGroups = listOf<Group>()
     private lateinit var summaryHint: TextView
     /** Charts/Summary range: 0 = today, 1 = last 24 hours, 2 = last 7 days. */
     private var range: Int
@@ -302,16 +305,18 @@ class MainActivity : Activity() {
             }
         })
         logPanel.addView(logTop)
+        logPanel.addView(searchField("Search apps in activity") { logQuery = it; refreshLog() },
+            lp(MATCH, WRAP).apply { bottomMargin = px(6) })
         logEmpty = text("No blocked connections yet.\nBlocked attempts will appear here.", 14f, cSub).apply {
             gravity = Gravity.CENTER; setPadding(0, px(40), 0, px(40))
         }
         logPanel.addView(logEmpty)
         val logList = ListView(this).apply { divider = null; dividerHeight = 0; isVerticalScrollBarEnabled = false; selector = android.graphics.drawable.ColorDrawable(0) }
         logAdapter = object : BaseAdapter() {
-            override fun getCount() = groups.size
-            override fun getItem(i: Int) = groups[i]
+            override fun getCount() = shownGroups.size
+            override fun getItem(i: Int) = shownGroups[i]
             override fun getItemId(i: Int) = i.toLong()
-            override fun getView(i: Int, convert: View?, parent: ViewGroup?): View = groupRow(groups[i])
+            override fun getView(i: Int, convert: View?, parent: ViewGroup?): View = groupRow(shownGroups[i])
         }
         logList.adapter = logAdapter
         logPanel.addView(logList, lp(MATCH, 0, 1f))
@@ -323,7 +328,11 @@ class MainActivity : Activity() {
         // ---- charts panel ----
         chartsPanel = ScrollView(this).apply { visibility = View.GONE; isVerticalScrollBarEnabled = false }
         chartsBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, 0, px(16)) }
-        chartsPanel.addView(chartsBox)
+        val chartsWrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        chartsWrap.addView(searchField("Filter charts by app") { chartQuery = it; buildCharts() },
+            lp(MATCH, WRAP).apply { bottomMargin = px(10) })
+        chartsWrap.addView(chartsBox)
+        chartsPanel.addView(chartsWrap)
         body.addView(chartsPanel, lp(MATCH, 0, 1f))
 
         setContentView(root)
@@ -360,6 +369,94 @@ class MainActivity : Activity() {
         if (unlocked && !authInProgress) leftAt = System.currentTimeMillis()
     }
 
+    // ---------- schedules ----------
+
+    private fun schedulesDialog() {
+        val list = Schedules.all(this)
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(px(22), px(8), px(22), px(8)) }
+        val dlg = AlertDialog.Builder(this).setTitle("Schedules")
+            .setView(ScrollView(this).apply { addView(box) })
+            .setPositiveButton("Done", null)
+            .setNeutralButton("+ Add", null).create()
+        fun fill() {
+            box.removeAllViews()
+            if (list.isEmpty()) box.addView(text("No schedules yet. Tap + Add, e.g. block social apps 23:00–07:00 every day.", 13.5f, cSub))
+            list.forEach { s ->
+                val r = LinearLayout(this).apply {
+                    gravity = Gravity.CENTER_VERTICAL; setPadding(0, px(10), 0, px(10))
+                    setOnClickListener { editSchedule(s) { list.removeAll { it.id == s.id }; if (it != null) list.add(it); Schedules.save(this@MainActivity, list); fill() } }
+                }
+                val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                val active = Schedules.isActive(s)
+                t.addView(text(s.name + if (active) "  · active now" else "", 15f, if (active) cRed else cText, true))
+                t.addView(text("${Schedules.fmt(s.start)}–${Schedules.fmt(s.end)} · ${Schedules.daysText(s.days)} · ${s.pkgs.size} app(s)", 12.5f, cSub))
+                r.addView(t, lp(0, WRAP, 1f))
+                r.addView(Switch(this).apply {
+                    isChecked = s.enabled
+                    setOnCheckedChangeListener { _, on -> s.enabled = on; Schedules.save(this@MainActivity, list); fill() }
+                })
+                box.addView(r)
+            }
+        }
+        fill()
+        dlg.setOnShowListener {
+            dlg.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                editSchedule(null) { if (it != null) { list.add(it); Schedules.save(this, list); fill() } }
+            }
+        }
+        dlg.show()
+    }
+
+    /** Edit (or create when s == null). onDone(null) means delete. */
+    private fun editSchedule(s: Schedules.Schedule?, onDone: (Schedules.Schedule?) -> Unit) {
+        val w = s?.copy(pkgs = s.pkgs.toMutableSet())
+            ?: Schedules.Schedule(System.currentTimeMillis(), "Schedule", 0x7F, 23 * 60, 7 * 60, mutableSetOf(), true)
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(px(22), px(8), px(22), 0) }
+        val name = EditText(this).apply { setText(w.name); isSingleLine = true; hint = "Name (e.g. Night, Study)" }
+        box.addView(name)
+        fun link(): TextView = text("", 14.5f, cAccent, true).apply { setPadding(0, px(12), 0, px(4)) }
+        val tStart = link(); val tEnd = link(); val tDays = link(); val tApps = link()
+        fun refresh() {
+            tStart.text = "From ${Schedules.fmt(w.start)} ›"; tEnd.text = "Until ${Schedules.fmt(w.end)} ›"
+            tDays.text = "Days: ${Schedules.daysText(w.days)} ›"
+            val names = w.pkgs.map { appLabel(it) }.sorted()
+            tApps.text = "Apps to block: " + (if (names.isEmpty()) "none" else names.take(3).joinToString(", ") +
+                if (names.size > 3) " +${names.size - 3}" else "") + " ›"
+        }
+        refresh()
+        tStart.setOnClickListener { android.app.TimePickerDialog(this, { _, h, m -> w.start = h * 60 + m; refresh() }, w.start / 60, w.start % 60, true).show() }
+        tEnd.setOnClickListener { android.app.TimePickerDialog(this, { _, h, m -> w.end = h * 60 + m; refresh() }, w.end / 60, w.end % 60, true).show() }
+        tDays.setOnClickListener {
+            val checked = BooleanArray(7) { w.days and (1 shl it) != 0 }
+            AlertDialog.Builder(this).setTitle("Days")
+                .setMultiChoiceItems(arrayOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"), checked) { _, i, on -> checked[i] = on }
+                .setPositiveButton("OK") { _, _ -> w.days = checked.foldIndexed(0) { i, acc, on -> if (on) acc or (1 shl i) else acc }; refresh() }
+                .setNegativeButton("Cancel", null).show()
+        }
+        tApps.setOnClickListener {
+            val apps = all.filter { !it.system || it.pkg in w.pkgs }.sortedWith(compareBy<AppItem> { it.pkg !in w.pkgs }.thenBy { it.label.lowercase() })
+            val checked = BooleanArray(apps.size) { apps[it].pkg in w.pkgs }
+            AlertDialog.Builder(this).setTitle("Apps to block")
+                .setMultiChoiceItems(apps.map { it.label }.toTypedArray(), checked) { _, i, on -> checked[i] = on }
+                .setPositiveButton("OK") { _, _ ->
+                    w.pkgs.clear(); apps.forEachIndexed { i, a -> if (checked[i]) w.pkgs.add(a.pkg) }; refresh()
+                }.setNegativeButton("Cancel", null).show()
+        }
+        listOf(tStart, tEnd, tDays, tApps).forEach { box.addView(it) }
+        box.addView(text("Selected apps lose internet (Wi-Fi and mobile data) during this time. " +
+            "An end time earlier than the start runs overnight. The firewall must be on.", 12.5f, cSub).apply { setPadding(0, px(10), 0, 0) })
+        val b = AlertDialog.Builder(this).setTitle(if (s == null) "New schedule" else "Edit schedule")
+            .setView(ScrollView(this).apply { addView(box) })
+            .setPositiveButton("Save") { _, _ ->
+                w.name = name.text.toString().trim().ifEmpty { "Schedule" }
+                if (w.pkgs.isEmpty()) Toast.makeText(this, "No apps selected — this schedule won't block anything", Toast.LENGTH_LONG).show()
+                onDone(w)
+            }
+            .setNegativeButton("Cancel", null)
+        if (s != null) b.setNeutralButton("Delete") { _, _ -> onDone(null) }
+        b.show()
+    }
+
     private fun securityDialog() {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(px(22), px(8), px(22), 0) }
         fun row(title: String, sub: String, checked: Boolean): Switch {
@@ -379,6 +476,23 @@ class MainActivity : Activity() {
         lockSw.isEnabled = secure
         val adminSw = row("Uninstall protection",
             "Android blocks uninstalling Firewall while this is on", Security.adminActive(this))
+        // Daily summary
+        val dsSw = row("Evening summary", "Notification with today's blocked attempts and data used", DailySummary.enabled(this))
+        val dsTime = text("", 13.5f, cAccent, true).apply { setPadding(0, 0, 0, px(6)) }
+        fun dsText() { dsTime.text = "Time: ${Schedules.fmt(DailySummary.minute(this))} ›" }
+        dsText(); box.addView(dsTime)
+        dsSw.setOnCheckedChangeListener { _, on -> DailySummary.set(this, on, DailySummary.minute(this)) }
+        dsTime.setOnClickListener {
+            val m = DailySummary.minute(this)
+            android.app.TimePickerDialog(this, { _, h, mi -> DailySummary.set(this, dsSw.isChecked, h * 60 + mi); dsText() },
+                m / 60, m % 60, true).show()
+        }
+        // Schedules
+        box.addView(text("SCHEDULES", 12f, cSub, true).apply { setPadding(0, px(14), 0, px(2)); letterSpacing = 0.06f })
+        val schedCount = Schedules.all(this).size
+        box.addView(text("Block apps at set times: ${if (schedCount == 0) "none yet" else "$schedCount schedule(s)"} ›", 14f, cAccent, true).apply {
+            setPadding(0, px(8), 0, px(4)); setOnClickListener { schedulesDialog() }
+        })
         // Always-on VPN (only the user can turn it on, in Android settings)
         box.addView(text("ALWAYS-ON VPN", 12f, cSub, true).apply { setPadding(0, px(14), 0, px(2)); letterSpacing = 0.06f })
         val ap = getSharedPreferences(Rules.PREFS, MODE_PRIVATE)
@@ -761,9 +875,13 @@ class MainActivity : Activity() {
     private fun refreshLog() {
         val snap = ActivityLog.snapshot()
         groups = groupsOf(snap)
+        shownGroups = if (logQuery.isBlank()) groups
+            else groups.filter { it.label.contains(logQuery, true) || (it.pkg?.contains(logQuery, true) == true) }
         logSummary.text = if (snap.isEmpty()) "Recent activity"
             else "${snap.size} blocked attempts · ${groups.size} app(s)"
-        logEmpty.visibility = if (snap.isEmpty()) View.VISIBLE else View.GONE
+        logEmpty.visibility = if (shownGroups.isEmpty()) View.VISIBLE else View.GONE
+        logEmpty.text = if (snap.isEmpty()) "No blocked connections yet.\nBlocked attempts will appear here."
+            else "No apps match \"$logQuery\"."
         logAdapter.notifyDataSetChanged()
         updateStats()
         if (currentTab == 2) buildCharts()
@@ -778,6 +896,29 @@ class MainActivity : Activity() {
         box.addView(v); box.addView(text(label, 11f, cSub).apply { gravity = Gravity.CENTER })
         parent.addView(box, lp(0, WRAP, 1f))
         return v
+    }
+
+    /** Rounded search box with fixed icon and a clear button. */
+    private fun searchField(hint: String, onChange: (String) -> Unit): LinearLayout {
+        val bar = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL; background = round(cCard, 22); setPadding(px(14), 0, px(6), 0)
+        }
+        bar.addView(text("🔍", 14f, cSub), lp(WRAP, WRAP).apply { rightMargin = px(8) })
+        val clear = text("✕", 14f, cSub).apply { setPadding(px(10), px(6), px(10), px(6)); visibility = View.GONE }
+        val et = EditText(this).apply {
+            this.hint = hint; isSingleLine = true; textSize = 14f
+            setTextColor(cText); setHintTextColor(cSub); background = null; setPadding(0, px(8), 0, px(8))
+            addTextChangedListener(object : TextWatcher {
+                override fun afterTextChanged(e: Editable?) {
+                    val q = e.toString(); clear.visibility = if (q.isEmpty()) View.GONE else View.VISIBLE; onChange(q)
+                }
+                override fun beforeTextChanged(x: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(x: CharSequence?, a: Int, b: Int, c: Int) {}
+            })
+        }
+        clear.setOnClickListener { et.setText("") }
+        bar.addView(et, lp(0, WRAP, 1f)); bar.addView(clear)
+        return bar
     }
 
     private fun appLabel(pkg: String): String =
@@ -801,7 +942,10 @@ class MainActivity : Activity() {
         sec.addView(loading)
         val start = rangeStart(); val end = System.currentTimeMillis()
         Thread {
-            val u = DataUsage.query(this, start, end).entries.sortedByDescending { it.value.total }
+            val q = chartQuery
+            val u = DataUsage.query(this, start, end).entries
+                .filter { q.isBlank() || it.key.contains(q, true) || appLabel(it.key).contains(q, true) }
+                .sortedByDescending { it.value.total }
             runOnUiThread {
                 sec.removeView(loading)
                 if (u.isEmpty()) { sec.addView(text("No data used in this period.", 13f, cSub).apply { setPadding(0, px(8), 0, 0) }); return@runOnUiThread }
@@ -976,7 +1120,9 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER; setPadding(0, px(6), 0, px(10))
         })
         dataUsageSection()
-        val snapAll = rangeSnap()
+        val snapAll = rangeSnap().let { l ->
+            if (chartQuery.isBlank()) l else l.filter { it.label.contains(chartQuery, true) || (it.pkg?.contains(chartQuery, true) == true) }
+        }
         val apps = appHits(groupsOf(snapAll)).filter { it.first.pkg != null }
         if (apps.isEmpty()) {
             chartsBox.addView(text("No blocked attempts in this period.", 14f, cSub).apply {
@@ -996,6 +1142,32 @@ class MainActivity : Activity() {
         head.addView(t1)
         head.addView(text("▲ Highest: ${hi.first.label} — ${hi.second}", 13f, cText).apply { setPadding(0, px(8), 0, 0) })
         head.addView(text("▼ Lowest: ${lo.first.label} — ${lo.second}", 13f, cText).apply { setPadding(0, px(4), 0, 0) })
+
+        // Activity by hour of day
+        val sh = section("Activity by hour", if (range == 2) "All 7 days combined, by time of day" else "Blocked attempts per hour")
+        val perHour = IntArray(24)
+        val cal = java.util.Calendar.getInstance()
+        snapAll.forEach { cal.timeInMillis = it.time; perHour[cal.get(java.util.Calendar.HOUR_OF_DAY)] += it.n }
+        val peak = perHour.maxOrNull()?.coerceAtLeast(1) ?: 1
+        val cols = LinearLayout(this).apply { gravity = Gravity.BOTTOM; setPadding(0, px(12), 0, 0) }
+        perHour.forEachIndexed { h, n ->
+            val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.BOTTOM }
+            col.addView(View(this).apply { background = round(if (n == peak && n > 0) cRed else cAccent, 2) },
+                lp(MATCH, maxOf(px(2), px(80) * n / peak)).apply { leftMargin = px(1); rightMargin = px(1) })
+            col.setOnClickListener {
+                Toast.makeText(this, String.format("%02d:00–%02d:59 · %d attempt(s)", h, h, n), Toast.LENGTH_SHORT).show()
+            }
+            cols.addView(col, lp(0, px(80), 1f))
+        }
+        sh.addView(cols)
+        val axis = LinearLayout(this)
+        listOf("0", "6", "12", "18", "23").forEachIndexed { i, t ->
+            axis.addView(text(t, 10.5f, cSub).apply { gravity = when (i) { 0 -> Gravity.START; 4 -> Gravity.END; else -> Gravity.CENTER } }, lp(0, WRAP, 1f))
+        }
+        sh.addView(axis)
+        val busiest = perHour.indices.maxByOrNull { perHour[it] } ?: 0
+        if (perHour[busiest] > 0) sh.addView(text(String.format("Busiest: %02d:00–%02d:59 (%d) · tap a bar for its count",
+            busiest, busiest, perHour[busiest]), 12f, cSub).apply { setPadding(0, px(6), 0, 0) })
 
         // Apps
         val sa = section("Apps trying to connect", "Top ${minOf(10, apps.size)} by attempts · tap for details")
@@ -1052,6 +1224,7 @@ class MainActivity : Activity() {
         if (Rules.isEnabled(this) && VpnService.prepare(this) != null) Rules.setEnabled(this, false)
         ActivityLog.init(this)
         if (ScreenOff.minutes(this) > 0) try { ScreenOff.sync(this) } catch (_: Exception) { }
+        try { Schedules.apply(this, restart = false); DailySummary.schedule(this) } catch (_: Exception) { }
         refreshHeader()
         ActivityLog.listener = { runOnUiThread { refreshLog() } }
         refreshLog()
