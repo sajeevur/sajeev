@@ -98,6 +98,7 @@ class MainActivity : Activity() {
         window.statusBarColor = cAccent
 
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(cBg) }
+        rootView = root
         // Keep content clear of the status / navigation bars (Android 15 draws edge-to-edge).
         root.setOnApplyWindowInsetsListener { v, insets ->
             val top: Int; val bottom: Int
@@ -125,6 +126,13 @@ class MainActivity : Activity() {
             contentDescription = "Turn firewall on or off"
             setOnClickListener { toggleFirewall() }
         }
+        header.addView(ImageView(this).apply {
+            setImageResource(R.drawable.ic_lock)
+            setPadding(px(13), px(13), px(13), px(13))
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0x26FFFFFF) }
+            contentDescription = "Security settings"
+            setOnClickListener { securityDialog() }
+        }, lp(px(48), px(48)).apply { rightMargin = px(10) })
         header.addView(power, lp(px(52), px(52)))
         root.addView(header)
 
@@ -194,7 +202,20 @@ class MainActivity : Activity() {
         appsPanel.addView(search)
         val sysRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(px(6), px(6), 0, px(4)) }
         sysRow.addView(text("Show system apps", 14f, cSub), lp(0, WRAP, 1f))
-        sysRow.addView(Switch(this).apply { setOnCheckedChangeListener { _, on -> showSystem = on; filter() } })
+        sysRow.addView(Switch(this).apply {
+            setOnCheckedChangeListener { sw, on ->
+                if (!on) { showSystem = false; filter(); return@setOnCheckedChangeListener }
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("⚠  Show system apps?")
+                    .setMessage("System apps are part of Android itself (Google Play services, Phone, Messages, " +
+                        "Settings, updaters…).\n\nBlocking the wrong one can break notifications, calls over Wi-Fi, " +
+                        "app updates, location or the Play Store.\n\nOnly change these if you know what they do.")
+                    .setPositiveButton("I understand, show them") { _, _ -> showSystem = true; filter() }
+                    .setNegativeButton("Cancel") { _, _ -> sw.isChecked = false }
+                    .setOnCancelListener { sw.isChecked = false }
+                    .show()
+            }
+        })
         appsPanel.addView(sysRow)
         val appsList = ListView(this).apply { divider = null; dividerHeight = 0; isVerticalScrollBarEnabled = false; isFastScrollEnabled = true; selector = android.graphics.drawable.ColorDrawable(0) }
         appsAdapter = object : BaseAdapter() {
@@ -260,6 +281,71 @@ class MainActivity : Activity() {
     }
 
     private lateinit var header: LinearLayout
+    private lateinit var rootView: View
+
+    // ---------- app lock ----------
+    private var unlocked = false
+    private var authInProgress = false
+    private var leftAt = 0L
+
+    override fun onStart() {
+        super.onStart()
+        if (authInProgress) return
+        val needLock = Security.lockEnabled(this) && Security.deviceSecure(this) &&
+            (!unlocked || System.currentTimeMillis() - leftAt > 30_000)
+        if (!needLock) { rootView.visibility = View.VISIBLE; return }
+        unlocked = false
+        rootView.visibility = View.INVISIBLE
+        authInProgress = true
+        Security.authenticate(this, "Unlock Firewall",
+            onOk = { authInProgress = false; unlocked = true; rootView.visibility = View.VISIBLE },
+            onFail = { authInProgress = false; finish() })
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (unlocked && !authInProgress) leftAt = System.currentTimeMillis()
+    }
+
+    private fun securityDialog() {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(px(22), px(8), px(22), 0) }
+        fun row(title: String, sub: String, checked: Boolean): Switch {
+            val r = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0, px(10), 0, px(10)) }
+            val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            t.addView(text(title, 16f, cText, true)); t.addView(text(sub, 12.5f, cSub))
+            r.addView(t, lp(0, WRAP, 1f))
+            val sw = Switch(this).apply { isChecked = checked }
+            r.addView(sw); box.addView(r)
+            return sw
+        }
+        val secure = Security.deviceSecure(this)
+        val lockSw = row("App lock",
+            if (secure) "Fingerprint, face or phone PIN to open Firewall"
+            else "Set a screen lock (PIN/fingerprint) in phone Settings first",
+            Security.lockEnabled(this) && secure)
+        lockSw.isEnabled = secure
+        val adminSw = row("Uninstall protection",
+            "Android blocks uninstalling Firewall while this is on", Security.adminActive(this))
+        val dlg = AlertDialog.Builder(this).setTitle("Security").setView(box).setPositiveButton("Done", null).show()
+
+        lockSw.setOnCheckedChangeListener { sw, on ->
+            if (on) { Security.setLockEnabled(this, true); return@setOnCheckedChangeListener }
+            Security.authenticate(this, "Turn off app lock",
+                onOk = { Security.setLockEnabled(this, false) },
+                onFail = { sw.isChecked = true })
+        }
+        adminSw.setOnCheckedChangeListener { sw, on ->
+            if (on) {
+                dlg.dismiss()
+                @Suppress("DEPRECATION") startActivityForResult(Security.adminIntent(this), REQ_ADMIN)
+            } else {
+                Security.authenticate(this, "Remove uninstall protection",
+                    onOk = { Security.dpm(this).removeActiveAdmin(Security.admin(this))
+                        Toast.makeText(this, "Uninstall protection off", Toast.LENGTH_SHORT).show() },
+                    onFail = { sw.isChecked = true })
+            }
+        }
+    }
 
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
@@ -720,6 +806,12 @@ class MainActivity : Activity() {
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(req: Int, res: Int, data: Intent?) {
+        if (req == Security.REQ_AUTH) { Security.onResult(res == RESULT_OK); return }
+        if (req == REQ_ADMIN) {
+            Toast.makeText(this, if (Security.adminActive(this)) "Uninstall protection on" else "Uninstall protection not enabled",
+                Toast.LENGTH_SHORT).show()
+            return
+        }
         if (req != REQ_VPN) return
         if (res == RESULT_OK) {
             Rules.setEnabled(this, true); FirewallService.start(this)
@@ -731,5 +823,5 @@ class MainActivity : Activity() {
         refreshHeader()
     }
 
-    companion object { private const val REQ_VPN = 1 }
+    companion object { private const val REQ_VPN = 1; private const val REQ_ADMIN = 3 }
 }
