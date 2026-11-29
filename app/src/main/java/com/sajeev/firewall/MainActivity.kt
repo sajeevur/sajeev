@@ -53,6 +53,15 @@ class MainActivity : Activity() {
     private lateinit var statusTitle: TextView
     private lateinit var statusSub: TextView
     private lateinit var power: ImageView
+    private lateinit var headerState: TextView
+    private lateinit var statBlocked: TextView
+    private lateinit var statApps: TextView
+    private lateinit var statCountries: TextView
+    private lateinit var statIps: TextView
+    private lateinit var tabCharts: TextView
+    private lateinit var chartsPanel: ScrollView
+    private lateinit var chartsBox: LinearLayout
+    private var currentTab = 0
     private lateinit var tabApps: TextView
     private lateinit var tabLog: TextView
     private lateinit var appsPanel: LinearLayout
@@ -96,36 +105,44 @@ class MainActivity : Activity() {
                 @Suppress("DEPRECATION") run { top = insets.systemWindowInsetTop; bottom = insets.systemWindowInsetBottom }
             }
             v.setPadding(0, 0, 0, bottom)
-            header.setPadding(px(20), top + px(14), px(20), px(18))
+            header.setPadding(px(20), top + px(10), px(16), px(14))
             insets
         }
 
         // ---- header ----
-        header = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(cAccent) }
-        header.addView(text("🛡  Firewall", 24f, Color.WHITE, true))
-        header.addView(text("Per-app internet control · no root", 13f, 0xCCFFFFFF.toInt()))
+        header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setBackgroundColor(cGreen) }
+        val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        titles.addView(text("🛡  Firewall", 24f, Color.WHITE, true))
+        headerState = text("", 13f, 0xE6FFFFFF.toInt())
+        titles.addView(headerState)
+        header.addView(titles, lp(0, WRAP, 1f))
+        power = ImageView(this).apply {
+            setImageResource(R.drawable.ic_power)
+            setPadding(px(12), px(12), px(12), px(12))
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0x40FFFFFF) }
+            contentDescription = "Turn firewall on or off"
+            setOnClickListener { toggleFirewall() }
+        }
+        header.addView(power, lp(px(52), px(52)))
         root.addView(header)
 
         val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(px(14), px(14), px(14), 0) }
         root.addView(body, lp(MATCH, 0, 1f))
 
-        // ---- status card ----
+        // ---- summary card ----
         statusCard = LinearLayout(this).apply {
-            gravity = Gravity.CENTER_VERTICAL; setPadding(px(18), px(16), px(16), px(16))
-            setOnClickListener { toggleFirewall() }
+            orientation = LinearLayout.VERTICAL; background = round(cCard, 16)
+            setPadding(px(16), px(14), px(16), px(14))
         }
-        val st = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        statusTitle = text("", 20f, Color.WHITE, true)
-        statusSub = text("", 13f, 0xE6FFFFFF.toInt())
-        st.addView(statusTitle); st.addView(statusSub)
-        statusCard.addView(st, lp(0, WRAP, 1f))
-        power = ImageView(this).apply {
-            setImageResource(R.drawable.ic_power)
-            setPadding(px(16), px(16), px(16), px(16))
-            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0x33FFFFFF) }
-            setOnClickListener { toggleFirewall() }
-        }
-        statusCard.addView(power, lp(px(60), px(60)))
+        statusTitle = text("", 16f, cText, true)
+        statusSub = text("", 12f, cSub)
+        statusCard.addView(statusTitle); statusCard.addView(statusSub)
+        val tiles = LinearLayout(this).apply { setPadding(0, px(12), 0, 0) }
+        statBlocked = statTile(tiles, "Blocked")
+        statApps = statTile(tiles, "Apps")
+        statCountries = statTile(tiles, "Countries")
+        statIps = statTile(tiles, "Allowed IPs")
+        statusCard.addView(tiles)
         body.addView(statusCard)
 
         // ---- strict mode card ----
@@ -153,9 +170,11 @@ class MainActivity : Activity() {
         val seg = LinearLayout(this).apply { background = round(cCard, 22); setPadding(px(4), px(4), px(4), px(4)) }
         tabApps = text("Apps", 15f, cText, true).apply { gravity = Gravity.CENTER; setPadding(0, px(10), 0, px(10)) }
         tabLog = text("Activity", 15f, cText, true).apply { gravity = Gravity.CENTER; setPadding(0, px(10), 0, px(10)) }
-        seg.addView(tabApps, lp(0, WRAP, 1f)); seg.addView(tabLog, lp(0, WRAP, 1f))
-        tabApps.setOnClickListener { showTab(false) }
-        tabLog.setOnClickListener { showTab(true) }
+        tabCharts = text("Charts", 15f, cText, true).apply { gravity = Gravity.CENTER; setPadding(0, px(10), 0, px(10)) }
+        seg.addView(tabApps, lp(0, WRAP, 1f)); seg.addView(tabLog, lp(0, WRAP, 1f)); seg.addView(tabCharts, lp(0, WRAP, 1f))
+        tabApps.setOnClickListener { selectTab(0) }
+        tabLog.setOnClickListener { selectTab(1) }
+        tabCharts.setOnClickListener { selectTab(2) }
         body.addView(seg, lp(MATCH, WRAP).apply { topMargin = px(12); bottomMargin = px(10) })
 
         // ---- apps panel ----
@@ -216,6 +235,12 @@ class MainActivity : Activity() {
         })
         body.addView(logPanel, lp(MATCH, 0, 1f))
 
+        // ---- charts panel ----
+        chartsPanel = ScrollView(this).apply { visibility = View.GONE; isVerticalScrollBarEnabled = false }
+        chartsBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, 0, px(16)) }
+        chartsPanel.addView(chartsBox)
+        body.addView(chartsPanel, lp(MATCH, 0, 1f))
+
         setContentView(root)
         showTab(intent?.getStringExtra("tab") == "log")
         getSharedPreferences(Rules.PREFS, MODE_PRIVATE).registerOnSharedPreferenceChangeListener(prefListener)
@@ -230,10 +255,15 @@ class MainActivity : Activity() {
         if (intent?.getStringExtra("tab") == "log") showTab(true)
     }
 
-    private fun showTab(logTab: Boolean) {
-        appsPanel.visibility = if (logTab) View.GONE else View.VISIBLE
-        logPanel.visibility = if (logTab) View.VISIBLE else View.GONE
-        for ((tv, sel) in listOf(tabApps to !logTab, tabLog to logTab)) {
+    private fun showTab(logTab: Boolean) = selectTab(if (logTab) 1 else 0)
+
+    private fun selectTab(n: Int) {
+        currentTab = n
+        appsPanel.visibility = if (n == 0) View.VISIBLE else View.GONE
+        logPanel.visibility = if (n == 1) View.VISIBLE else View.GONE
+        chartsPanel.visibility = if (n == 2) View.VISIBLE else View.GONE
+        if (n == 2) buildCharts()
+        for ((tv, sel) in listOf(tabApps to (n == 0), tabLog to (n == 1), tabCharts to (n == 2))) {
             tv.background = if (sel) round(cAccent, 18) else null
             tv.setTextColor(if (sel) Color.WHITE else cSub)
         }
@@ -505,6 +535,114 @@ class MainActivity : Activity() {
             else "${snap.size} blocked attempts · ${groups.size} app(s)"
         logEmpty.visibility = if (snap.isEmpty()) View.VISIBLE else View.GONE
         logAdapter.notifyDataSetChanged()
+        updateStats()
+        if (currentTab == 2) buildCharts()
+    }
+
+    // ---------- summary + charts ----------
+
+    private fun statTile(parent: LinearLayout, label: String): TextView {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
+        val v = text("0", 20f, cText, true).apply { gravity = Gravity.CENTER }
+        box.addView(v); box.addView(text(label, 11f, cSub).apply { gravity = Gravity.CENTER })
+        parent.addView(box, lp(0, WRAP, 1f))
+        return v
+    }
+
+    /** Attempts per app, counting every retry. */
+    private fun appHits(): List<Pair<Group, Int>> = groups.map { g ->
+        g to g.events.distinctBy { it.key }.sumOf { ActivityLog.hits(it.key) }.coerceAtLeast(g.events.size)
+    }.sortedByDescending { it.second }
+
+    private fun updateStats() {
+        if (!::statBlocked.isInitialized) return
+        val snap = ActivityLog.snapshot()
+        statBlocked.text = appHits().sumOf { it.second }.toString()
+        statApps.text = groups.count { it.pkg != null }.toString()
+        statCountries.text = snap.mapNotNull { it.country }.filter { it != "LAN" }.distinct().size.toString()
+        statIps.text = Rules.allowedIps(this).size.toString()
+    }
+
+    private fun section(title: String, note: String? = null): LinearLayout {
+        val c = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; background = round(cCard, 14)
+            setPadding(px(16), px(14), px(16), px(12))
+        }
+        c.addView(text(title, 15f, cText, true))
+        if (note != null) c.addView(text(note, 12f, cSub).apply { setPadding(0, px(2), 0, 0) })
+        chartsBox.addView(c, lp(MATCH, WRAP).apply { bottomMargin = px(10) })
+        return c
+    }
+
+    /** One horizontal bar: label · bar (length ∝ value, one hue) · value. */
+    private fun bar(parent: LinearLayout, label: String, value: Int, max: Int, icon: Drawable? = null) {
+        val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0, px(7), 0, px(7)) }
+        if (icon != null) row.addView(ImageView(this).apply { setImageDrawable(icon) }, lp(px(20), px(20)).apply { rightMargin = px(8) })
+        row.addView(text(label, 12.5f, cText).apply {
+            isSingleLine = true; ellipsize = TextUtils.TruncateAt.MIDDLE
+        }, lp(px(if (icon != null) 112 else 140), WRAP))
+        val track = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        track.addView(View(this).apply { background = round(cAccent, 4) },
+            lp(0, px(12), value.toFloat().coerceAtLeast(0.001f)))
+        if (max > value) track.addView(View(this), lp(0, px(12), (max - value).toFloat()))
+        row.addView(track, lp(0, WRAP, 1f).apply { leftMargin = px(8); rightMargin = px(8) })
+        row.addView(text(value.toString(), 12.5f, cText, true).apply { gravity = Gravity.END }, lp(px(40), WRAP))
+        parent.addView(row)
+    }
+
+    private fun buildCharts() {
+        chartsBox.removeAllViews()
+        val apps = appHits().filter { it.first.pkg != null }
+        if (apps.isEmpty()) {
+            chartsBox.addView(text("No data yet.\nCharts appear once the firewall blocks something.", 14f, cSub).apply {
+                gravity = Gravity.CENTER; setPadding(0, px(40), 0, px(40))
+            })
+            return
+        }
+        val total = apps.sumOf { it.second }
+        val hi = apps.first(); val lo = apps.last()
+
+        // Headline numbers
+        val head = section("Overview", "Blocked attempts since last clear. Allowed apps bypass the firewall and aren't counted.")
+        val t1 = LinearLayout(this).apply { setPadding(0, px(12), 0, px(4)) }
+        statTile(t1, "Total").text = total.toString()
+        statTile(t1, "Average / app").text = (total / apps.size).toString()
+        statTile(t1, "Apps").text = apps.size.toString()
+        head.addView(t1)
+        head.addView(text("▲ Highest: ${hi.first.label} — ${hi.second}", 13f, cText).apply { setPadding(0, px(8), 0, 0) })
+        head.addView(text("▼ Lowest: ${lo.first.label} — ${lo.second}", 13f, cText).apply { setPadding(0, px(4), 0, 0) })
+
+        // Apps
+        val sa = section("Apps trying to connect", "Top ${minOf(10, apps.size)} by attempts")
+        apps.take(10).forEach { (g, n) -> bar(sa, g.label, n, hi.second, iconFor(g.pkg)) }
+
+        // Destinations (IP)
+        val snap = ActivityLog.snapshot().filter { it.port != 53 }
+        val ips = snap.groupBy { it.ip }.map { (ip, v) ->
+            Triple(ip, v.first().country, v.distinctBy { it.key }.sumOf { ActivityLog.hits(it.key) })
+        }.sortedByDescending { it.third }
+        if (ips.isNotEmpty()) {
+            val si = section("Most-contacted IP addresses", "Top ${minOf(10, ips.size)} of ${ips.size}")
+            val m = ips.first().third
+            ips.take(10).forEach { (ip, cc, n) -> bar(si, "${GeoIp.flag(cc)} $ip", n, m) }
+        }
+
+        // Countries
+        val ctry = snap.groupBy { it.country ?: "??" }.map { (cc, v) ->
+            cc to v.distinctBy { it.key }.sumOf { ActivityLog.hits(it.key) }
+        }.sortedByDescending { it.second }
+        if (ctry.isNotEmpty()) {
+            val sc = section("Countries", "Where blocked traffic was headed")
+            val m = ctry.first().second
+            ctry.take(10).forEach { (cc, n) -> bar(sc, "${GeoIp.flag(if (cc == "??") null else cc)} $cc", n, m) }
+        }
+
+        // IPv4 vs IPv6
+        val v6 = snap.count { it.ip.contains(':') }; val v4 = snap.size - v6
+        if (snap.isNotEmpty()) {
+            val sv = section("Address type")
+            bar(sv, "IPv4", v4, maxOf(v4, v6)); bar(sv, "IPv6", v6, maxOf(v4, v6))
+        }
     }
 
     // ---------- common ----------
@@ -534,10 +672,12 @@ class MainActivity : Activity() {
 
     private fun refreshHeader() {
         val on = Rules.isEnabled(this)
-        statusCard.background = round(if (on) cGreen else 0xFF5F6368.toInt(), 18)
-        statusTitle.text = if (on) "Protected" else "Firewall is off"
-        statusSub.text = if (on) Rules.status(this).removePrefix("ON ").trim()
-            else "Tap to turn on · nothing is blocked"
+        val hc = if (on) cGreen else 0xFFE35D5B.toInt()
+        header.setBackgroundColor(hc); window.statusBarColor = hc
+        headerState.text = if (on) "Protected" else "Off · tap the power button"
+        statusTitle.text = if (on) "Summary" else "Firewall is off"
+        statusSub.text = if (on) Rules.status(this) else "Nothing is being blocked right now"
+        updateStats()
     }
 
     private fun filter() {
