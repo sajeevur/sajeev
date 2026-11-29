@@ -839,12 +839,59 @@ class MainActivity : Activity() {
         val opts = listOf(
             "Owner & network (bgp.he.net)" to "https://bgp.he.net/ip/$ip",
             "Location & company (ipinfo.io)" to "https://ipinfo.io/$ip",
+            "Trace route from this phone" to "",
             "Trace route / ping from many countries (ping.pe)" to "https://ping.pe/$ip")
         AlertDialog.Builder(this).setTitle("Look up $ip")
             .setItems(opts.map { it.first }.toTypedArray()) { _, w ->
+                if (opts[w].second.isEmpty()) { traceDialog(ip); return@setItems }
                 try { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(opts[w].second))) }
                 catch (_: Exception) { Toast.makeText(this, "No browser found", Toast.LENGTH_SHORT).show() }
             }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun askTrace() {
+        val et = EditText(this).apply { hint = "IP or hostname, e.g. 8.8.8.8"; isSingleLine = true }
+        AlertDialog.Builder(this).setTitle("Trace route")
+            .setView(FrameLayout(this).apply { setPadding(px(22), px(8), px(22), 0); addView(et) })
+            .setPositiveButton("Trace") { _, _ -> et.text.toString().trim().takeIf { it.isNotEmpty() }?.let { traceDialog(it) } }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    /** Live trace: one row per hop with its IP, time and country. */
+    private fun traceDialog(target: String) {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(px(18), px(8), px(18), px(8)) }
+        val status = text("Tracing… (up to 30 hops, about 2 s each when a hop doesn't answer)", 12f, cSub).apply { setPadding(0, 0, 0, px(8)) }
+        box.addView(status)
+        var running = true
+        val dlg = AlertDialog.Builder(this).setTitle("Route to $target")
+            .setView(ScrollView(this).apply { addView(box) })
+            .setNegativeButton("Close", null).setOnDismissListener { running = false }.show()
+        Thread {
+            var any = false
+            try {
+                Trace.run(target) { h ->
+                    if (h.ip != null) any = true
+                    runOnUiThread {
+                        val where = when {
+                            h.ip == null -> "*  no answer"
+                            else -> "${h.ip}   ${GeoIp.flag(h.country)} ${h.country ?: "?"}   ${h.ms ?: "?"} ms"
+                        }
+                        box.addView(text("${h.n.toString().padStart(2)}.  $where", 13f, if (h.reached) cGreen else cText,
+                            h.reached).apply {
+                            typeface = android.graphics.Typeface.MONOSPACE; setPadding(0, px(5), 0, px(5))
+                            if (h.ip != null) setOnClickListener { lookupOnline(h.ip) }
+                        })
+                    }
+                    running
+                }
+                runOnUiThread { status.text = if (any) "Done. Tap a hop to look it up." else
+                    "No hop answered. If the firewall is on in normal mode with no apps blocked, turn it off and try again; " +
+                    "some networks also block trace route." }
+            } catch (e: Exception) {
+                runOnUiThread { status.text = "Couldn't trace: ${e.message ?: "unknown address"}" }
+            }
+        }.start()
+        dlg.setCanceledOnTouchOutside(false)
     }
 
     private fun askAllowIp(e: ActivityLog.Entry) {
@@ -1172,6 +1219,9 @@ class MainActivity : Activity() {
         chartsBox.addView(pick)
         chartsBox.addView(text(rangeLabel(), 12f, cSub).apply {
             gravity = Gravity.CENTER; setPadding(0, px(6), 0, px(10))
+        })
+        chartsBox.addView(text("📍 Trace route to an address… ›", 14f, cAccent, true).apply {
+            setPadding(px(4), px(2), 0, px(12)); setOnClickListener { askTrace() }
         })
         dataUsageSection()
         val snapAll = rangeSnap().let { l ->
