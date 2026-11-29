@@ -9,12 +9,13 @@ import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 
-/** In-memory record of blocked connection attempts + one summary notification. */
+/** Record of blocked connection attempts (kept on disk for 7 days) + one summary notification. */
 object ActivityLog {
     data class Entry(
         val time: Long, val pkg: String?, val label: String,
         val host: String, val port: Int, val proto: Int, val country: String?,
         val ip: String, val key: String,
+        var n: Int = 1,   // attempts folded into this entry (rapid retries)
     )
 
     private const val CHANNEL = "summary"
@@ -22,10 +23,70 @@ object ActivityLog {
     private val entries = ArrayDeque<Entry>()
     private val lastSeen = HashMap<String, Long>()
     private val counts = LinkedHashMap<String, Int>()
-    private val hits = HashMap<String, Int>()
+    private val latest = HashMap<String, Entry>()
+    const val KEEP_MS = 7 * 24 * 3600 * 1000L
+    private const val MAX = 20000
+    private const val FILE = "activity.tsv"
+    private var loaded = false
+    private var appCtx: Context? = null
+    @Volatile private var saveQueued = false
+    private var startedAt = 0L
 
-    /** Total packets-level attempts (including rapid retries) for a destination key. */
-    fun hits(key: String): Int = synchronized(this) { hits[key] ?: 1 }
+    /** Attempts in a list of entries, counting rapid retries. */
+    fun count(l: Collection<Entry>) = l.sumOf { it.n }
+
+    /** When data collection began (oldest kept entry, or last clear/first run). */
+    fun since(): Long = maxOf(startedAt, System.currentTimeMillis() - KEEP_MS)
+
+    /** Load the saved log once per process. */
+    fun init(ctx: Context) {
+        synchronized(this) { if (loaded) return; loaded = true; appCtx = ctx.applicationContext }
+        val prefs = ctx.getSharedPreferences("activity", Context.MODE_PRIVATE)
+        startedAt = prefs.getLong("started", 0L).takeIf { it > 0 }
+            ?: System.currentTimeMillis().also { prefs.edit().putLong("started", it).apply() }
+        val cutoff = System.currentTimeMillis() - KEEP_MS
+        val f = java.io.File(ctx.filesDir, FILE)
+        val list = ArrayList<Entry>()
+        try {
+            if (f.exists()) f.forEachLine { line ->
+                val c = line.split('\t')
+                if (c.size >= 10) {
+                    val t = c[0].toLongOrNull() ?: return@forEachLine
+                    if (t >= cutoff) list.add(Entry(t, c[1].ifEmpty { null }, c[2], c[3], c[4].toIntOrNull() ?: 0,
+                        c[5].toIntOrNull() ?: 0, c[6].ifEmpty { null }, c[7], c[8], c[9].toIntOrNull() ?: 1))
+                }
+            }
+        } catch (_: Exception) { }
+        synchronized(this) {
+            // file is newest-first; keep in-memory entries (if any) ahead of it
+            list.forEach { e -> entries.addLast(e); if (e.key !in latest) latest[e.key] = e }
+            while (entries.size > MAX) entries.removeLast()
+        }
+    }
+
+    private fun clean(s: String) = s.replace('\t', ' ').replace('\n', ' ')
+
+    private fun queueSave() {
+        if (saveQueued) return
+        saveQueued = true
+        main.postDelayed({ saveQueued = false; saveNow() }, 15_000)
+    }
+
+    private fun saveNow() {
+        val ctx = appCtx ?: return
+        val copy = snapshot()
+        Thread {
+            try {
+                val tmp = java.io.File(ctx.filesDir, "$FILE.tmp")
+                tmp.bufferedWriter().use { w ->
+                    copy.forEach { e ->
+                        w.write("${e.time}\t${e.pkg ?: ""}\t${clean(e.label)}\t${clean(e.host)}\t${e.port}\t${e.proto}\t${e.country ?: ""}\t${e.ip}\t${clean(e.key)}\t${e.n}\n")
+                    }
+                }
+                tmp.renameTo(java.io.File(ctx.filesDir, FILE))
+            } catch (_: Exception) { }
+        }.start()
+    }
     private var total = 0
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var pending = false
@@ -34,17 +95,23 @@ object ActivityLog {
     fun snapshot(): List<Entry> = synchronized(this) { entries.toList() }
 
     fun clear(ctx: Context) {
-        synchronized(this) { entries.clear(); lastSeen.clear(); counts.clear(); hits.clear(); total = 0 }
+        synchronized(this) { entries.clear(); lastSeen.clear(); counts.clear(); latest.clear(); total = 0 }
+        startedAt = System.currentTimeMillis()
+        ctx.getSharedPreferences("activity", Context.MODE_PRIVATE).edit().putLong("started", startedAt).apply()
+        appCtx = ctx.applicationContext; saveNow()
         ctx.getSystemService(NotificationManager::class.java).cancel(NOTIF_ID)
         listener?.invoke()
     }
 
     fun add(ctx: Context, uid: Int, host: String, port: Int, proto: Int, country: String?, ip: String) {
+        init(ctx)
         val now = System.currentTimeMillis()
         val key = "$uid|$host|$port"
         synchronized(this) {
-            hits[key] = (hits[key] ?: 0) + 1
-            if ((lastSeen[key] ?: 0L) > now - 10_000) return // ignore rapid retries
+            if ((lastSeen[key] ?: 0L) > now - 10_000) { // rapid retry: fold into the latest entry
+                latest[key]?.let { it.n++ }
+                queueSave(); return
+            }
             lastSeen[key] = now
         }
         val pm = ctx.packageManager
@@ -58,11 +125,16 @@ object ActivityLog {
             else -> "Unidentified"
         }
         synchronized(this) {
-            entries.addFirst(Entry(now, pkg, label, host, port, proto, country, ip, key))
-            while (entries.size > 500) entries.removeLast()
+            val e = Entry(now, pkg, label, host, port, proto, country, ip, key)
+            entries.addFirst(e); latest[key] = e
+            val cutoff = now - KEEP_MS
+            while (entries.size > MAX || (entries.isNotEmpty() && entries.last().time < cutoff)) {
+                val old = entries.removeLast(); if (latest[old.key] === old) latest.remove(old.key)
+            }
             counts[label] = (counts[label] ?: 0) + 1
             total++
         }
+        queueSave()
         listener?.invoke()
         if (!pending) {
             pending = true

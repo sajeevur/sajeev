@@ -51,6 +51,36 @@ class MainActivity : Activity() {
     private var groups = listOf<Group>()
     private var showSystem = false
     private var query = ""
+    private lateinit var summaryHint: TextView
+    /** Charts/Summary range: 0 = today, 1 = last 24 hours, 2 = last 7 days. */
+    private var range: Int
+        get() = getSharedPreferences("ui", MODE_PRIVATE).getInt("range", 1)
+        set(v) { getSharedPreferences("ui", MODE_PRIVATE).edit().putInt("range", v).apply() }
+    private val rangeNames = listOf("Today", "24 hours", "7 days")
+
+    private fun rangeStart(): Long {
+        val now = System.currentTimeMillis()
+        val t = when (range) {
+            0 -> java.util.Calendar.getInstance().apply {
+                set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0)
+                set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
+            }.timeInMillis
+            1 -> now - 24 * 3600 * 1000L
+            else -> now - ActivityLog.KEEP_MS
+        }
+        return maxOf(t, ActivityLog.since())
+    }
+    private fun rangeSnap() = rangeStart().let { c -> ActivityLog.snapshot().filter { it.time >= c } }
+    private fun rangeLabel(): String {
+        val f = java.text.SimpleDateFormat("d MMM, HH:mm", java.util.Locale.getDefault())
+        val start = rangeStart()
+        val wanted = when (range) { 0 -> 0L; 1 -> System.currentTimeMillis() - 24 * 3600 * 1000L; else -> System.currentTimeMillis() - ActivityLog.KEEP_MS }
+        return if (range != 0 && start > wanted + 60_000) "Since ${f.format(start)}"
+            else "${f.format(start)} – ${f.format(System.currentTimeMillis())}"
+    }
+    private fun groupsOf(snap: List<ActivityLog.Entry>) = snap.groupBy { it.pkg ?: it.label }
+        .map { (k, v) -> Group(k, v.first().pkg, v.first().label, v) }
+        .sortedByDescending { it.events.first().time }
     private val icons = HashMap<String, Drawable?>()
 
     private lateinit var statusCard: LinearLayout
@@ -156,9 +186,10 @@ class MainActivity : Activity() {
         statCountries = statTile(tiles, "Countries")
         statIps = statTile(tiles, "Allowed IPs")
         statusCard.addView(tiles)
-        statusCard.addView(text("Tap for details ›", 12f, cAccent).apply {
+        summaryHint = text("Tap for details ›", 12f, cAccent).apply {
             gravity = Gravity.END; setPadding(0, px(8), 0, 0)
-        })
+        }
+        statusCard.addView(summaryHint)
         body.addView(statusCard)
 
         // ---- strict mode card ----
@@ -252,7 +283,12 @@ class MainActivity : Activity() {
             setPadding(px(10), px(8), px(10), px(8)); setOnClickListener { manageIps() }
         })
         logTop.addView(text("CLEAR", 13f, cAccent, true).apply {
-            setPadding(px(14), px(8), px(10), px(8)); setOnClickListener { ActivityLog.clear(this@MainActivity) }
+            setPadding(px(14), px(8), px(10), px(8)); setOnClickListener {
+                AlertDialog.Builder(this@MainActivity).setTitle("Clear activity?")
+                    .setMessage("This deletes all saved history (up to 7 days), including what Charts show.")
+                    .setPositiveButton("Clear") { _, _ -> ActivityLog.clear(this@MainActivity) }
+                    .setNegativeButton("Cancel", null).show()
+            }
         })
         logPanel.addView(logTop)
         logEmpty = text("No blocked connections yet.\nBlocked attempts will appear here.", 14f, cSub).apply {
@@ -537,7 +573,7 @@ class MainActivity : Activity() {
         g.events.groupBy { it.ip + "|" + it.port + "|" + it.host }.map { (_, v) ->
             val e = v.first()
             Dest(e.ip, e.host, e.port, e.proto, e.country,
-                v.distinctBy { it.key }.sumOf { ActivityLog.hits(it.key) }.coerceAtLeast(v.size),
+                ActivityLog.count(v),
                 v.maxOf { it.time }, e)
         }.sortedWith(compareByDescending<Dest> { it.hits }.thenByDescending { it.last })
 
@@ -637,9 +673,7 @@ class MainActivity : Activity() {
 
     private fun refreshLog() {
         val snap = ActivityLog.snapshot()
-        groups = snap.groupBy { it.pkg ?: it.label }
-            .map { (k, v) -> Group(k, v.first().pkg, v.first().label, v) }
-            .sortedByDescending { it.events.first().time }
+        groups = groupsOf(snap)
         logSummary.text = if (snap.isEmpty()) "Recent activity"
             else "${snap.size} blocked attempts · ${groups.size} app(s)"
         logEmpty.visibility = if (snap.isEmpty()) View.VISIBLE else View.GONE
@@ -661,7 +695,7 @@ class MainActivity : Activity() {
 
     /** Detail dialog for one IP or one country: which apps, addresses, ports, hostnames. */
     private fun breakdown(title: String, es: List<ActivityLog.Entry>, ip: String?) {
-        fun hits(l: List<ActivityLog.Entry>) = l.distinctBy { it.key }.sumOf { ActivityLog.hits(it.key) }.coerceAtLeast(l.size)
+        fun hits(l: List<ActivityLog.Entry>) = ActivityLog.count(l)
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(px(22), px(4), px(22), px(8)) }
         fun head(t: String) = box.addView(text(t, 13f, cAccent, true).apply { setPadding(0, px(14), 0, px(4)) })
         fun line(t: String) = box.addView(text(t, 13.5f, cText).apply { setPadding(0, px(3), 0, px(3)) })
@@ -700,8 +734,8 @@ class MainActivity : Activity() {
     /** Full breakdown behind the summary card. */
     private fun showSummary() {
         val on = Rules.isEnabled(this)
-        val hits = appHits().filter { it.first.pkg != null }
-        val snap = ActivityLog.snapshot()
+        val snap = rangeSnap()
+        val hits = appHits(groupsOf(snap)).filter { it.first.pkg != null }
         val ctry = snap.mapNotNull { it.country }.filter { it != "LAN" }
             .groupingBy { it }.eachCount().entries.sortedByDescending { it.value }
         val strict = Rules.strict(this)
@@ -716,6 +750,8 @@ class MainActivity : Activity() {
         fun line(t: String) = box.addView(text(t, 13.5f, cText).apply { setPadding(0, px(3), 0, px(3)) })
         fun none(t: String) = box.addView(text(t, 13f, cSub).apply { setPadding(0, px(3), 0, px(3)) })
 
+        head("Period · ${rangeNames[range]}")
+        line(rangeLabel())
         head("Status")
         line(if (on) "On · ${Rules.status(this)}" else "Off · nothing is being blocked")
         line("Strict mode: ${if (strict) "on (block unless allowed)" else "off (allow unless blocked)"}")
@@ -738,15 +774,16 @@ class MainActivity : Activity() {
     }
 
     /** Attempts per app, counting every retry. */
-    private fun appHits(): List<Pair<Group, Int>> = groups.map { g ->
-        g to g.events.distinctBy { it.key }.sumOf { ActivityLog.hits(it.key) }.coerceAtLeast(g.events.size)
+    private fun appHits(gs: List<Group> = groups): List<Pair<Group, Int>> = gs.map { g ->
+        g to ActivityLog.count(g.events)
     }.sortedByDescending { it.second }
 
     private fun updateStats() {
         if (!::statBlocked.isInitialized) return
-        val snap = ActivityLog.snapshot()
-        statBlocked.text = appHits().sumOf { it.second }.toString()
-        statApps.text = groups.count { it.pkg != null }.toString()
+        val snap = rangeSnap(); val gs = groupsOf(snap)
+        statBlocked.text = appHits(gs).sumOf { it.second }.toString()
+        statApps.text = gs.count { it.pkg != null }.toString()
+        summaryHint.text = "${rangeNames[range]} · tap for details ›"
         statCountries.text = snap.mapNotNull { it.country }.filter { it != "LAN" }.distinct().size.toString()
         statIps.text = Rules.allowedIps(this).size.toString()
     }
@@ -782,9 +819,23 @@ class MainActivity : Activity() {
 
     private fun buildCharts() {
         chartsBox.removeAllViews()
-        val apps = appHits().filter { it.first.pkg != null }
+        // range picker + period label
+        val pick = LinearLayout(this).apply { background = round(cCard, 20, cLine); setPadding(px(3), px(3), px(3), px(3)) }
+        rangeNames.forEachIndexed { i, n ->
+            pick.addView(text(n, 13f, if (i == range) Color.WHITE else cText, i == range).apply {
+                gravity = Gravity.CENTER; setPadding(0, px(8), 0, px(8))
+                if (i == range) background = round(cAccent, 18)
+                setOnClickListener { range = i; buildCharts(); updateStats() }
+            }, lp(0, WRAP, 1f))
+        }
+        chartsBox.addView(pick)
+        chartsBox.addView(text(rangeLabel(), 12f, cSub).apply {
+            gravity = Gravity.CENTER; setPadding(0, px(6), 0, px(10))
+        })
+        val snapAll = rangeSnap()
+        val apps = appHits(groupsOf(snapAll)).filter { it.first.pkg != null }
         if (apps.isEmpty()) {
-            chartsBox.addView(text("No data yet.\nCharts appear once the firewall blocks something.", 14f, cSub).apply {
+            chartsBox.addView(text("No blocked attempts in this period.", 14f, cSub).apply {
                 gravity = Gravity.CENTER; setPadding(0, px(40), 0, px(40))
             })
             return
@@ -793,7 +844,7 @@ class MainActivity : Activity() {
         val hi = apps.first(); val lo = apps.last()
 
         // Headline numbers
-        val head = section("Overview", "Blocked attempts since last clear. Allowed apps bypass the firewall and aren't counted.")
+        val head = section("Overview", "Blocked attempts in this period. Allowed apps bypass the firewall and aren't counted.")
         val t1 = LinearLayout(this).apply { setPadding(0, px(12), 0, px(4)) }
         statTile(t1, "Total").text = total.toString()
         statTile(t1, "Average / app").text = (total / apps.size).toString()
@@ -807,9 +858,9 @@ class MainActivity : Activity() {
         apps.take(10).forEach { (g, n) -> bar(sa, g.label, n, hi.second, iconFor(g.pkg)) { showDetails(g) } }
 
         // Destinations (IP)
-        val snap = ActivityLog.snapshot().filter { it.port != 53 }
+        val snap = snapAll.filter { it.port != 53 }
         val ips = snap.groupBy { it.ip }.map { (ip, v) ->
-            Triple(ip, v.first().country, v.distinctBy { it.key }.sumOf { ActivityLog.hits(it.key) })
+            Triple(ip, v.first().country, ActivityLog.count(v))
         }.sortedByDescending { it.third }
         if (ips.isNotEmpty()) {
             val si = section("Most-contacted IP addresses", "Top ${minOf(10, ips.size)} of ${ips.size} · tap for details")
@@ -819,7 +870,7 @@ class MainActivity : Activity() {
 
         // Countries
         val ctry = snap.groupBy { it.country ?: "??" }.map { (cc, v) ->
-            cc to v.distinctBy { it.key }.sumOf { ActivityLog.hits(it.key) }
+            cc to ActivityLog.count(v)
         }.sortedByDescending { it.second }
         if (ctry.isNotEmpty()) {
             val sc = section("Countries", "Where blocked traffic was headed · tap for details")
@@ -855,6 +906,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         if (Rules.isEnabled(this) && VpnService.prepare(this) != null) Rules.setEnabled(this, false)
+        ActivityLog.init(this)
         refreshHeader()
         ActivityLog.listener = { runOnUiThread { refreshLog() } }
         refreshLog()
