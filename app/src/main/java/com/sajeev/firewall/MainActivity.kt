@@ -226,17 +226,28 @@ class MainActivity : Activity() {
 
         // ---- apps panel ----
         appsPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        // Search bar: fixed 🔍 icon, text field, and a × to clear (shown while typing).
+        val searchBar = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL; background = round(cCard, 22); setPadding(px(14), 0, px(6), 0)
+        }
+        searchBar.addView(text("🔍", 15f, cSub), lp(WRAP, WRAP).apply { rightMargin = px(8) })
+        val clear = text("✕", 15f, cSub).apply { setPadding(px(10), px(8), px(10), px(8)); visibility = View.GONE }
         val search = EditText(this).apply {
-            hint = "🔍  Search apps"; isSingleLine = true; textSize = 15f
+            hint = "Search apps"; isSingleLine = true; textSize = 15f
             setTextColor(cText); setHintTextColor(cSub)
-            background = round(cCard, 22); setPadding(px(16), px(10), px(16), px(10))
+            background = null; setPadding(0, px(10), 0, px(10))
             addTextChangedListener(object : TextWatcher {
-                override fun afterTextChanged(s: Editable?) { query = s.toString(); filter() }
+                override fun afterTextChanged(s: Editable?) {
+                    query = s.toString(); clear.visibility = if (query.isEmpty()) View.GONE else View.VISIBLE; filter()
+                }
                 override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
                 override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             })
         }
-        appsPanel.addView(search)
+        clear.setOnClickListener { search.setText("") }
+        searchBar.addView(search, lp(0, WRAP, 1f))
+        searchBar.addView(clear)
+        appsPanel.addView(searchBar)
         val sysRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(px(6), px(6), 0, px(4)) }
         sysRow.addView(text("Show system apps", 14f, cSub), lp(0, WRAP, 1f))
         sysRow.addView(Switch(this).apply {
