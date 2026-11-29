@@ -116,7 +116,7 @@ class ScreenWatch : Service() {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel("screenwatch", "Screen-off internet cut", NotificationManager.IMPORTANCE_MIN))
         val n = Notification.Builder(this, "screenwatch")
-            .setSmallIcon(android.R.drawable.ic_lock_idle_lock)
+            .setSmallIcon(R.drawable.ic_launcher_monochrome)
             .setContentTitle("Screen-off internet cut is on")
             .setContentText("Internet is blocked ${ScreenOff.minutes(this)} min after the screen turns off")
             .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))

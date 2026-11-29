@@ -166,7 +166,7 @@ object ActivityLog {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val n = Notification.Builder(ctx, CHANNEL)
-            .setSmallIcon(android.R.drawable.ic_lock_lock)
+            .setSmallIcon(R.drawable.ic_launcher_monochrome)
             .setContentTitle("Blocked in last hour: $line")
             .setOnlyAlertOnce(true)
             .setShowWhen(true)

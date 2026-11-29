@@ -62,7 +62,7 @@
         <service android:name=".FirewallTile"
             android:exported="true"
             android:label="Firewall"
-            android:icon="@drawable/ic_tile"
+            android:icon="@drawable/ic_launcher_monochrome"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />

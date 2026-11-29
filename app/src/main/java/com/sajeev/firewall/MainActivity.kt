@@ -150,7 +150,17 @@ class MainActivity : Activity() {
         // ---- header ----
         header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setBackgroundColor(cGreen) }
         val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        titles.addView(text("🛡  Firewall", 24f, Color.WHITE, true))
+        val titleRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        titleRow.addView(ImageView(this).apply {
+            background = getDrawable(R.drawable.ic_launcher_background)
+            setImageResource(R.drawable.ic_launcher_foreground)
+            clipToOutline = true
+            outlineProvider = object : android.view.ViewOutlineProvider() {
+                override fun getOutline(v: View, o: android.graphics.Outline) { o.setOval(0, 0, v.width, v.height) }
+            }
+        }, LinearLayout.LayoutParams(px(34), px(34)).apply { rightMargin = px(10) })
+        titleRow.addView(text("Firewall", 24f, Color.WHITE, true))
+        titles.addView(titleRow)
         headerState = text("", 13f, 0xE6FFFFFF.toInt())
         titles.addView(headerState)
         header.addView(titles, lp(0, WRAP, 1f))

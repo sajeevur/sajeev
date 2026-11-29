@@ -39,7 +39,7 @@ object NewApps {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val now = if (Rules.isAllowed(c, true, pkg) || Rules.isAllowed(c, false, pkg)) "allowed" else "blocked"
         val n = Notification.Builder(c, CHANNEL)
-            .setSmallIcon(android.R.drawable.ic_lock_lock)
+            .setSmallIcon(R.drawable.ic_launcher_monochrome)
             .setContentTitle("New app: $label")
             .setContentText("Currently $now. Allow internet access?")
             .setAutoCancel(true)

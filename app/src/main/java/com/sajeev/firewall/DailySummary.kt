@@ -53,7 +53,7 @@ object DailySummary {
         val nm = c.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel("daily", "Daily summary", NotificationManager.IMPORTANCE_DEFAULT))
         val n = Notification.Builder(c, "daily")
-            .setSmallIcon(android.R.drawable.ic_lock_lock)
+            .setSmallIcon(R.drawable.ic_launcher_monochrome)
             .setContentTitle(title)
             .setContentText(lines.joinToString(" · ").ifEmpty { "Nothing blocked today" })
             .setStyle(style).setAutoCancel(true)
