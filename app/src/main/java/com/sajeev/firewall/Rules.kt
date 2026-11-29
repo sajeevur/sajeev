@@ -32,6 +32,13 @@ object Rules {
         p(c).edit().putStringSet(key(c, wifi), s).apply()
     }
 
+    /** IPs allowed for every app (works on Android 13+ via route exclusion). */
+    fun allowedIps(c: Context): Set<String> = p(c).getStringSet("allow_ips", emptySet())!!.toSet()
+    fun setIpAllowed(c: Context, ip: String, on: Boolean) {
+        val s = allowedIps(c).toMutableSet(); if (on) s.add(ip) else s.remove(ip)
+        p(c).edit().putStringSet("allow_ips", s).apply()
+    }
+
     fun isAllowed(c: Context, wifi: Boolean, pkg: String) =
         (pkg in listed(c, wifi)) == strict(c)
 

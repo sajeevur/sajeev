@@ -14,6 +14,7 @@ object ActivityLog {
     data class Entry(
         val time: Long, val pkg: String?, val label: String,
         val host: String, val port: Int, val proto: Int, val country: String?,
+        val ip: String,
     )
 
     private const val CHANNEL = "summary"
@@ -34,7 +35,7 @@ object ActivityLog {
         listener?.invoke()
     }
 
-    fun add(ctx: Context, uid: Int, host: String, port: Int, proto: Int, country: String?) {
+    fun add(ctx: Context, uid: Int, host: String, port: Int, proto: Int, country: String?, ip: String) {
         val now = System.currentTimeMillis()
         val key = "$uid|$host|$port"
         synchronized(this) {
@@ -47,11 +48,11 @@ object ActivityLog {
             pkg != null -> try {
                 pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
             } catch (_: Exception) { pkg }
-            port == 53 -> "DNS lookup"
+            port == 53 -> "DNS lookups (by blocked apps)"
             else -> "Unidentified"
         }
         synchronized(this) {
-            entries.addFirst(Entry(now, pkg, label, host, port, proto, country))
+            entries.addFirst(Entry(now, pkg, label, host, port, proto, country, ip))
             while (entries.size > 500) entries.removeLast()
             counts[label] = (counts[label] ?: 0) + 1
             total++

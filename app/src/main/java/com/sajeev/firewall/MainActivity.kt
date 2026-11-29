@@ -52,7 +52,7 @@ class MainActivity : Activity() {
     private lateinit var statusCard: LinearLayout
     private lateinit var statusTitle: TextView
     private lateinit var statusSub: TextView
-    private lateinit var power: TextView
+    private lateinit var power: ImageView
     private lateinit var tabApps: TextView
     private lateinit var tabLog: TextView
     private lateinit var appsPanel: LinearLayout
@@ -119,8 +119,9 @@ class MainActivity : Activity() {
         statusSub = text("", 13f, 0xE6FFFFFF.toInt())
         st.addView(statusTitle); st.addView(statusSub)
         statusCard.addView(st, lp(0, WRAP, 1f))
-        power = text("⏻", 28f, Color.WHITE).apply {
-            gravity = Gravity.CENTER
+        power = ImageView(this).apply {
+            setImageResource(R.drawable.ic_power)
+            setPadding(px(16), px(16), px(16), px(16))
             background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0x33FFFFFF) }
             setOnClickListener { toggleFirewall() }
         }
@@ -190,6 +191,9 @@ class MainActivity : Activity() {
         val logTop = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(px(4), 0, 0, px(6)) }
         logSummary = text("", 14f, cSub)
         logTop.addView(logSummary, lp(0, WRAP, 1f))
+        logTop.addView(text("ALLOWED IPs", 13f, cAccent, true).apply {
+            setPadding(px(10), px(8), px(10), px(8)); setOnClickListener { manageIps() }
+        })
         logTop.addView(text("CLEAR", 13f, cAccent, true).apply {
             setPadding(px(14), px(8), px(10), px(8)); setOnClickListener { ActivityLog.clear(this@MainActivity) }
         })
@@ -322,6 +326,7 @@ class MainActivity : Activity() {
     }
 
     private fun dest(e: ActivityLog.Entry): String {
+        if (e.port == 53) return "🔎  DNS   ${e.host}"
         val cc = e.country?.let { if (it == "LAN") "Local" else it } ?: "??"
         val host = if (e.host.contains(':')) "[${e.host}]" else e.host
         return "${GeoIp.flag(e.country)}  $cc   $host:${e.port} · ${if (e.proto == 6) "TCP" else "UDP"}"
@@ -344,10 +349,18 @@ class MainActivity : Activity() {
             if (countries.isNotEmpty()) " · " + countries.take(4).joinToString(" ") { GeoIp.flag(it) } else "",
             12f, cSub))
         top.addView(names, lp(0, WRAP, 1f))
-        if (g.pkg != null) top.addView(text("ALLOW", 12f, Color.WHITE, true).apply {
-            background = round(cAccent, 14); setPadding(px(14), px(7), px(14), px(7))
-            setOnClickListener { askAllow(g) }
-        })
+        if (g.pkg != null) {
+            val w = allowedCached(true, g.pkg); val d = allowedCached(false, g.pkg)
+            val (label, bg, fg) = when {
+                w && d -> Triple("✓ ALLOWED", cGreenSoft, cGreen)
+                w || d -> Triple(if (w) "✓ WI-FI ONLY" else "✓ DATA ONLY", cGreenSoft, cGreen)
+                else -> Triple("ALLOW", cAccent, Color.WHITE)
+            }
+            top.addView(text(label, 12f, fg, true).apply {
+                background = round(bg, 14); setPadding(px(12), px(7), px(12), px(7))
+                setOnClickListener { askAllow(g) }
+            })
+        }
         card.addView(top)
         val seen = LinkedHashSet<String>()
         g.events.forEach { seen.add(dest(it)) }
@@ -362,26 +375,76 @@ class MainActivity : Activity() {
     }
 
     private fun showDetails(g: Group) {
-        val lines = g.events.take(100).joinToString("\n") {
-            android.text.format.DateFormat.format("HH:mm:ss", it.time).toString() + "  " + dest(it)
+        if (g.pkg == null && g.events.first().port == 53) {
+            AlertDialog.Builder(this).setTitle("DNS lookups")
+                .setMessage("These are name lookups made on behalf of apps you have blocked, so they are blocked too. " +
+                    "Nothing to allow here — allow the app itself and its lookups will work.\n\n" +
+                    g.events.map { it.host }.distinct().take(40).joinToString("\n"))
+                .setPositiveButton("OK", null).show()
+            return
         }
-        val b = AlertDialog.Builder(this).setTitle(g.label).setMessage(lines).setNegativeButton("Close", null)
-        if (g.pkg != null) b.setPositiveButton("Allow…") { _, _ -> askAllow(g) }
+        val evs = g.events.distinctBy { it.ip + ":" + it.port }.take(60)
+        val items = evs.map {
+            android.text.format.DateFormat.format("HH:mm", it.time).toString() + "  " + dest(it)
+        }.toTypedArray()
+        val b = AlertDialog.Builder(this)
+            .setTitle("${g.label} — tap an address to allow it")
+            .setItems(items) { _, i -> askAllowIp(evs[i]) }
+            .setNegativeButton("Close", null)
+        if (g.pkg != null) b.setPositiveButton("Allow / block app…") { _, _ -> askAllow(g) }
         b.show()
+    }
+
+    private fun askAllowIp(e: ActivityLog.Entry) {
+        if (Build.VERSION.SDK_INT < 33) {
+            Toast.makeText(this, "Allowing single addresses needs Android 13 or newer.", Toast.LENGTH_LONG).show(); return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Allow ${e.ip}?")
+            .setMessage("${GeoIp.flag(e.country)} ${e.country ?: "Unknown country"}\n\n" +
+                "Android lets a firewall without root allow an address for ALL apps, not one app only. " +
+                "Every app will be able to reach ${e.ip}.")
+            .setPositiveButton("Allow address") { _, _ ->
+                Rules.setIpAllowed(this, e.ip, true); restartIfOn()
+                Toast.makeText(this, "${e.ip} allowed", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    private fun manageIps() {
+        val ips = Rules.allowedIps(this).sorted()
+        if (ips.isEmpty()) {
+            Toast.makeText(this, "No allowed addresses yet. Open an app in Activity and tap an address.", Toast.LENGTH_LONG).show(); return
+        }
+        AlertDialog.Builder(this).setTitle("Allowed addresses — tap to remove")
+            .setItems(ips.map { ip ->
+                val cc = try { GeoIp.country(java.net.InetAddress.getByName(ip)) } catch (_: Exception) { null }
+                "${GeoIp.flag(cc)}  $ip"
+            }.toTypedArray()) { _, i ->
+                Rules.setIpAllowed(this, ips[i], false); restartIfOn()
+                Toast.makeText(this, "${ips[i]} removed", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Close", null).show()
     }
 
     private fun askAllow(g: Group) {
         val pkg = g.pkg ?: return
         AlertDialog.Builder(this)
-            .setTitle("Allow ${g.label}?")
-            .setItems(arrayOf("Allow on Wi-Fi", "Allow on mobile data", "Allow on both")) { _, w ->
+            .setTitle(g.label)
+            .setItems(arrayOf("Allow on Wi-Fi", "Allow on mobile data", "Allow on both", "Block everywhere")) { _, w ->
+                if (w == 3) {
+                    Rules.setAllowed(this, true, pkg, false); Rules.setAllowed(this, false, pkg, false)
+                    reloadRules(); appsAdapter.notifyDataSetChanged(); logAdapter.notifyDataSetChanged(); restartIfOn()
+                    Toast.makeText(this, "${g.label} blocked", Toast.LENGTH_SHORT).show()
+                    return@setItems
+                }
                 if (w != 1) Rules.setAllowed(this, true, pkg, true)
                 if (w != 0) Rules.setAllowed(this, false, pkg, true)
-                reloadRules()
+                reloadRules(); logAdapter.notifyDataSetChanged()
                 appsAdapter.notifyDataSetChanged(); restartIfOn()
                 Toast.makeText(this, "${g.label} allowed", Toast.LENGTH_SHORT).show()
             }
-            .setNegativeButton("Keep blocked", null)
+            .setNegativeButton("Cancel", null)
             .show()
     }
 

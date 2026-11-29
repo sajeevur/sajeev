@@ -71,6 +71,13 @@ class FirewallService : VpnService() {
             .addRoute("0.0.0.0", 0)
             .addRoute("::", 0)
             .addDnsServer("10.111.222.2")
+        if (Build.VERSION.SDK_INT >= 33) {
+            // Allowed IPs bypass the tunnel for every app.
+            for (ip in Rules.allowedIps(this)) try {
+                val a = InetAddress.getByName(ip)
+                b.excludeRoute(android.net.IpPrefix(a, if (a.address.size == 4) 32 else 128))
+            } catch (e: Exception) { Log.w(TAG, "bad ip $ip", e) }
+        }
         if (strict) {
             // Everything goes into the (dropping) tunnel except allowed apps.
             b.addDisallowedApplication(packageName)
@@ -136,7 +143,7 @@ class FirewallService : VpnService() {
         val uid = if (Build.VERSION.SDK_INT >= 29) try {
             cm.getConnectionOwnerUid(proto, InetSocketAddress(src, sport), InetSocketAddress(dst, dport))
         } catch (_: Exception) { -1 } else -1
-        ActivityLog.add(this, uid, host, dport, proto, GeoIp.country(dst))
+        ActivityLog.add(this, uid, host, dport, proto, GeoIp.country(dst), dst.hostAddress ?: "")
     }
 
     private fun dnsName(b: ByteArray, start: Int, len: Int): String? {
