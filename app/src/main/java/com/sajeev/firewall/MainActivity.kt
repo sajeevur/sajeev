@@ -98,6 +98,10 @@ class MainActivity : Activity() {
     private lateinit var statCountries: TextView
     private lateinit var statIps: TextView
     private lateinit var tabCharts: TextView
+    private val tabViews = mutableListOf<TextView>()
+    /** Tabs 3–5 reuse the Apps list with a filter: Allowed, Not allowed, Blocked. */
+    private fun isAppsTab(n: Int) = n == 0 || n >= 3
+    private fun slotOf(n: Int) = if (isAppsTab(n)) 0 else n
     private lateinit var chartsPanel: ScrollView
     private lateinit var chartsBox: LinearLayout
     private var currentTab = 0
@@ -229,15 +233,19 @@ class MainActivity : Activity() {
         body.addView(strict, lp(MATCH, WRAP).apply { topMargin = px(10) })
 
         // ---- segmented tabs ----
-        val seg = LinearLayout(this).apply { background = round(cCard, 22); setPadding(px(4), px(4), px(4), px(4)) }
-        tabApps = text("Apps", 15f, cText, true).apply { gravity = Gravity.CENTER; setPadding(0, px(10), 0, px(10)) }
-        tabLog = text("Activity", 15f, cText, true).apply { gravity = Gravity.CENTER; setPadding(0, px(10), 0, px(10)) }
-        tabCharts = text("Charts", 15f, cText, true).apply { gravity = Gravity.CENTER; setPadding(0, px(10), 0, px(10)) }
-        seg.addView(tabApps, lp(0, WRAP, 1f)); seg.addView(tabLog, lp(0, WRAP, 1f)); seg.addView(tabCharts, lp(0, WRAP, 1f))
-        tabApps.setOnClickListener { selectTab(0) }
-        tabLog.setOnClickListener { selectTab(1) }
-        tabCharts.setOnClickListener { selectTab(2) }
-        body.addView(seg, lp(MATCH, WRAP).apply { topMargin = px(12); bottomMargin = px(10) })
+        // Scrolls sideways: Apps · Activity · Charts · Allowed · Not allowed · Blocked
+        val seg = LinearLayout(this).apply { setPadding(px(4), px(4), px(4), px(4)) }
+        val segScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false; background = round(cCard, 22); addView(seg)
+        }
+        listOf("Apps", "Activity", "Charts", "Allowed", "Not allowed", "Blocked").forEachIndexed { i, name ->
+            val tv = text(name, 15f, cText, true).apply {
+                gravity = Gravity.CENTER; setPadding(px(18), px(10), px(18), px(10)); setOnClickListener { selectTab(i) }
+            }
+            tabViews.add(tv); seg.addView(tv, lp(WRAP, WRAP))
+        }
+        tabApps = tabViews[0]; tabLog = tabViews[1]; tabCharts = tabViews[2]
+        body.addView(segScroll, lp(MATCH, WRAP).apply { topMargin = px(12); bottomMargin = px(10) })
 
         // ---- apps panel ----
         appsPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -625,14 +633,17 @@ class MainActivity : Activity() {
 
     private fun selectTab(n: Int) {
         // Carry the search text from the tab we're leaving to the one we open.
-        val q = searchBoxes.getOrNull(currentTab)?.text?.toString() ?: ""
-        searchBoxes.getOrNull(n)?.let { if (it.text.toString() != q) { it.setText(q); it.setSelection(q.length) } }
+        val q = searchBoxes.getOrNull(slotOf(currentTab))?.text?.toString() ?: ""
+        searchBoxes.getOrNull(slotOf(n))?.let { if (it.text.toString() != q) { it.setText(q); it.setSelection(q.length) } }
+        val changed = currentTab != n
         currentTab = n
-        appsPanel.visibility = if (n == 0) View.VISIBLE else View.GONE
+        if (isAppsTab(n) && changed && ::appsAdapter.isInitialized) filter()
+        appsPanel.visibility = if (isAppsTab(n)) View.VISIBLE else View.GONE
         logPanel.visibility = if (n == 1) View.VISIBLE else View.GONE
         chartsPanel.visibility = if (n == 2) View.VISIBLE else View.GONE
         if (n == 2) buildCharts()
-        for ((tv, sel) in listOf(tabApps to (n == 0), tabLog to (n == 1), tabCharts to (n == 2))) {
+        tabViews.forEachIndexed { i, tv ->
+            val sel = i == n
             tv.background = if (sel) round(cAccent, 18) else null
             tv.setTextColor(if (sel) Color.WHITE else cSub)
         }
@@ -987,7 +998,7 @@ class MainActivity : Activity() {
         logAdapter.notifyDataSetChanged()
         updateStats()
         if (currentTab == 2) buildCharts()
-        if (currentTab == 0 && Recent.last24h(this).keys != recent.keys) filter()
+        if (currentTab >= 3 || (currentTab == 0 && Recent.last24h(this).keys != recent.keys)) filter()
     }
 
     // ---------- summary + charts ----------
@@ -1365,6 +1376,23 @@ class MainActivity : Activity() {
         shown = all.filter {
             (showSystem || !it.system || it.pkg in recent) &&
                 (query.isBlank() || it.label.contains(query, true) || it.pkg.contains(query, true))
+        }
+        if (currentTab >= 3) {
+            val blockedPkgs = if (currentTab == 5) rangeSnap().mapNotNull { it.pkg }.toSet() else emptySet()
+            val pick = all.filter {
+                (query.isBlank() || it.label.contains(query, true) || it.pkg.contains(query, true)) && when (currentTab) {
+                    3 -> allowedCached(true, it.pkg) || allowedCached(false, it.pkg)
+                    4 -> !allowedCached(true, it.pkg) && !allowedCached(false, it.pkg) && (showSystem || !it.system)
+                    else -> it.pkg in blockedPkgs
+                }
+            }
+            val title = when (currentTab) {
+                3 -> "Allowed on Wi-Fi or mobile data"
+                4 -> "No internet (not allowed)"
+                else -> "Tried to connect and were blocked · ${rangeNames[range]}"
+            }
+            rows = listOf<Any>("$title · ${pick.size}") + pick
+            appsAdapter.notifyDataSetChanged(); return
         }
         val rec = shown.filter { it.pkg in recent }.sortedByDescending { recent[it.pkg] }
         rows = if (rec.isEmpty()) listOf<Any>("All apps · ${shown.size}") + shown
