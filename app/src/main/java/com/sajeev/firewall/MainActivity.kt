@@ -178,10 +178,10 @@ class MainActivity : Activity() {
             setOnClickListener { toggleFirewall() }
         }
         header.addView(ImageView(this).apply {
-            setImageResource(R.drawable.ic_lock)
+            setImageResource(R.drawable.ic_settings)
             setPadding(px(13), px(13), px(13), px(13))
             background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0x26FFFFFF) }
-            contentDescription = "Security settings"
+            contentDescription = "Settings"
             setOnClickListener { securityDialog() }
         }, lp(px(48), px(48)).apply { rightMargin = px(10) })
         header.addView(power, lp(px(52), px(52)))
@@ -314,17 +314,6 @@ class MainActivity : Activity() {
         val logTop = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(px(4), 0, 0, px(6)) }
         logSummary = text("", 14f, cSub)
         logTop.addView(logSummary, lp(0, WRAP, 1f))
-        logTop.addView(text("ALLOWED IPs", 13f, cAccent, true).apply {
-            setPadding(px(10), px(8), px(10), px(8)); setOnClickListener { manageIps() }
-        })
-        logTop.addView(text("CLEAR", 13f, cAccent, true).apply {
-            setPadding(px(14), px(8), px(10), px(8)); setOnClickListener {
-                AlertDialog.Builder(this@MainActivity).setTitle("Clear activity?")
-                    .setMessage("This deletes all saved history (up to 7 days), including what Charts show.")
-                    .setPositiveButton("Clear") { _, _ -> ActivityLog.clear(this@MainActivity) }
-                    .setNegativeButton("Cancel", null).show()
-            }
-        })
         logPanel.addView(logTop)
         logPanel.addView(searchField("Search apps in activity", 1) { logQuery = it; refreshLog() },
             lp(MATCH, WRAP).apply { bottomMargin = px(6) })
@@ -496,7 +485,20 @@ class MainActivity : Activity() {
     }
 
     private fun securityDialog() {
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(px(22), px(8), px(22), 0) }
+        val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(px(14), px(14), px(14), px(24)) }
+        var box = LinearLayout(this)
+        fun card(title: String, note: String? = null) {
+            box = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; background = round(cCard, 16, cLine); setPadding(px(16), px(14), px(16), px(12))
+            }
+            box.addView(text(title, 15f, cAccent, true))
+            if (note != null) box.addView(text(note, 12.5f, cSub).apply { setPadding(0, px(2), 0, px(4)) })
+            page.addView(box, lp(MATCH, WRAP).apply { bottomMargin = px(12) })
+        }
+        fun link(label: String, onTap: () -> Unit) = text(label, 14.5f, cAccent, true).apply {
+            setPadding(0, px(10), 0, px(8)); setOnClickListener { onTap() }
+        }
+        card("Security")
         fun row(title: String, sub: String, checked: Boolean): Switch {
             val r = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0, px(10), 0, px(10)) }
             val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -515,6 +517,7 @@ class MainActivity : Activity() {
         val adminSw = row("Uninstall protection",
             "Android blocks uninstalling Firewall while this is on", Security.adminActive(this))
         // Daily summary
+        card("Notifications")
         val dsSw = row("Evening summary", "Notification with today's blocked attempts and data used", DailySummary.enabled(this))
         val dsTime = text("", 13.5f, cAccent, true).apply { setPadding(0, 0, 0, px(6)) }
         fun dsText() { dsTime.text = "Time: ${Schedules.fmt(DailySummary.minute(this))} ›" }
@@ -525,13 +528,13 @@ class MainActivity : Activity() {
             pickTime("Summary time", m) { DailySummary.set(this, dsSw.isChecked, it); dsText() }
         }
         // Schedules
-        box.addView(text("SCHEDULES", 12f, cSub, true).apply { setPadding(0, px(14), 0, px(2)); letterSpacing = 0.06f })
+        card("Schedules")
         val schedCount = Schedules.all(this).size
         box.addView(text("Block apps at set times: ${if (schedCount == 0) "none yet" else "$schedCount schedule(s)"} ›", 14f, cAccent, true).apply {
             setPadding(0, px(8), 0, px(4)); setOnClickListener { schedulesDialog() }
         })
         // Battery optimisation
-        box.addView(text("BATTERY", 12f, cSub, true).apply { setPadding(0, px(14), 0, px(2)); letterSpacing = 0.06f })
+        card("Battery")
         box.addView(text(if (Extras.batteryFree(this)) "Battery: Unrestricted ✓" else "Battery: Optimised — tap to set Unrestricted ›",
             14f, cAccent, true).apply {
             setPadding(0, px(8), 0, px(4))
@@ -540,7 +543,7 @@ class MainActivity : Activity() {
         })
         box.addView(text("Stops Android from killing the firewall to save battery.", 12.5f, cSub))
         // Always-on VPN (only the user can turn it on, in Android settings)
-        box.addView(text("ALWAYS-ON VPN", 12f, cSub, true).apply { setPadding(0, px(14), 0, px(2)); letterSpacing = 0.06f })
+        card("Always-on VPN")
         val ap = getSharedPreferences(Rules.PREFS, MODE_PRIVATE)
         val aoState = when {
             Build.VERSION.SDK_INT < 29 || !ap.getBoolean("always_on_known", false) -> "Unknown (turn the firewall on to check)"
@@ -557,7 +560,7 @@ class MainActivity : Activity() {
         box.addView(text("Keeps Firewall running after reboots or if Android stops it. In VPN settings tap ⚙ next to " +
             "Firewall → turn on Always-on VPN. Leave \"Block connections without VPN\" off.", 12.5f, cSub))
         // Screen-off internet cut
-        box.addView(text("SCREEN OFF", 12f, cSub, true).apply { setPadding(0, px(14), 0, px(2)); letterSpacing = 0.06f })
+        card("Screen off")
         val soLabel = { m: Int -> if (m == 0) "Off" else "After $m min" }
         val so = text("", 14f, cAccent, true).apply { setPadding(0, px(8), 0, px(4)) }
         fun soText() { so.text = "Cut internet when screen is off: ${soLabel(ScreenOff.minutes(this))} ›" }
@@ -575,13 +578,24 @@ class MainActivity : Activity() {
         box.addView(so)
         box.addView(text("Blocks every app after the screen has been off this long, and restores when it turns on. " +
             "Skipped while hotspot is on.", 12.5f, cSub))
+        card("New apps")
         val newSw = row("Ask about new apps",
             "Notify with Allow / Block when an app is installed (while the firewall is on)", NewApps.enabled(this))
         newSw.setOnCheckedChangeListener { _, on -> NewApps.setEnabled(this, on) }
-        box.addView(text("BACKUP", 12f, cSub, true).apply { setPadding(0, px(14), 0, px(2)); letterSpacing = 0.06f })
+        card("Allowed IPs", "Addresses every app may reach, even blocked apps (Android 13+).")
+        val ipCount = Rules.allowedIps(this).size
+        box.addView(link("${if (ipCount == 0) "None yet" else "$ipCount address(es)"} · Manage ›") { manageIps() })
+        card("Activity history", "Blocked attempts are kept on this phone for 7 days.")
+        box.addView(link("Clear history…") {
+            AlertDialog.Builder(this).setTitle("Clear activity?")
+                .setMessage("This deletes all saved history (up to 7 days), including what Charts show.")
+                .setPositiveButton("Clear") { _, _ -> ActivityLog.clear(this) }
+                .setNegativeButton("Cancel", null).show()
+        })
+        card("Backup & restore")
         box.addView(text("Saves app rules, strict mode and allowed IPs to a file.", 12.5f, cSub))
         val bk = LinearLayout(this).apply { setPadding(0, px(6), 0, px(10)) }
-        val dlgRef = arrayOfNulls<AlertDialog>(1)
+        val dlgRef = arrayOfNulls<android.app.Dialog>(1)
         bk.addView(text("BACK UP…", 14f, cAccent, true).apply {
             setPadding(0, px(10), px(24), px(10))
             setOnClickListener {
@@ -601,8 +615,33 @@ class MainActivity : Activity() {
             }
         })
         box.addView(bk)
-        val dlg = AlertDialog.Builder(this).setTitle("Security & settings").setView(ScrollView(this).apply { addView(box) })
-            .setPositiveButton("Done", null).show()
+        // Full-screen window with its own top bar.
+        val dlg = android.app.Dialog(this, if (dark) android.R.style.Theme_DeviceDefault_NoActionBar
+            else android.R.style.Theme_DeviceDefault_Light_NoActionBar)
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(cBg) }
+        val bar = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setBackgroundColor(cAccent) }
+        bar.addView(text("←", 22f, Color.WHITE, true).apply {
+            setPadding(px(16), px(12), px(12), px(12)); setOnClickListener { dlg.dismiss() }
+        })
+        bar.addView(text("Settings", 20f, Color.WHITE, true), lp(0, WRAP, 1f))
+        root.addView(bar, lp(MATCH, WRAP))
+        root.addView(ScrollView(this).apply { addView(page) }, lp(MATCH, 0, 1f))
+        root.setOnApplyWindowInsetsListener { v, insets ->
+            val top: Int; val bottom: Int
+            if (Build.VERSION.SDK_INT >= 30) {
+                val b = insets.getInsets(WindowInsets.Type.systemBars()); top = b.top; bottom = b.bottom
+            } else {
+                @Suppress("DEPRECATION") run { top = insets.systemWindowInsetTop; bottom = insets.systemWindowInsetBottom }
+            }
+            bar.setPadding(0, top, 0, 0); v.setPadding(0, 0, 0, bottom); insets
+        }
+        dlg.setContentView(root)
+        dlg.window?.let { w ->
+            w.setLayout(MATCH, MATCH)
+            @Suppress("DEPRECATION") run { w.statusBarColor = cAccent }
+        }
+        dlg.setOnDismissListener { refreshLog() }
+        dlg.show()
         dlgRef[0] = dlg
 
         lockSw.setOnCheckedChangeListener { sw, on ->
@@ -708,8 +747,13 @@ class MainActivity : Activity() {
         h.icon.setImageDrawable(item.icon)
         h.name.text = item.label
         val t = recent[item.pkg]
-        if (t != null) { h.pkg.text = "Tried to connect · ${ago(t)}"; h.pkg.setTextColor(cRed) }
-        else { h.pkg.text = item.pkg; h.pkg.setTextColor(cSub) }
+        if (t != null) {
+            // "●  Blocked · 2 min ago": coloured dot, calm grey text.
+            val on = allowedCached(true, item.pkg) || allowedCached(false, item.pkg)
+            val sp = android.text.SpannableString("●  Blocked · ${ago(t)}")
+            sp.setSpan(android.text.style.ForegroundColorSpan(if (on) cSub else cRed), 0, 1, 0)
+            h.pkg.text = sp; h.pkg.setTextColor(cSub)
+        } else { h.pkg.text = item.pkg; h.pkg.setTextColor(cSub) }
         styleChip(h.wifi, "Wi-Fi", allowedCached(true, item.pkg))
         styleChip(h.data, "Data", allowedCached(false, item.pkg))
         return (h.icon.parent.parent as View)
@@ -1236,9 +1280,10 @@ class MainActivity : Activity() {
         chartsBox.addView(text(rangeLabel(), 12f, cSub).apply {
             gravity = Gravity.CENTER; setPadding(0, px(6), 0, px(10))
         })
-        chartsBox.addView(text("📍 Trace route to an address… ›", 14f, cAccent, true).apply {
-            setPadding(px(4), px(2), 0, px(12)); setOnClickListener { askTrace() }
-        })
+        section("Network tools", "See the route your traffic takes to any address, hop by hop.").addView(
+            text("📍  Trace route to an address ›", 14.5f, cAccent, true).apply {
+                setPadding(0, px(10), 0, px(4)); setOnClickListener { askTrace() }
+            })
         dataUsageSection()
         val snapAll = rangeSnap().let { l ->
             if (chartQuery.isBlank()) l else l.filter { it.label.contains(chartQuery, true) || (it.pkg?.contains(chartQuery, true) == true) }
@@ -1350,7 +1395,7 @@ class MainActivity : Activity() {
             bp.edit().putBoolean("battery_asked", true).apply()
             AlertDialog.Builder(this).setTitle("Keep Firewall running")
                 .setMessage("Android may stop Firewall to save battery, and blocked apps would then connect. " +
-                    "Allow Firewall to run unrestricted? (You can change this later in Security & settings.)")
+                    "Allow Firewall to run unrestricted? (You can change this later in Settings.)")
                 .setPositiveButton("Allow") { _, _ -> try { startActivity(Extras.batteryIntent(this)) } catch (_: Exception) { } }
                 .setNegativeButton("Not now", null).show()
         }
