@@ -19,3 +19,6 @@ Unzip, copy the `.apk` to the phone, open it and allow "Install unknown apps".
 4. Moto battery tip: Settings → Apps → Firewall → Battery → **Unrestricted**.
 
 Note: Android allows only one VPN at a time, so this can't run alongside another VPN app.
+
+## Credits
+Country flags use offline IP geolocation by [DB-IP](https://db-ip.com) (CC BY 4.0), bundled at build time.
