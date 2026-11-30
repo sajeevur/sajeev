@@ -958,14 +958,15 @@ class MainActivity : Activity() {
     }
 
     private fun refreshLog() {
-        val snap = ActivityLog.snapshot()
+        // Same period as the Summary card (Today / 24 hours / 7 days), so the numbers match.
+        val snap = rangeSnap()
         groups = groupsOf(snap)
         shownGroups = if (logQuery.isBlank()) groups
             else groups.filter { it.label.contains(logQuery, true) || (it.pkg?.contains(logQuery, true) == true) }
         logSummary.text = if (snap.isEmpty()) "Recent activity"
-            else "${snap.size} blocked attempts · ${groups.size} app(s)"
+            else "${ActivityLog.count(snap)} blocked attempts · ${groups.count { it.pkg != null }} app(s) · ${rangeNames[range]}"
         logEmpty.visibility = if (shownGroups.isEmpty()) View.VISIBLE else View.GONE
-        logEmpty.text = if (snap.isEmpty()) "No blocked connections yet.\nBlocked attempts will appear here."
+        logEmpty.text = if (snap.isEmpty()) "No blocked connections (${rangeNames[range]}).\nChange the period in Charts."
             else "No apps match \"$logQuery\"."
         logAdapter.notifyDataSetChanged()
         updateStats()
@@ -1201,7 +1202,7 @@ class MainActivity : Activity() {
             pick.addView(text(n, 13f, if (i == range) Color.WHITE else cText, i == range).apply {
                 gravity = Gravity.CENTER; setPadding(0, px(8), 0, px(8))
                 if (i == range) background = round(cAccent, 18)
-                setOnClickListener { range = i; buildCharts(); updateStats() }
+                setOnClickListener { range = i; refreshLog() }
             }, lp(0, WRAP, 1f))
         }
         chartsBox.addView(pick)
