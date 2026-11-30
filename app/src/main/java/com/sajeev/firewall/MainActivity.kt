@@ -384,6 +384,23 @@ class MainActivity : Activity() {
 
     // ---------- schedules ----------
 
+    /** 24-hour time picker: two wheels, hours 00–23 and minutes 00–59. No AM/PM. */
+    private fun pickTime(title: String, minute: Int, onPick: (Int) -> Unit) {
+        val two = NumberPicker.Formatter { String.format("%02d", it) }
+        val hp = NumberPicker(this).apply { minValue = 0; maxValue = 23; value = minute / 60; setFormatter(two); wrapSelectorWheel = true }
+        val mp = NumberPicker(this).apply { minValue = 0; maxValue = 59; value = minute % 60; setFormatter(two); wrapSelectorWheel = true }
+        val row = LinearLayout(this).apply { gravity = Gravity.CENTER; setPadding(0, px(12), 0, px(4)) }
+        row.addView(hp)
+        row.addView(text(":", 28f, cText, true).apply { setPadding(px(14), 0, px(14), 0) })
+        row.addView(mp)
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        box.addView(row)
+        box.addView(text("24-hour clock · e.g. 13:00 = 1 PM", 12f, cSub).apply { gravity = Gravity.CENTER; setPadding(0, 0, 0, px(8)) })
+        AlertDialog.Builder(this).setTitle(title).setView(box)
+            .setPositiveButton("OK") { _, _ -> hp.clearFocus(); mp.clearFocus(); onPick(hp.value * 60 + mp.value) }
+            .setNegativeButton("Cancel", null).show()
+    }
+
     private fun schedulesDialog() {
         val list = Schedules.all(this)
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(px(22), px(8), px(22), px(8)) }
@@ -437,8 +454,8 @@ class MainActivity : Activity() {
                 if (names.size > 3) " +${names.size - 3}" else "") + " ›"
         }
         refresh()
-        tStart.setOnClickListener { android.app.TimePickerDialog(this, { _, h, m -> w.start = h * 60 + m; refresh() }, w.start / 60, w.start % 60, true).show() }
-        tEnd.setOnClickListener { android.app.TimePickerDialog(this, { _, h, m -> w.end = h * 60 + m; refresh() }, w.end / 60, w.end % 60, true).show() }
+        tStart.setOnClickListener { pickTime("Start time", w.start) { w.start = it; refresh() } }
+        tEnd.setOnClickListener { pickTime("End time", w.end) { w.end = it; refresh() } }
         tDays.setOnClickListener {
             val checked = BooleanArray(7) { w.days and (1 shl it) != 0 }
             AlertDialog.Builder(this).setTitle("Days")
@@ -497,8 +514,7 @@ class MainActivity : Activity() {
         dsSw.setOnCheckedChangeListener { _, on -> DailySummary.set(this, on, DailySummary.minute(this)) }
         dsTime.setOnClickListener {
             val m = DailySummary.minute(this)
-            android.app.TimePickerDialog(this, { _, h, mi -> DailySummary.set(this, dsSw.isChecked, h * 60 + mi); dsText() },
-                m / 60, m % 60, true).show()
+            pickTime("Summary time", m) { DailySummary.set(this, dsSw.isChecked, it); dsText() }
         }
         // Schedules
         box.addView(text("SCHEDULES", 12f, cSub, true).apply { setPadding(0, px(14), 0, px(2)); letterSpacing = 0.06f })
