@@ -1,0 +1,48 @@
+name: Gridlock
+on:
+  push:
+    paths: ['gridlock/**', '.github/workflows/gridlock.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: gridlock
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Engine tests
+        run: ./gradlew --no-daemon :domain:test
+      - name: App tests and screenshots (Robolectric)
+        run: ./gradlew --no-daemon :app:recordRoborazziDebug
+      - name: Lint (security checks are fatal)
+        run: ./gradlew --no-daemon :app:lintRelease
+      - name: Release build (R8 shrink + minify)
+        run: ./gradlew --no-daemon :app:assembleRelease
+      - name: Security check - APK must request no permissions
+        run: |
+          APK=app/build/outputs/apk/release/app-release.apk
+          AAPT2=$(ls $ANDROID_HOME/build-tools/*/aapt2 | sort -V | tail -1)
+          $AAPT2 dump permissions $APK | tee perms.txt
+          # androidx adds one private signature-level permission for its own receivers; nothing else is allowed.
+          if grep "uses-permission" perms.txt | grep -v "DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"; then
+            echo "::error::APK requests permissions"; exit 1; fi
+          $AAPT2 dump xmltree --file AndroidManifest.xml $APK | grep -E "exported|allowBackup|debuggable" || true
+          ls -la $APK
+      - uses: actions/upload-artifact@v4
+        with: { name: gridlock-apk, path: gridlock/app/build/outputs/apk/release/app-release.apk }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: gridlock-screenshots, path: gridlock/app/build/outputs/roborazzi/ }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gridlock-reports
+          path: |
+            gridlock/app/build/reports/
+            gridlock/domain/build/reports/

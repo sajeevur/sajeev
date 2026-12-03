@@ -11,6 +11,8 @@ data class ScoreLine(val source: String, val text: String)
  */
 data class TurnBreakdown(
     val placed: Pos,
+    /** Shape chain, number chain, or a lone tile. */
+    val kind: ChainKind,
     val chain: List<Pos>,
     val base: Int,
     val mult: Int,
@@ -18,6 +20,8 @@ data class TurnBreakdown(
     val finalFactor: Int,
     val score: Int,
     val clears: Boolean,
+    /** Value of the merged tile a clear spawns at [placed]; null if no clear. */
+    val spawnValue: Int?,
     val lines: List<ScoreLine>,
 )
 
@@ -35,7 +39,8 @@ object Scoring {
         val mods = state.modifiers
         val bal = state.balance
         val placedBoard = state.board.with(pos, tile)
-        val chain = ChainFinder.find(placedBoard, pos, Modifier.ALCHEMIST in mods)
+        val found = ChainFinder.best(placedBoard, pos, Modifier.ALCHEMIST in mods)
+        val chain = found.cells
         val tiles = chain.map { placedBoard[it]!! }
         val n = chain.size
         val clears = n >= bal.clearChainSize
@@ -109,7 +114,8 @@ object Scoring {
         if (state.permanentMult > 0) lines += ScoreLine("Compound", "+${fmtMult(state.permanentMult)}x")
         val mult = chainMult + modMult + state.permanentMult
         val score = if (base <= 0) 0 else roundDiv(base.toLong() * mult * finalFactor, 100)
-        return TurnBreakdown(pos, chain, base, mult, finalFactor, score, clears, lines)
+        val spawnValue = if (clears) minOf(GameRules.MAX_TILE_VALUE, tiles.maxOf { it.value } + 1) else null
+        return TurnBreakdown(pos, found.kind, chain, base, mult, finalFactor, score, clears, spawnValue, lines)
     }
 
     /** Round half up; inputs are non-negative. */

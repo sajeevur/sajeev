@@ -62,9 +62,8 @@ object GameEngine {
 
         if (turn.clears) {
             // Remove the chain; spawn an upgraded tile of the placed suit where it was placed.
-            val maxValue = turn.chain.maxOf { board[it]!!.value }
             board = board.withAll(turn.chain.associateWith { null })
-            board = board.with(pos, Tile(nextId++, tile.suit, minOf(GameRules.MAX_TILE_VALUE, maxValue + 1)))
+            board = board.with(pos, Tile(nextId++, tile.suit, turn.spawnValue!!))
         } else if (state.has(Modifier.SEEDLING)) {
             val ones = turn.chain.filter { board[it]!!.value == 1 }
             board = board.withAll(ones.associateWith { board[it]!!.copy(value = 2) })

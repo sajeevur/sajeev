@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The four tile shapes in a 2x2 grid, inside the 66dp adaptive-icon safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#B84A00" android:pathData="M30,40 a10,10 0 1,0 20,0 a10,10 0 1,0 -20,0 Z" />
+    <path android:fillColor="#0067A3" android:pathData="M68,29 L79,50 L57,50 Z" />
+    <path android:fillColor="#007A5A" android:pathData="M31,59 h18 v18 h-18 Z" />
+    <path android:fillColor="#A8508A" android:pathData="M68,57 L79,68 L68,79 L57,68 Z" />
+</vector>
