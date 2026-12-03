@@ -21,6 +21,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowLooper
 import java.io.File
 
 /** Drives the real app (ViewModel + storage + UI) the way a player would. */
@@ -103,7 +104,8 @@ class AppFlowTest {
         val saved = vm.state.value.game
         Thread.sleep(300) // let the background writer finish
         val restored = GameViewModel(RuntimeEnvironment.getApplication())
-        compose.waitUntil(5_000) { restored.state.value.loaded }
+        // This ViewModel isn't attached to the UI, so pump Android's main thread ourselves.
+        compose.waitUntil(5_000) { ShadowLooper.idleMainLooper(); restored.state.value.loaded }
         assertEquals(saved, restored.state.value.game)
         assertTrue(restored.state.value.runInProgress)
     }

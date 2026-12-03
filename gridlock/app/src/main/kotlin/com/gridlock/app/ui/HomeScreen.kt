@@ -130,7 +130,7 @@ fun HomeScreen(
             )
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                SecondaryButton("How to play", onTutorial, Modifier.weight(1f))
+                SecondaryButton("Rules", onTutorial, Modifier.weight(1f))
                 SecondaryButton("Modifiers", onCodex, Modifier.weight(1f))
                 SecondaryButton("Settings", onSettings, Modifier.weight(1f))
             }

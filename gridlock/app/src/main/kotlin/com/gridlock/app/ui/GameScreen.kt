@@ -120,6 +120,13 @@ fun GameScreen(ui: UiState, actions: GameActions, showPause: Boolean, onPauseCha
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             TopBar(ui, game, onPause = { onPauseChange(true) })
+            if (game.stage == GameRules.MID_BOSS_STAGE && game.phase == Phase.PLAYING) {
+                Text(
+                    "BOSS STAGE · the center cell is locked",
+                    style = MaterialTheme.typography.labelLarge, color = p.onAccent, textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(p.bad).padding(vertical = 6.dp),
+                )
+            }
             ScoreBar(game)
             ModifierDock(game, onTap = { infoSlot = it })
             BoxWithConstraints(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
@@ -180,10 +187,6 @@ private fun TopBar(ui: UiState, game: GameState, onPause: () -> Unit) {
         }
         Spacer(Modifier.width(4.dp))
         Text("STAGE ${game.stage}/${GameRules.STAGES}", style = MaterialTheme.typography.titleLarge, color = p.text)
-        if (game.stage == GameRules.MID_BOSS_STAGE) {
-            Spacer(Modifier.width(8.dp))
-            Chip("BOSS: center locked", p.bad)
-        }
         Spacer(Modifier.weight(1f))
         Chip(if (ui.mode == RunMode.DAILY) "DAILY" else "ASC ${game.ascension}", p.accent)
     }
@@ -195,6 +198,8 @@ fun Chip(text: String, color: androidx.compose.ui.graphics.Color) {
         text,
         style = MaterialTheme.typography.labelMedium,
         color = color,
+        maxLines = 1,
+        softWrap = false,
         modifier = Modifier.border(1.5.dp, color, RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 4.dp),
     )
 }
@@ -261,8 +266,9 @@ private fun ModifierDock(game: GameState, onTap: (Int) -> Unit) {
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        m?.title ?: "+",
-                        style = MaterialTheme.typography.labelMedium,
+                        // Non-breaking hyphen so "Mono-Suit" never splits mid-word.
+                        m?.title?.replace('-', '\u2011') ?: "+",
+                        style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp, letterSpacing = 0.sp),
                         color = if (m == null) p.line else p.text,
                         textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     )
