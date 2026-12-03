@@ -14,6 +14,7 @@ object GameEngine {
         ascension: Int = 0,
         deck: List<TileSpec> = GameRules.standardDeck(),
         modifiers: List<Modifier> = emptyList(),
+        balance: Balance = Balance.DEFAULT,
     ): GameState {
         require(ascension in 0..GameRules.MAX_ASCENSION)
         require(modifiers.size <= GameRules.MAX_MODIFIERS)
@@ -23,7 +24,7 @@ object GameEngine {
             stage = 1,
             phase = Phase.PLAYING,
             board = Board.empty(),
-            movesLeft = movesForStage(modifiers),
+            movesLeft = movesForStage(modifiers, balance),
             movesMade = 0,
             stageScore = 0,
             totalScore = 0,
@@ -38,6 +39,7 @@ object GameEngine {
             lossReason = null,
             nextTileId = 1,
             rngState = rng.state,
+            balance = balance,
         )
         return fillHand(s)
     }
@@ -135,8 +137,8 @@ object GameEngine {
 
     // ---------------------------------------------------------------------------------------
 
-    private fun movesForStage(mods: List<Modifier>) =
-        GameRules.BASE_MOVES - if (Modifier.OVERCLOCK in mods) 1 else 0
+    private fun movesForStage(mods: List<Modifier>, balance: Balance) =
+        balance.baseMoves - if (Modifier.OVERCLOCK in mods) 1 else 0
 
     private fun clearStage(state: GameState): GameState {
         var s = state
@@ -154,7 +156,7 @@ object GameEngine {
         var s = state.copy(
             stage = state.stage + 1,
             phase = Phase.PLAYING,
-            movesLeft = movesForStage(state.modifiers),
+            movesLeft = movesForStage(state.modifiers, state.balance),
             movesMade = 0,
             stageScore = 0,
             clearedThisStage = false,

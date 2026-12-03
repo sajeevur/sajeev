@@ -24,8 +24,8 @@ data class TurnBreakdown(
 /**
  * TurnScore = round( Base x (ChainMult + ModifierMult + PermanentMult) x FinalFactor ), never below 0.
  *
- *  - Base = sum of chain values (+25 on a clear) + flat modifier points.
- *  - ChainMult = 1.0 + 0.5 x (ChainSize - 1).
+ *  - Base = sum of chain values (+clear bonus) + flat modifier points.
+ *  - ChainMult = 1.0 + 0.5 x (ChainSize - 1) by default (see [Balance]).
  *  - Modifiers apply one by one in slot order. Order matters for Prism Echo, which doubles the
  *    base points and mult that the modifiers to its left have added up to that point.
  */
@@ -33,18 +33,19 @@ object Scoring {
 
     fun evaluate(state: GameState, tile: Tile, pos: Pos): TurnBreakdown {
         val mods = state.modifiers
+        val bal = state.balance
         val placedBoard = state.board.with(pos, tile)
         val chain = ChainFinder.find(placedBoard, pos, Modifier.ALCHEMIST in mods)
         val tiles = chain.map { placedBoard[it]!! }
         val n = chain.size
-        val clears = n >= GameRules.CLEAR_CHAIN_SIZE
+        val clears = n >= bal.clearChainSize
         val lines = ArrayList<ScoreLine>()
 
         var base = tiles.sumOf { it.value }
         lines += ScoreLine("Chain", "$n tile${if (n == 1) "" else "s"}: +$base")
         if (clears) {
-            base += GameRules.CLEAR_BONUS
-            lines += ScoreLine("Clear", "+${GameRules.CLEAR_BONUS}")
+            base += bal.clearBonus
+            lines += ScoreLine("Clear", "+${bal.clearBonus}")
         }
 
         // Occupied cells after the move: a clear removes the chain and spawns 1 tile.
@@ -98,13 +99,13 @@ object Scoring {
             }
             Modifier.GLASS_CANNON -> {
                 addMult(m, 400)
-                if (n < GameRules.CLEAR_CHAIN_SIZE) addBase(m, -15)
+                if (!clears) addBase(m, -15)
             }
             // Effects outside the score formula are applied by GameEngine.
             Modifier.SEEDLING, Modifier.RECYCLER, Modifier.ALCHEMIST, Modifier.COMPOUND -> Unit
         }
 
-        val chainMult = GameRules.CHAIN_MULT_BASE + GameRules.CHAIN_MULT_PER_TILE * (n - 1)
+        val chainMult = bal.chainMultBase + bal.chainMultPerTile * (n - 1)
         if (state.permanentMult > 0) lines += ScoreLine("Compound", "+${fmtMult(state.permanentMult)}x")
         val mult = chainMult + modMult + state.permanentMult
         val score = if (base <= 0) 0 else roundDiv(base.toLong() * mult * finalFactor, 100)

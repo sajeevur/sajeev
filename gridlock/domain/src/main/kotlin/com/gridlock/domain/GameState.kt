@@ -38,8 +38,9 @@ data class GameState(
     val lossReason: LossReason?,
     val nextTileId: Int,
     val rngState: Long,
+    val balance: Balance = Balance.DEFAULT,
 ) {
-    val target: Int get() = GameRules.target(stage, ascension)
+    val target: Int get() = balance.target(stage, ascension)
 
     fun has(m: Modifier) = m in modifiers
 

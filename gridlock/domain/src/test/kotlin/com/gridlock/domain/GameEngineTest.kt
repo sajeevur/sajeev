@@ -28,9 +28,9 @@ private fun state(
     movesLeft = movesLeft, movesMade = movesMade, stage = stage, stageScore = stageScore,
 )
 
-/** Board where placing S2 at (1,3) makes the 4-chain T1-S1-S3-S2 (sum 7, +25 clear = 32). */
+/** Board where placing S2 at (1,3) makes the 4-chain S1-S1-S3-S2 (sum 7, +25 clear = 32). */
 private fun clearSetup(mods: List<Modifier> = emptyList()) = state(
-    board = Board.of(Pos(1, 0) to t(T, 1), Pos(1, 1) to t(S, 1), Pos(1, 2) to t(S, 3)),
+    board = Board.of(Pos(1, 0) to t(S, 1), Pos(1, 1) to t(S, 1), Pos(1, 2) to t(S, 3)),
     hand = listOf(t(S, 2)),
     mods = mods,
 )
@@ -38,10 +38,23 @@ private fun clearSetup(mods: List<Modifier> = emptyList()) = state(
 class ChainFinderTest {
 
     @Test
-    fun `links are transitive across suit and value`() {
-        // C2 - T2 (same value) - T5 (same suit). S9 under T5 matches neither.
+    fun `shapes and numbers never mix in one chain`() {
+        // C2 - T2 share a number, T2 - T5 share a shape, but C2 only chains with T2.
         val b = Board.of(Pos(0, 0) to t(C, 2), Pos(0, 1) to t(T, 2), Pos(0, 2) to t(T, 5), Pos(1, 2) to t(S, 9))
-        assertEquals(listOf(Pos(0, 0), Pos(0, 1), Pos(0, 2)), ChainFinder.find(b, Pos(0, 0)))
+        val chain = ChainFinder.best(b, Pos(0, 0))
+        assertEquals(ChainKind.VALUE, chain.kind)
+        assertEquals(listOf(Pos(0, 0), Pos(0, 1)), chain.cells)
+    }
+
+    @Test
+    fun `the bigger of the shape chain and the number chain wins`() {
+        // Placed T2 at (1,1): shape chain T2,T4,T5 (3) beats number chain T2,C2 (2).
+        val b = Board.of(
+            Pos(1, 1) to t(T, 2), Pos(0, 1) to t(T, 4), Pos(0, 2) to t(T, 5), Pos(1, 0) to t(C, 2),
+        )
+        val chain = ChainFinder.best(b, Pos(1, 1))
+        assertEquals(ChainKind.SUIT, chain.kind)
+        assertEquals(3, chain.cells.size)
     }
 
     @Test
@@ -54,7 +67,10 @@ class ChainFinderTest {
     fun `alchemist makes diamonds wild`() {
         val b = Board.of(Pos(0, 0) to t(C, 1), Pos(0, 1) to t(D, 4), Pos(0, 2) to t(S, 3))
         assertEquals(1, ChainFinder.find(b, Pos(0, 0), alchemist = false).size)
-        assertEquals(3, ChainFinder.find(b, Pos(0, 0), alchemist = true).size)
+        assertEquals(2, ChainFinder.find(b, Pos(0, 0), alchemist = true).size) // C1 + wild D4; S3 matches neither
+        // A wild placed diamond takes whichever shape gives the longest chain.
+        val w = Board.of(Pos(0, 0) to t(D, 4), Pos(0, 1) to t(S, 1), Pos(0, 2) to t(S, 3), Pos(1, 0) to t(C, 2))
+        assertEquals(3, ChainFinder.find(w, Pos(0, 0), alchemist = true).size)
     }
 }
 
@@ -95,7 +111,7 @@ class ScoringTest {
 
     @Test
     fun `prism echo only doubles what is to its left`() {
-        // Oddity: T1, S1, S3 are odd -> +18 base.
+        // Oddity: S1, S1, S3 are odd -> +18 base.
         val echoLast = GameEngine.preview(clearSetup(listOf(Modifier.ODDITY, Modifier.PRISM_ECHO)), 0, Pos(1, 3))!!
         val echoFirst = GameEngine.preview(clearSetup(listOf(Modifier.PRISM_ECHO, Modifier.ODDITY)), 0, Pos(1, 3))!!
         assertEquals((32 + 18) * 2, echoLast.base)
@@ -149,7 +165,7 @@ class GameEngineTest {
         val s = GameEngine.newRun(seed = 7)
         assertEquals(3, s.hand.size)
         assertEquals(6, s.movesLeft)
-        assertEquals(60, s.target)
+        assertEquals(30, s.target)
         assertEquals(24, s.deck.size)
     }
 
@@ -191,7 +207,7 @@ class GameEngineTest {
 
     @Test
     fun `reaching the target opens the draft, choosing starts the next stage with the board kept`() {
-        val s = clearSetup().copy(stageScore = 0, movesLeft = 2) // 80 >= 60
+        val s = clearSetup().copy(stageScore = 0, movesLeft = 2) // 80 >= 30
         val drafted = GameEngine.place(s, 0, Pos(1, 3)).state
         assertEquals(Phase.DRAFT, drafted.phase)
         assertEquals(3, drafted.draftOptions.count { it is DraftOption.AddModifier })
@@ -206,7 +222,7 @@ class GameEngineTest {
 
     @Test
     fun `clearing stage 3 grows the hand to 4`() {
-        val s = clearSetup().copy(stage = 3, stageScore = 150, handSize = GameRules.START_HAND_SIZE)
+        val s = clearSetup().copy(stage = 3, stageScore = 50, handSize = GameRules.START_HAND_SIZE)
         val next = GameEngine.chooseDraft(GameEngine.place(s, 0, Pos(1, 3)).state, 0)
         assertEquals(4, next.handSize)
         assertEquals(4, next.hand.size)
@@ -251,15 +267,15 @@ class GameEngineTest {
 
     @Test
     fun `clearing stage 10 wins`() {
-        val s = clearSetup().copy(stage = 10, stageScore = 3790)
+        val s = clearSetup().copy(stage = 10, stageScore = 1100)
         assertEquals(Phase.WON, GameEngine.place(s, 0, Pos(1, 3)).state.phase)
     }
 
     @Test
     fun `ascension targets interpolate between tier 0 and 4`() {
-        assertEquals(60, GameRules.target(1, 0))
-        assertEquals(85, GameRules.target(1, 4))
-        assertEquals(4900, GameRules.target(10, 2))
+        assertEquals(30, Balance.DEFAULT.target(1, 0))
+        assertEquals(35, Balance.DEFAULT.target(1, 4))
+        assertEquals(1750, Balance.DEFAULT.target(10, 2)) // halfway between 1150 and 2350
     }
 
     @Test

@@ -14,10 +14,15 @@ Rule decisions that the GDD left open are listed in [RULES.md](RULES.md).
 ## Commands
 ```
 ./gradlew :domain:test                       # unit tests
-./gradlew :sim:run --args="--runs 2000"      # balance report, tiers 0 and 4
-./gradlew :sim:run --args="--runs 5000 --tiers 0,1,2,3,4 --bots greedy --seed 7"
+./gradlew :sim:run --args="--runs 2000"                    # balance report, tiers 0 and 4
+./gradlew :sim:run --args="--tiers 0,1,2,3,4 --bots lookahead --seed 7"
+./gradlew :sim:run --args="--clear 5 --moves 7"            # try a rule variant
+./gradlew :sim:run --args="--calibrate 0 --bots lookahead --runs 600 --rounds 8"
+./gradlew :sim:run --args="--nodraft"                      # how much do modifiers matter?
 ```
-Bots: `random` (baseline), `greedy` (highest score this turn), `planner` (greedy plus keeping the board open).
+Bots: `random` (baseline), `greedy` (highest score this turn), `lookahead` (plans one move ahead
+with the tiles already in hand and keeps the board tidy). Targets can be overridden with
+`--t0 30,65,...` and `--t4 35,110,...`. Results so far are in [RULES.md](RULES.md#balance-simulated).
 
 ## Engine API (for the UI)
 ```kotlin

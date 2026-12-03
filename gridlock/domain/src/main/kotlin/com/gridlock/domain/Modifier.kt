@@ -29,7 +29,7 @@ enum class Modifier(val code: String, val title: String, val rarity: Rarity, val
     SINGULARITY("M21", "Singularity", Rarity.LEGENDARY, "Chain of 6+ tiles: x3 turn score."),
     ALCHEMIST("M22", "Alchemist", Rarity.LEGENDARY, "Diamond tiles match every suit and value."),
     COMPOUND("M23", "Compound", Rarity.LEGENDARY, "Clear a stage with 2+ moves left: permanent +0.25x mult for the run."),
-    GLASS_CANNON("M24", "Glass Cannon", Rarity.LEGENDARY, "+4.0x mult every turn, but chains under 4 tiles lose 15 base points.");
+    GLASS_CANNON("M24", "Glass Cannon", Rarity.LEGENDARY, "+4.0x mult every turn, but moves that don't clear lose 15 base points.");
 
     companion object {
         fun byRarity(r: Rarity) = entries.filter { it.rarity == r }
