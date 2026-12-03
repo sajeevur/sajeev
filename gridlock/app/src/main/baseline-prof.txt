@@ -1,3 +1,0 @@
-# Ahead-of-time compile the game code at install for smooth first frames (installed by profileinstaller).
-HSPLcom/gridlock/app/**;->**(**)**
-HSPLcom/gridlock/domain/**;->**(**)**
