@@ -29,5 +29,9 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Only used for benchmarking over adb. Removed so the launcher is the only exported component;
+             baseline profiles are still installed at startup by profileinstaller's initializer. -->
+        <receiver android:name="androidx.profileinstaller.ProfileInstallReceiver" tools:node="remove" />
     </application>
 </manifest>
