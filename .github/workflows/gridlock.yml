@@ -20,6 +20,13 @@ jobs:
         run: ./gradlew --no-daemon :domain:test
       - name: App tests and screenshots (Robolectric)
         run: ./gradlew --no-daemon :app:recordRoborazziDebug
+      - name: Print screenshots into the log (artifact downloads are blocked for the dev container)
+        if: always()
+        run: |
+          for f in app/build/outputs/roborazzi/*.png; do
+            [ -f "$f" ] || continue
+            echo "===IMG $(basename $f)"; base64 "$f"; echo "===END"
+          done
       - name: Lint (security checks are fatal)
         run: ./gradlew --no-daemon :app:lintRelease
       - name: Release build (R8 shrink + minify)

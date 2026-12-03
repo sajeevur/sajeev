@@ -79,3 +79,13 @@ dependencies {
     testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.32.2")
     testImplementation("io.github.takahirom.roborazzi:roborazzi-junit-rule:1.32.2")
 }
+
+tasks.withType<Test>().configureEach {
+    // Robolectric downloads its Android runtime jar itself; use the same Maven Central host Gradle uses.
+    systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
+    systemProperty("robolectric.dependency.repo.id", "central")
+    testLogging {
+        events("failed")
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    }
+}
