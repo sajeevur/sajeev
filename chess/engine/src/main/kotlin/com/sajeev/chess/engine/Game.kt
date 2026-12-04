@@ -35,6 +35,14 @@ class Game(val startFen: String = START_FEN) {
 
     fun legalMoves(): IntArray = pos.legalMoves()
 
+    /** Independent copy (replays the moves), safe to hand to another thread. */
+    fun copy(): Game {
+        val g = Game(startFen)
+        for (m in played) g.play(m.move)
+        g.forcedOutcome = forcedOutcome
+        return g
+    }
+
     fun legalMovesFrom(sq: Int): List<Int> = pos.legalMoves().filter { moveFrom(it) == sq }
 
     fun findMove(from: Int, to: Int, promo: Int = 0): Int? =

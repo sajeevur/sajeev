@@ -117,6 +117,30 @@ class Position private constructor() {
 
     fun inCheck(): Boolean = isAttacked(kingSq[side], 1 - side)
 
+    /** Type of the cheapest piece of colour [by] attacking [sq], or EMPTY if none. */
+    fun leastAttacker(sq: Int, by: Int): Int {
+        val b = board
+        for (t in Tables.PAWN_ATTACKS[1 - by][sq]) if (b[t] == pieceOf(by, PAWN)) return PAWN
+        for (t in Tables.KNIGHT_TARGETS[sq]) if (b[t] == pieceOf(by, KNIGHT)) return KNIGHT
+        var best = EMPTY
+        val rays = Tables.RAYS[sq]
+        for (d in 0..7) {
+            for (t in rays[d]) {
+                val p = b[t]
+                if (p == EMPTY) continue
+                if (colorOf(p) == by) {
+                    val ty = typeOf(p)
+                    val ok = ty == QUEEN || (d < 4 && ty == ROOK) || (d >= 4 && ty == BISHOP)
+                    if (ok && (best == EMPTY || PIECE_VALUE[ty] < PIECE_VALUE[best])) best = ty
+                }
+                break
+            }
+        }
+        if (best != EMPTY) return best
+        for (t in Tables.KING_TARGETS[sq]) if (b[t] == pieceOf(by, KING)) return KING
+        return EMPTY
+    }
+
     // ------------------------------------------------------------------ make / unmake
 
     /** Plays a pseudo-legal move. Returns false (and leaves the position unchanged) if it leaves the king in check. */
