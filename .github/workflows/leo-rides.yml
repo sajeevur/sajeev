@@ -1,4 +1,4 @@
-name: Build Leo Rides APK
+name: Build Sottu Rides APK
 on:
   push:
     paths: ['leo-rides/**', '.github/workflows/leo-rides.yml']
@@ -28,6 +28,6 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: leo-rides-latest
-          name: Leo Rides (latest build)
+          name: Sottu Rides (latest build)
           make_latest: false
           files: LeoRides.apk

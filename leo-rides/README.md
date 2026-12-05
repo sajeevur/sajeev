@@ -1,9 +1,9 @@
-# Leo Rides
+# Sottu Rides
 
-A 2D cycling game for Android. Leo learns to ride: first with training wheels, then balancing, then with Dad letting go. After that the world opens into an **endless ride** through six biomes. The biomes are Maple Street, Rainbow Park, Pine Forest, Snowy Peaks, Seaside Boardwalk and Night City.
+A 2D cycling game for Android. Sottu, an 8-year-old boy, learns to ride with Dad: first Dad holds the bike, then lets go now and then, then lets go for good. After that the world opens into an **endless ride** through six biomes. The biomes are Maple Street, Rainbow Park, Pine Forest, Snowy Peaks, Seaside Boardwalk and Night City.
 
 ## Get the APK
-Every push that touches `leo-rides/` builds the APK with GitHub Actions. Download `LeoRides.apk` from the **leo-rides-latest** release on the Releases page, or from the artifact of the latest *Build Leo Rides APK* run. Allow "install unknown apps" on your phone, then open the file.
+Every push that touches `leo-rides/` builds the APK with GitHub Actions. Download `LeoRides.apk` from the **leo-rides-latest** release on the Releases page, or from the artifact of the latest *Build Sottu Rides APK* run. Allow "install unknown apps" on your phone, then open the file.
 
 ## How it is built
 - The game is a single offline HTML5 canvas page, `app/src/main/assets/index.html`. All music and sound effects are synthesized live with WebAudio, so there are no audio files.

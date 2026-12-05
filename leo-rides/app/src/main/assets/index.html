@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<title>Leo Rides</title>
+<title>Sottu Rides</title>
 <style>
 /* VOICE occasion: a sunny children's game, warm, playful and easy to read at a glance
    IDEA a picture-book bike ride; every screen is a painted page with chunky toy buttons
-   PICTURE the live parallax world with Leo riding fills the screen behind every menu
-   COLOUR sky blue field, sunshine yellow #ffd23f buttons, Leo red #ff4d4d accent, ink #1d2742
+   PICTURE the live parallax world with Sottu riding fills the screen behind every menu
+   COLOUR sky blue field, sunshine yellow #ffd23f buttons, Sottu red #ff4d4d accent, ink #1d2742
    TYPE Fredoka 600/700 display + Nunito 800 text, bundled offline
    LAYOUT full-bleed canvas; HUD in the top corners, pads under the thumbs; menus are cards that fit a landscape phone */
 @font-face{font-family:Fredoka;src:url(fonts/Fredoka.ttf) format('truetype');font-weight:300 700;font-display:swap}
@@ -238,7 +238,7 @@ h4{margin:0 0 8px;font:600 16px Fredoka;color:var(--mute)}
 </style>
 </head>
 <body>
-<canvas id="cv" aria-label="Leo Rides game scene"></canvas>
+<canvas id="cv" aria-label="Sottu Rides game scene"></canvas>
 
 <div id="hud">
   <div class="pill" id="sc"><div class="top"><span id="score">0</span><span id="mult">×1</span></div><span id="sub2" hidden>0 m</span><div id="cbar"><i></i></div></div>
@@ -266,7 +266,7 @@ h4{margin:0 0 8px;font:600 16px Fredoka;color:var(--mute)}
 
 <section class="scr on" id="title">
   <div class="tbar"><span class="pill"><i class="ci"></i><b id="tcoins">0</b></span><span class="pill lvp"><b id="tlv">Lv 1</b><span class="xp"><i id="txp"></i></span></span><button class="round" id="gear" aria-label="Settings"><svg viewBox="0 0 24 24"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zm8.2 4.6l1.8 1.4-2 3.5-2.2-.8a7.6 7.6 0 0 1-1.9 1.1l-.3 2.3h-4l-.3-2.3a7.6 7.6 0 0 1-1.9-1.1l-2.2.8-2-3.5 1.8-1.4a7.7 7.7 0 0 1 0-2.2L1.2 9.5l2-3.5 2.2.8a7.6 7.6 0 0 1 1.9-1.1L7.6 3.4h4l.3 2.3a7.6 7.6 0 0 1 1.9 1.1l2.2-.8 2 3.5-1.8 1.4a7.7 7.7 0 0 1 0 2.2z" fill="#1d2742" transform="translate(1.6 0)"/></svg></button></div>
-  <h1 class="logo">Leo <span>Rides!</span></h1>
+  <h1 class="logo">Sottu <span>Rides!</span></h1>
   <p class="sub">Learn to ride. Then ride forever.</p>
   <div class="menu">
     <button class="btn" id="bStory">Story<small id="sStars">0 / 18 stars</small></button>
@@ -375,9 +375,20 @@ h4{margin:0 0 8px;font:600 16px Fredoka;color:var(--mute)}
   </div>
 </section>
 
+<section class="scr dim" id="meet">
+  <div class="card" style="text-align:center;max-width:560px">
+    <p class="eyebrow" id="meetE">Meet the family</p>
+    <h2 id="meetH" style="font-size:30px">Sottu</h2>
+    <canvas id="meetc" width="560" height="300" style="width:auto;max-width:100%;height:40vh;max-height:300px;display:block;margin:2px auto"></canvas>
+    <p id="meetP" style="font-weight:700;min-height:2.6em;margin:4px 0 8px"></p>
+    <div class="dots" id="meetD" style="display:flex;gap:8px;justify-content:center;margin-bottom:10px"></div>
+    <div class="row" style="justify-content:center"><button class="btn alt" id="meetSkip">Skip</button><button class="btn go" id="meetNext">Next</button></div>
+  </div>
+</section>
+
 <section class="scr dim" id="fitov">
   <div class="card" style="text-align:center">
-    <p class="eyebrow">Leo does it himself</p>
+    <p class="eyebrow">Sottu does it himself</p>
     <h2 id="fitH" style="font-size:28px">Fitting</h2>
     <canvas id="fitc" width="560" height="330" style="width:auto;max-width:100%;height:46vh;max-height:330px;display:block;margin:4px auto"></canvas>
     <p id="fitP" style="font-weight:700;min-height:1.4em"></p>
@@ -392,6 +403,7 @@ h4{margin:0 0 8px;font:600 16px Fredoka;color:var(--mute)}
       <button class="tg" id="tMusic">Music<span class="sw"></span></button>
       <button class="tg" id="tSound">Sound effects<span class="sw"></span></button>
       <button class="tg" id="tVibe">Vibration<span class="sw"></span></button>
+      <button class="tg" id="tMeet">Meet the family again</button>
     </div>
     <div class="row"><button class="btn alt" id="reset">Reset progress</button><button class="btn" id="setok">Done</button></div>
   </div>
@@ -455,16 +467,16 @@ const BIO=[
 const BIOLEN=650;
 const biomeAt=x=>BIO[Math.floor(Math.max(0,x)/BIOLEN)%BIO.length];
 const LEVELS=[
-{id:'1-0',ch:1,name:'First Lesson',story:"Leo's very first ride. Dad holds the bike, but balancing is hard! Leo will wobble and fall again and again. That is how everyone learns.",th:'yardM',seed:7,len:92,par:120,tw:0,bal:1,brake:1,dog:0,dad:1,lesson:1,learn:1,s3:'stop',gust:0,
+{id:'1-0',ch:1,name:'First Lesson',story:"Sottu's very first ride. Dad holds the bike, but balancing is hard! Sottu will wobble and fall again and again. That is how everyone learns.",th:'yardM',seed:7,len:92,par:120,tw:0,bal:1,brake:1,dog:0,dad:1,lesson:1,learn:1,s3:'stop',gust:0,
  f:[['wobble',7,1],['row',12,5],['wobble',17,2],['row',22,5],['wobble',29,3],['row',36,6],['row',46,4],['cross',54,'cat'],['row',62,5],['stop',80,3.2]]},
-{id:'L2',ch:1,name:'Dad Lets Go… Sometimes',story:'Leo is getting better! Dad still runs beside him, but now and then he lets go for a moment. Can Leo stay up on his own?',th:'street',seed:43,len:210,par:64,tw:0,bal:1,brake:1,dog:0,dad:1,learn:2,s3:'gems',gust:.5,
- f:[['say',1,'dad',"I'm holding you… for now!"],['row',12,6],['bump',40],['row',48,6],['cross',62,'ducks'],['puddle',76,2.4],['row',84,6],['hill',100,26,1.1],['row',104,7],['cross',134,'dog'],['row',148,6],['ramp',170,.35],['row',184,6],['say',196,'mia','Leo, you are so good now!']]},
-{id:'2-2',ch:1,name:'Dad Let Go',story:'Leo has practised so much. Dad holds the seat like always… or is he?',th:'gold',seed:53,len:310,par:64,tw:0,bal:1,brake:1,dog:0,dad:1,s3:'nofall',gust:.9,
- f:[['say',1.5,'dad',"Ready? I'm holding on!"],['row',12,6],['bump',36],['row',44,6],['say',52,'dad','Keep pedalling… steady…'],['row',64,7],['dadgo',82],['row',90,6],['reveal',116],['say',124,'leo',"I'm doing it!"],['row',136,6],['puddle',156,2.6],['hill',170,26,1.3],['row',174,7],['ramp',214,.4],['row',228,6],['bump',248],['bump',251],['row',262,7],['say',296,'mia','Leo! You did it!']]},
+{id:'L2',ch:1,name:'Dad Lets Go… Sometimes',story:'Sottu is getting better! Dad still runs beside him, but now and then he lets go for a moment. Can Sottu stay up on his own?',th:'street',seed:43,len:210,par:64,tw:0,bal:1,brake:1,dog:0,dad:1,learn:2,s3:'gems',gust:.5,
+ f:[['say',1,'dad',"I'm holding you… for now!"],['row',12,6],['bump',40],['row',48,6],['cross',62,'ducks'],['puddle',76,2.4],['row',84,6],['hill',100,26,1.1],['row',104,7],['cross',134,'dog'],['row',148,6],['ramp',170,.35],['row',184,6],['say',196,'mia','Sottu, you are so good now!']]},
+{id:'2-2',ch:1,name:'Dad Let Go',story:'Sottu has practised so much. Dad holds the seat like always… or is he?',th:'gold',seed:53,len:310,par:64,tw:0,bal:1,brake:1,dog:0,dad:1,s3:'nofall',gust:.9,
+ f:[['say',1.5,'dad',"Ready? I'm holding on!"],['row',12,6],['bump',36],['row',44,6],['say',52,'dad','Keep pedalling… steady…'],['row',64,7],['dadgo',82],['row',90,6],['reveal',116],['say',124,'leo',"I'm doing it!"],['row',136,6],['puddle',156,2.6],['hill',170,26,1.3],['row',174,7],['ramp',214,.4],['row',228,6],['bump',248],['bump',251],['row',262,7],['say',296,'mia','Sottu! You did it!']]},
 {id:'1-2',ch:2,name:"Biscuit's Chase",story:"Biscuit wants to race! Keep up with him, but slow down past Mom's flower beds.",th:'yardN',seed:23,len:250,par:50,tw:0,bal:1,brake:1,dog:1,dad:0,s3:'flowers',gust:.5,coach:1,
- f:[['say',2,'dog','Woof! Woof!'],['say',7,'leo','Biscuit, wait for me!'],['row',12,6],['puddle',34,2.4],['row',40,6],['say',42,'dad',"Mom's flowers! Squeeze the brake, gently…"],['tip',45,'brake'],['garden',58,14],['row',78,6],['hill',86,24,1.3],['ramp',114,.45],['row',128,6],['cross',132,'cat'],['puddle',140,2.6],['garden',154,16],['row',174,7],['bump',186],['bump',189],['ramp',204,.5],['row',218,7],['say',226,'dad','Great braking, Leo!'],['say',236,'mia','Biscuit is so fast!']]},
+ f:[['say',2,'dog','Woof! Woof!'],['say',7,'leo','Biscuit, wait for me!'],['row',12,6],['puddle',34,2.4],['row',40,6],['say',42,'dad',"Mom's flowers! Squeeze the brake, gently…"],['tip',45,'brake'],['garden',58,14],['row',78,6],['hill',86,24,1.3],['ramp',114,.45],['row',128,6],['cross',132,'cat'],['puddle',140,2.6],['garden',154,16],['row',174,7],['bump',186],['bump',189],['ramp',204,.5],['row',218,7],['say',226,'dad','Great braking, Sottu!'],['say',236,'mia','Biscuit is so fast!']]},
 {id:'2-g',ch:2,name:'Glide Like a Bird',story:"A fun trick! Dad takes the pedals off. Push with your feet, lift them up and glide as far as you can.",th:'street',seed:61,len:175,par:80,tw:0,bal:1,glide:1,brake:0,dog:0,dad:0,coach:1,s3:'glide',gust:.25,
- f:[['say',.5,'dad','No pedals today. Just push with your feet!'],['tip',2,'glide'],['row',8,5],['say',14,'dad','Push, push… now lift your feet up!'],['row',22,6],['hill',40,30,.7],['say',57,'dad','Wheee! Feel that glide?'],['row',58,6],['bump',80],['row',90,6],['say',100,'dad','Wobbly is normal. Keep trying!'],['hill',110,34,.9],['row',128,6],['say',146,'dad','Longer glides now. You are getting it!'],['row',150,6],['say',163,'mia','Leo is gliding!']]},
+ f:[['say',.5,'dad','No pedals today. Just push with your feet!'],['tip',2,'glide'],['row',8,5],['say',14,'dad','Push, push… now lift your feet up!'],['row',22,6],['hill',40,30,.7],['say',57,'dad','Wheee! Feel that glide?'],['row',58,6],['bump',80],['row',90,6],['say',100,'dad','Wobbly is normal. Keep trying!'],['hill',110,34,.9],['row',128,6],['say',146,'dad','Longer glides now. You are getting it!'],['row',150,6],['say',163,'mia','Sottu is gliding!']]},
 {id:'2-s',ch:2,name:'Start and Stop',story:'Riding alone means starting and stopping alone. Stop in each chalk box, put a foot down, then push off again!',th:'street',seed:59,len:270,par:62,tw:0,bal:1,brake:1,dog:0,dad:0,s3:'stops',gust:.8,
  f:[['say',1,'leo','Foot down… push off… go!'],['tip',0,'pushoff'],['row',10,6],['tip',30,'stopbox'],['stopbox',44,3.4],['row',54,6],['bump',72],['row',80,6],['stopbox',100,3.2],['row',110,6],['puddle',126,2.6],['hill',140,24,1.1],['row',144,7],['stopbox',180,3],['chase',62,'indie'],['cross',196,'person'],['row',190,6],['ramp',206,.38],['row',220,6],['tip',236,'stop'],['stop',252,3.2]]},
 {id:'2-3',ch:2,name:'Slow and Steady',story:'Real riders can go slow too. Ride carefully through the chalk lanes, then stop on the line.',th:'dusk',seed:67,len:256,par:64,tw:0,bal:1,brake:1,dog:0,dad:0,s3:'stop',gust:.9,
@@ -481,8 +493,8 @@ const TIPS={
  lstop:()=>`Hold ${kc(K.B)} to slow down. Stop inside the chalk box.`,
  glide:()=>`Tap ${kc(K.L)} or ${kc(K.R)} to push with your feet. Stop tapping to lift your feet and <b>glide</b>. Keep the needle green!`,
  pushoff:()=>`Starting is wobbly! Pedal quickly from a stop. Speed makes balancing easier.`,
- stopbox:()=>`STOP box ahead! Brake with ${kc(K.B)} and stop inside it. Leo puts a foot down, then pedal off again.`,
- wobble:()=>`Only one training wheel left! If Leo tips, tap ${kc(K.A)} or ${kc(K.D)} to straighten up.`,
+ stopbox:()=>`STOP box ahead! Brake with ${kc(K.B)} and stop inside it. Sottu puts a foot down, then pedal off again.`,
+ wobble:()=>`Only one training wheel left! If Sottu tips, tap ${kc(K.A)} or ${kc(K.D)} to straighten up.`,
  balance:()=>`Keep the needle in the green. Tap ${kc(K.A)} or ${kc(K.D)} to push it back.`,
  slow:()=>`Slow lane: stay between 2 and 9 km/h without stopping. Balancing is trickier when slow!`,
  stop:()=>`Brake and stop inside the chalk box!`,
@@ -491,7 +503,7 @@ const TIPS={
  gap:()=>`A gap! Pedal hard and fly off the ramp to clear it.`,
  school:()=>`School zone: brake to stay under 12 km/h for a bonus.`,
  wind:()=>`Windy! Watch your balance needle.`,
- chase:()=>`A dog is chasing Leo! Pedal fast ${kc(K.L)}${kc(K.R)} and it will give up. If it catches up, Leo wobbles.`
+ chase:()=>`A dog is chasing Sottu! Pedal fast ${kc(K.L)}${kc(K.R)} and it will give up. If it catches up, Sottu wobbles.`
 };
 const BIKES=[
  {id:'red',name:'Rocket Red',price:0,c:['#ff4d4d','#ff9d93','#e83e3e']},
@@ -505,7 +517,7 @@ const BIKES=[
 ];
 // bike types: geometry g (wheel radii, rear/front axle, bottom bracket, seat, head tube top/bottom, stem top, grips), extra lean
 const MODELS=[
- {id:'kid',name:'Starter Bike',tier:'Basic',price:0,spd:0,stab:0,hop:0,desc:"Leo's first bike. Simple and trusty.",
+ {id:'kid',name:'Starter Bike',tier:'Basic',price:0,spd:0,stab:0,hop:0,desc:"Sottu's first bike. Simple and trusty.",
   g:{rw:.3,rf:.3,Rw:[-.46,.3],F:[.46,.3],BB:[-.04,.3],S:[-.2,.8],HT:[.34,.78],HB:[.38,.6],ST:[.33,.9],G:[.28,.94],ln:0}},
  {id:'city',name:'City Bike',tier:'Basic',price:400,spd:0,stab:.1,hop:0,desc:'Basket, mudguards and a low frame. Extra steady.',
   g:{rw:.31,rf:.31,Rw:[-.48,.31],F:[.5,.31],BB:[-.04,.3],S:[-.22,.82],HT:[.32,.8],HB:[.38,.6],ST:[.3,.96],G:[.2,1],ln:-.04}},
@@ -817,6 +829,7 @@ window.leoBack=()=>{
  if(mode==='map'||mode==='estart'||mode==='eres'||mode==='set'||mode==='daily'){if(mode==='daily')claimDaily();else showTitle();return true}
  if(mode==='shop'){shopBack();return true}
  if(mode==='fit'){endFit();return true}
+ if(mode==='meet'){endMeet();return true}
  return false;
 };
 
@@ -884,7 +897,7 @@ function sim(dt){
   }
   if(tw===1&&B.b>.34){B.b=.34;if(B.bv>0)B.bv*=-.25}
   protect=Math.max(0,protect-dt*.7);wobT=Math.max(0,wobT-dt);
-  if(L.learn&&playing&&B.v>.5&&skill<1){skill=Math.min(1,skill+dt*(L.learn===1?.012:.01));if(skill>=1&&!once.sk1){once.sk1=1;say('dad',"You're getting it, Leo!",2.4)}}
+  if(L.learn&&playing&&B.v>.5&&skill<1){skill=Math.min(1,skill+dt*(L.learn===1?.012:.01));if(skill>=1&&!once.sk1){once.sk1=1;say('dad',"You're getting it, Sottu!",2.4)}}
   if(playing){
    const ab=Math.abs(B.b);peakB=Math.max(peakB,ab);
    if(peakB>.8&&ab<.32){peakB=0;slowT=.5;R.close++;addFloat(B.x+.2,B.y+2.1,'Phew!','#2a7fe0',.8)}
@@ -929,7 +942,7 @@ function gameLogic(dt){
   else if(e.t==='wobble'&&falls<e.a&&bal){B.bv=(B.b>=0?1:-1)*7;wobT=1.2;say('leo',['Whoa… whoa!','Uh-oh… tipping!','Not again… whoa!'][(e.a-1)%3],1.4)}
   else if(e.t==='wheeloff'&&!once.wo){once.wo=1;tw=1;looseWheel={x:B.x-.6,y:B.y+.11,vx:-1.2,vy:2.6,r:0,life:5};sfx.ping();vib(60);startCut('Uh oh!','A training wheel fell off!',2.1,()=>{bal=true;protect=1.4;$('pA').hidden=$('pD').hidden=false;showTip('wobble');say('dad','Steady! You can do it!')})}
   else if(e.t==='dadgo'&&!once.dg){once.dg=1;dadRel=true;dadV=B.v}
-  else if(e.t==='reveal'&&!once.rv){once.rv=1;sfx.swell();startCut('Dad let go…','…and Leo is riding all by himself!',3.2,()=>{bonus(200,'Riding solo!');burst(B.x+1,B.y+3,'conf',50,{s:4,cols:CONF,r:.07,life:2.2,vy:2});cheer()});say('dad','You did it, Leo!!',3)}
+  else if(e.t==='reveal'&&!once.rv){once.rv=1;sfx.swell();startCut('Dad let go…','…and Sottu is riding all by himself!',3.2,()=>{bonus(200,'Riding solo!');burst(B.x+1,B.y+3,'conf',50,{s:4,cols:CONF,r:.07,life:2.2,vy:2});cheer()});say('dad','You did it, Sottu!!',3)}
  }
  bumpsAndZones();
  for(const c of LV.cps)if(!c.ok&&B.x>=c.x){c.ok=1;cpX=c.x;sfx.cp();addFloat(c.x,g(c.x)+2.2,'Checkpoint','#22a53a',.9);const el=document.querySelector('#prog .cp[data-x="'+c.x+'"]');if(el)el.classList.add('ok')}
@@ -949,7 +962,7 @@ function gameLogic(dt){
 }
 function lessonTick(dt){lesT+=dt;
  if(les===0){
-  if(!once.l0){once.l0=1;say('dad',"This is your bike, Leo. I'm holding it, don't worry!",3)}
+  if(!once.l0){once.l0=1;say('dad',"This is your bike, Sottu. I'm holding it, don't worry!",3)}
   if(lesT>3&&!once.l0b){once.l0b=1;say('dad','First, the brakes. Squeeze and hold them!',3.2);showTip('lbrake')}
   if(once.l0b&&inp.brk){brakeHeld+=dt;if(brakeHeld>.45){les=1;lesT=0;hideTip();sfx.mission();vib(30);say('dad',"Good! That's how you stop.",2.2)}}
  }else if(les===1){
@@ -972,7 +985,7 @@ function inLane(c){return c.z>-.42&&c.z-c.len<.42}
 function crossTick(dt){
  for(const c of LV.cross){
   const dx=c.x-B.x;if(dx<-30)continue;
-  if(c.st==='wait'){const trig=L.learn?9:Math.max(9,B.v*2.6);if(dx<trig&&dx>-1){c.st='go';crossSound(c);if(L.learn){say('dad',`Stop, Leo! Let the ${CRN[c.type]} cross.`,2.6);showTip('wait')}else if(!save.seen.cross){save.seen.cross=1;showTip('cross')}}}
+  if(c.st==='wait'){const trig=L.learn?9:Math.max(9,B.v*2.6);if(dx<trig&&dx>-1){c.st='go';crossSound(c);if(L.learn){say('dad',`Stop, Sottu! Let the ${CRN[c.type]} cross.`,2.6);showTip('wait')}else if(!save.seen.cross){save.seen.cross=1;showTip('cross')}}}
   else if(c.st==='hold'){if(B.x>c.x+1.2||dx>20)c.st='go'}
   else if(c.st==='go'||c.st==='done'){c.z+=c.spd*dt*(c.flee?3:1);c.ph+=dt*(4+c.spd*8)*(c.flee?2:1);if(c.st==='go'&&c.z-c.len>1.3){c.st='done';if(L.learn&&(c.held||c.waitedSelf)){say('dad','All clear. Off we go!',2);hideTip()}}if(c.z-c.len>2.6)c.st='gone'}
   const lane=inLane(c)&&(c.st==='go');
@@ -1073,7 +1086,7 @@ function endlessLogic(dt){
  for(const gp of LV.gaps)if(!B.air&&B.x>gp.x+.15&&B.x<gp.x+gp.w-.1){crash('gap',gp);return}
  for(const p of LV.pows){if(p.got||p.x>B.x+2)continue;if(Math.hypot(p.x-(B.x+.15),(p.y-(B.y+.95))*.8)<.85){p.got=1;R.power++;getPower(p.k)}}
  if(!save.seen.hop){const o=LV.obs.find(o=>!o.done&&o.type!=='pothole'&&o.x>B.x&&o.x<B.x+16);if(o){save.seen.hop=1;showTip('hop')}}
- if(save.best.dist>80&&!recordShown&&R.dist>save.best.dist){recordShown=true;caption('New record!','Keep going, Leo!',2);sfx.record();vib(80);burst(B.x+2,B.y+3,'conf',60,{s:4.5,cols:CONF,r:.07,life:2.2,vy:2})}
+ if(save.best.dist>80&&!recordShown&&R.dist>save.best.dist){recordShown=true;caption('New record!','Keep going, Sottu!',2);sfx.record();vib(80);burst(B.x+2,B.y+3,'conf',60,{s:4.5,cols:CONF,r:.07,life:2.2,vy:2})}
  missionTick();
 }
 let mtT=0;
@@ -1101,7 +1114,7 @@ function respawn(){
  if(L.coach){dadX=B.x-1.15;dadV=0}
  camX=B.x+(W/Z)*.2;
 }
-function finish(){if(L.lesson){setTimeout(()=>say('dad','Your first ride! I am so proud of you!',3),400)}mode='finish';finT=0;sfx.fan();vib(60);shake=.2;hideTip();hudChip(null);burst(LV.fin+1,g(LV.fin)+3.2,'conf',70,{s:4.5,cols:CONF,r:.07,life:2.4,vy:2});say('mia',L.s3==='stop'&&stopRes&&stopRes.inside?'Perfect stop, Leo!':'Yay, Leo!',2.4);if(L.dog)sfx.woof()}
+function finish(){if(L.lesson){setTimeout(()=>say('dad','Your first ride! I am so proud of you!',3),400)}mode='finish';finT=0;sfx.fan();vib(60);shake=.2;hideTip();hudChip(null);burst(LV.fin+1,g(LV.fin)+3.2,'conf',70,{s:4.5,cols:CONF,r:.07,life:2.4,vy:2});say('mia',L.s3==='stop'&&stopRes&&stopRes.inside?'Perfect stop, Sottu!':'Yay, Sottu!',2.4);if(L.dog)sfx.woof()}
 function startCut(h,p,dur,end){cut={t:0,dur,end};$('capH').textContent=h;$('capP').textContent=p;$('cap').classList.add('on');capT=0;hideTip()}
 
 /* ---------- progression ---------- */
@@ -1114,14 +1127,14 @@ function fillMissions(){save.missions=save.missions.filter(m=>!m.done&&MT.some(t
 function msHTML(list,live){return list.map(m=>{const val=m.done?m.n:clamp(m.k==='tcoins'?save.stats.tcoins+(live?R.coins:0)-m.b:(live?(R[m.k]||0):0),0,m.n);return`<li class="${m.done?'done':''}"><span class="ic">${m.done?CHK:'<svg width="16" height="16" viewBox="0 0 24 24"><circle cx="12" cy="12" r="5" fill="#8a95ad"/></svg>'}</span><span>${mText(m)}<div class="bar"><i style="width:${val/m.n*100}%"></i></div></span><span class="rw"><i class="ci"></i>${mReward(m)}</span></li>`}).join('')}
 
 /* ---------- screens ---------- */
-const SCR=['title','map','intro','pause','skill','res','estart','cont','eres','shop','set','daily','fitov'];
+const SCR=['meet','title','map','intro','pause','skill','res','estart','cont','eres','shop','set','daily','fitov'];
 const scr=id=>{SCR.forEach(s=>$(s).classList.toggle('on',s===id))};
 const STAR=(on,sz)=>`<svg viewBox="0 0 24 24" width="${sz||20}" height="${sz||20}"><path d="M12 2.2l2.9 6.4 7 .7-5.3 4.7 1.6 6.9L12 17.4l-6.2 3.5 1.6-6.9L2.1 9.3l7-.7z" fill="${on?'#ffc21a':'#e3e8f2'}" stroke="${on?'#d99a00':'#cfd7e6'}" stroke-width="1.3" stroke-linejoin="round"/></svg>`;
 const ART=[
  `<svg class="art" viewBox="0 0 320 100" aria-hidden="true"><defs><linearGradient id="a1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#47b3ee"/><stop offset="1" stop-color="#d9f3ff"/></linearGradient></defs><rect width="320" height="100" fill="url(#a1)"/><circle cx="262" cy="24" r="14" fill="#fff4c2"/><path d="M0 64 Q80 40 160 58 T320 52 V100 H0z" fill="#9ad596"/><g fill="#fff">${Array.from({length:22},(_,i)=>`<path d="M${i*15+2} 78 v-14 l4 -5 l4 5 v14z"/>`).join('')}</g><rect y="74" width="320" height="4" fill="#fff"/><path d="M0 80 Q160 74 320 82 V100 H0z" fill="#69cf4c"/></svg>`,
  `<svg class="art" viewBox="0 0 320 100" aria-hidden="true"><defs><linearGradient id="a2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5f8fd4"/><stop offset=".7" stop-color="#f3b07c"/><stop offset="1" stop-color="#ffe3a6"/></linearGradient></defs><rect width="320" height="100" fill="url(#a2)"/><circle cx="250" cy="58" r="18" fill="#ffd27a"/><g fill="#c58f80">${[0,1,2,3,4,5].map(i=>`<rect x="${i*56}" y="${36+(i%2)*10}" width="44" height="50"/><path d="M${i*56-4} ${36+(i%2)*10} l26 -18 l26 18z"/>`).join('')}</g><rect y="78" width="320" height="8" fill="#ddd6cb"/><rect y="86" width="320" height="14" fill="#545b6b"/></svg>`
 ];
-const CHN=['Learning with Dad','Riding Skills'],CHD=['Dad holds the bike. Leo falls, tries again and slowly learns.','Leo rides alone now: brake, glide, start and stop.'];
+const CHN=['Learning with Dad','Riding Skills'],CHD=['Dad holds the bike. Sottu falls, tries again and slowly learns.','Sottu rides alone now: brake, glide, start and stop.'];
 function unlocked(i){return i===0||!!(save.lv[LEVELS[i-1].id]&&save.lv[LEVELS[i-1].id].done)||!!(save.lv[LEVELS[i].id]&&save.lv[LEVELS[i].id].done)}
 const lvNum=l=>LEVELS.filter(x=>x.ch===l.ch).indexOf(l)+1;
 const endlessOpen=()=>!!(save.lv['2-2']&&save.lv['2-2'].done);
@@ -1131,7 +1144,7 @@ function showTitle(){
  $('tcoins').textContent=num(save.coins);$('tlv').textContent='Lv '+save.lvl;$('txp').style.width=(save.xp/need(save.lvl)*100)+'%';
  let st=0;for(const k in save.lv)st+=save.lv[k].stars||0;$('sStars').textContent=st+' / '+LEVELS.length*3+' stars';
  $('eLock').textContent=endlessOpen()?(save.best.dist?'Best '+num(save.best.dist)+' m':'Ride forever!'):'Finish "Dad Let Go" to unlock';
- $('bShop').querySelector('small').textContent=endlessOpen()?'Bikes, gear and outfits':'Opens when Leo can ride';$('bShop').classList.toggle('dim2',!endlessOpen());
+ $('bShop').querySelector('small').textContent=endlessOpen()?'Bikes, gear and outfits':'Opens when Sottu can ride';$('bShop').classList.toggle('dim2',!endlessOpen());
  $('bEnd').classList.toggle('alt',!endlessOpen());$('bEnd').classList.toggle('go',endlessOpen());
 }
 function showMap(){
@@ -1159,7 +1172,7 @@ let pausedFrom='play';
 function pauseGame(){if(mode!=='play'&&mode!=='crash')return;pausedFrom=mode;mode='pause';scr('pause');for(const k of ['l','r','brk'])press(k,0);
  $('pms').hidden=!endless;if(endless)$('pms').innerHTML=msHTML(save.missions,true);$('psnd').textContent=save.sound||save.music?'Sound on':'Sound off'}
 function resumeGame(){mode=pausedFrom;scr(null)}
-function showSkill(){$('pA').hidden=$('pD').hidden=false;mode='skill';scr('skill');$('skillP').innerHTML=L.lesson?`Even with Dad holding, the bike tips! The needle shows which way. Tap ${kc(K.A)} or ${kc(K.D)} to bring it back to the green. You will fall at first, and that's okay.`:L.glide?`Lift your feet and the bike starts to tip. The needle shows which way. Tap ${kc(K.A)} or ${kc(K.D)} to bring it back to the green. Push with your feet any time to steady yourself.`:`The needle shows which way Leo is tipping. Tap ${kc(K.A)} or ${kc(K.D)} to push it back to the green. Going faster makes balancing easier.`}
+function showSkill(){$('pA').hidden=$('pD').hidden=false;mode='skill';scr('skill');$('skillP').innerHTML=L.lesson?`Even with Dad holding, the bike tips! The needle shows which way. Tap ${kc(K.A)} or ${kc(K.D)} to bring it back to the green. You will fall at first, and that's okay.`:L.glide?`Lift your feet and the bike starts to tip. The needle shows which way. Tap ${kc(K.A)} or ${kc(K.D)} to bring it back to the green. Push with your feet any time to steady yourself.`:`The needle shows which way Sottu is tipping. Tap ${kc(K.A)} or ${kc(K.D)} to push it back to the green. Going faster makes balancing easier.`}
 function showResults(){
  mode='res';hudShow(false);
  const timeB=Math.max(0,Math.round((L.par-time)*15)),noFall=(L.bal&&!L.learn)?(falls===0?200:0):0;
@@ -1178,7 +1191,7 @@ function showResults(){
  $('rnote').textContent=miss.length?'Next time: '+miss[0].toLowerCase()+'.':'All three stars. Amazing!';
  $('rbest').classList.toggle('on',isBest&&!!prev.best);
  const nx=curI+1<LEVELS.length;$('rnext').textContent=nx?'Next level':'Endless Ride';
- if(!wasOpen&&endlessOpen()){$('rnote').textContent='Leo can balance! Endless Ride is unlocked.';setTimeout(()=>{toast('Endless Ride unlocked!','Ride forever, collect coins, beat records.','lv');sfx.levelup()},1600)}
+ if(!wasOpen&&endlessOpen()){$('rnote').textContent='Sottu can balance! Endless Ride is unlocked.';setTimeout(()=>{toast('Endless Ride unlocked!','Ride forever, collect coins, beat records.','lv');sfx.levelup()},1600)}
  scr('res');
  const el=$('rscore'),t0=performance.now();(function up(){const k=Math.min(1,(performance.now()-t0)/1200);el.textContent=num(t*(1-(1-k)**3));if(k<1)requestAnimationFrame(up)})();
  [...$('rstars').children].forEach((s,k)=>setTimeout(()=>{s.classList.add('pop');if(got[k]){sfx.star(k);vib(25)}},350+k*380));
@@ -1196,7 +1209,7 @@ function renderTod(){
  if(save.tod==='night'&&!save.gear.light)save.tod='morning';
  $('etod').innerHTML=Object.keys(TOD).map(k=>`<button data-tod="${k}" class="${save.tod===k?'on':''} ${k==='night'&&!save.gear.light?'lock':''}">${TOD[k].n}</button>`).join('');
  $('etodd').textContent=TOD[save.tod].d;
- $('etod').querySelectorAll('button').forEach(b=>b.onclick=()=>{const k=b.dataset.tod;if(k==='night'&&!save.gear.light){sfx.bad();toast('Night rides need a headlight','Buy one in Shop, Gear, and Leo will fit it.','lv');return}save.tod=k;persist();sfx.click();renderTod()});
+ $('etod').querySelectorAll('button').forEach(b=>b.onclick=()=>{const k=b.dataset.tod;if(k==='night'&&!save.gear.light){sfx.bad();toast('Night rides need a headlight','Buy one in Shop, Gear, and Sottu will fit it.','lv');return}save.tod=k;persist();sfx.click();renderTod()});
 }
 function startEndless(){audio();loadEndless();mode='play';scr(null);hudShow(true);sfx.bell();tNow+=.01;lastPT=tNow;setSong('endA');AU.inten=0;
  if(!save.seen.endless){save.seen.endless=1;showTip('endless')}caption(BIO[0].name,'Endless Ride',1.8)}
@@ -1234,7 +1247,7 @@ function endRun(){
 }
 /* shop */
 let shopTab='bikes',shopFrom='title';
-function showShop(from){if(!endlessOpen()){toast('Leo is still learning','Finish "Dad Let Go" first. Then Leo can choose bikes and gear.','lv');sfx.bad();return}shopFrom=from||mode;mode='shop';scr('shop');hudShow(false);renderShop()}
+function showShop(from){if(!endlessOpen()){toast('Sottu is still learning','Finish "Dad Let Go" first. Then Sottu can choose bikes and gear.','lv');sfx.bad();return}shopFrom=from||mode;mode='shop';scr('shop');hudShow(false);renderShop()}
 function shopBack(){sfx.click();if(shopFrom==='estart'||shopFrom==='eres')showEStart();else showTitle()}
 function stars5(v){const n=Math.round(v/.04);return`<span class="pips">${[0,1,2,3,4].map(k=>`<i class="${k<n?'on':''}"></i>`).join('')}</span>`}
 function statRow(n,v){const k=Math.min(5,1+Math.round(v/.05));return`<div class="st3"><span>${n}</span><span class="pips">${[0,1,2,3,4].map(i=>`<i class="${i<k?'on':''}"></i>`).join('')}</span></div>`}
@@ -1242,10 +1255,10 @@ function renderShop(){
  $('scoins').textContent=num(save.coins);
  document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.dataset.t===shopTab));
  let h='';
- if(shopTab==='bikes')h='<div class="grid">'+MODELS.map(b=>{const own=save.own[b.id],eq=save.model===b.id;return`<div class="item ${eq?'eq':''}"><span class="tier t-${b.tier.toLowerCase()}">${b.tier}</span><canvas width="300" height="200" data-m="${b.id}"></canvas><b>${b.name}</b><small>${b.desc}</small><div class="stats3">${statRow('Speed',b.spd)}${statRow('Balance',b.stab)}${statRow('Hop',b.hop)}</div><button class="btn ${own?'alt':''}" data-buy="model:${b.id}" ${eq?'disabled':''}>${eq?'Riding':own?'Ride this':`<i class="ci"></i>${num(b.price)}`}</button></div>`}).join('')+'</div><p class="shopnote">Bikes power up the Endless Ride. In the story, Leo learns on his Starter Bike.</p>';
- else if(shopTab==='gear')h='<div class="grid">'+GEAR.map(gi=>{const own=save.own['g_'+gi.id],on=!!save.gear[gi.id];return`<div class="item ${on?'eq':''}"><canvas width="300" height="200" data-g="${gi.id}"></canvas><b>${gi.name}</b><small>${gi.desc}</small><button class="btn ${own?'alt':''}" data-buy="gear:${gi.id}">${on?'Fitted. Take off':own?'Fit it':`<i class="ci"></i>${num(gi.price)}`}</button></div>`}).join('')+'</div><p class="shopnote">Leo fits and checks every part himself. Gear shows on Endless rides.</p>';
+ if(shopTab==='bikes')h='<div class="grid">'+MODELS.map(b=>{const own=save.own[b.id],eq=save.model===b.id;return`<div class="item ${eq?'eq':''}"><span class="tier t-${b.tier.toLowerCase()}">${b.tier}</span><canvas width="300" height="200" data-m="${b.id}"></canvas><b>${b.name}</b><small>${b.desc}</small><div class="stats3">${statRow('Speed',b.spd)}${statRow('Balance',b.stab)}${statRow('Hop',b.hop)}</div><button class="btn ${own?'alt':''}" data-buy="model:${b.id}" ${eq?'disabled':''}>${eq?'Riding':own?'Ride this':`<i class="ci"></i>${num(b.price)}`}</button></div>`}).join('')+'</div><p class="shopnote">Bikes power up the Endless Ride. In the story, Sottu learns on his Starter Bike.</p>';
+ else if(shopTab==='gear')h='<div class="grid">'+GEAR.map(gi=>{const own=save.own['g_'+gi.id],on=!!save.gear[gi.id];return`<div class="item ${on?'eq':''}"><canvas width="300" height="200" data-g="${gi.id}"></canvas><b>${gi.name}</b><small>${gi.desc}</small><button class="btn ${own?'alt':''}" data-buy="gear:${gi.id}">${on?'Fitted. Take off':own?'Fit it':`<i class="ci"></i>${num(gi.price)}`}</button></div>`}).join('')+'</div><p class="shopnote">Sottu fits and checks every part himself. Gear shows on Endless rides.</p>';
  else if(shopTab==='paint')h='<div class="grid">'+BIKES.map(b=>{const own=save.own[b.id],eq=save.bike===b.id;return`<div class="item ${eq?'eq':''}"><canvas width="300" height="200" data-b="${b.id}"></canvas><b>${b.name}</b><small>Paint for every bike</small><button class="btn ${own?'alt':''}" data-buy="bike:${b.id}" ${eq?'disabled':''}>${eq?'Using':own?'Use this':`<i class="ci"></i>${num(b.price)}`}</button></div>`}).join('')+'</div>';
- else if(shopTab==='fits')h=`<div class="seg"><button data-rider="leo" class="${save.rider==='leo'?'on':''}">Leo</button><button data-rider="mia" class="${save.rider==='mia'?'on':''}">Mia</button></div><div class="grid">`+FITS.map(f=>{const own=save.own[f.id],eq=save.fit===f.id;return`<div class="item ${eq?'eq':''}"><canvas width="300" height="200" data-f="${f.id}"></canvas><b>${f.name}</b><small>Helmet and shirt</small><button class="btn ${own?'alt':''}" data-buy="fit:${f.id}" ${eq?'disabled':''}>${eq?'Wearing':own?'Wear this':`<i class="ci"></i>${num(f.price)}`}</button></div>`}).join('')+'</div>';
+ else if(shopTab==='fits')h=`<div class="seg"><button data-rider="leo" class="${save.rider==='leo'?'on':''}">Sottu</button><button data-rider="mia" class="${save.rider==='mia'?'on':''}">Mia</button></div><div class="grid">`+FITS.map(f=>{const own=save.own[f.id],eq=save.fit===f.id;return`<div class="item ${eq?'eq':''}"><canvas width="300" height="200" data-f="${f.id}"></canvas><b>${f.name}</b><small>Helmet and shirt</small><button class="btn ${own?'alt':''}" data-buy="fit:${f.id}" ${eq?'disabled':''}>${eq?'Wearing':own?'Wear this':`<i class="ci"></i>${num(f.price)}`}</button></div>`}).join('')+'</div>';
  else h='<div class="grid">'+UPS.map(u=>{const l=save.up[u.id],mx=l>=5;return`<div class="item"><canvas width="300" height="200" data-u="${u.id}"></canvas><b>${u.name}</b><small>${u.desc(l)}</small><span class="pips">${[0,1,2,3,4].map(k=>`<i class="${k<l?'on':''}"></i>`).join('')}</span><button class="btn" data-buy="up:${u.id}" ${mx?'disabled':''}>${mx?'Maxed':`<i class="ci"></i>${num(UPCOST[l])}`}</button></div>`}).join('')+'</div>';
  $('shopBody').innerHTML=h;
  $('shopBody').querySelectorAll('canvas').forEach(c=>{if(c.dataset.m)drawPreview(c,curBike(),curFit(),save.rider,MODELS.find(b=>b.id===c.dataset.m));else if(c.dataset.g)drawPreview(c,curBike(),curFit(),save.rider,null,Object.assign({},save.gear,{[c.dataset.g]:1}));else if(c.dataset.b)drawPreview(c,BIKES.find(b=>b.id===c.dataset.b),curFit(),save.rider);else if(c.dataset.f)drawPreview(c,curBike(),FITS.find(f=>f.id===c.dataset.f),save.rider);else drawPowerIcon(c,c.dataset.u)});
@@ -1836,7 +1849,7 @@ function dogFront(br,ph,step,going){
  circ(0,.56,.025,'#1d2742');circ(-.06,.64,.02,br.eye||'#1d2742');circ(.06,.64,.02,br.eye||'#1d2742');
  if(going)circ(.02,.48,.025,'#ff6b8a');
 }
-/* a dog by the road sometimes chases Leo: pedal hard and it gives up */
+/* a dog by the road sometimes chases Sottu: pedal hard and it gives up */
 function mkChase(x,br){return{x,br:br||pickBreed(),st:'sit',dx:x,v:0,t:0,barkT:0,near:0,ph:Math.random()*6}}
 function chaseTick(dt){
  if(!LV.chase)return;
@@ -1879,7 +1892,7 @@ function trafficTick(dt){
  for(let i=traffic.length-1;i>=0;i--){const c=traffic[i];c.x+=c.v*dt;c.ph+=Math.abs(c.v)*dt*3.2;
   if(c.lane===1&&!demo&&mode==='play'){
    if(c.horn===1&&c.x>B.x-4){c.horn=2;if(c.t==='cyc')sfx.ring();else sfx.horn(c.t)}
-   if(!c.passed&&c.x>B.x){c.passed=1;if(c.t!=='cyc'){noise(.6,.07,700,'bandpass');if(L.learn&&bal){B.bv+=(Math.random()<.5?-1:1)*.35}if((L.learn||L.dad)&&!once.carTip){once.carTip=1;say('dad','A '+({car:'car',auto:'auto',bus:'bus',scooter:'scooter',moto:'motorbike'}[c.t])+'! Stay on your side, Leo.',2.4)}}else if(!once.cycHi){once.cycHi=1;say('leo','Hi!',1)}}
+   if(!c.passed&&c.x>B.x){c.passed=1;if(c.t!=='cyc'){noise(.6,.07,700,'bandpass');if(L.learn&&bal){B.bv+=(Math.random()<.5?-1:1)*.35}if((L.learn||L.dad)&&!once.carTip){once.carTip=1;say('dad','A '+({car:'car',auto:'auto',bus:'bus',scooter:'scooter',moto:'motorbike'}[c.t])+'! Stay on your side, Sottu.',2.4)}}else if(!once.cycHi){once.cycHi=1;say('leo','Hi!',1)}}
   }
   if(c.x<camX-vw-8||c.x>camX+vw+8)traffic.splice(i,1)}
 }
@@ -2008,7 +2021,7 @@ function drawAmb(){
   else if(a.t==='crab'){circ(0,.12,.14,'#ff6b5e');line(-.1,.12,-.22,.05+Math.sin(a.ph)*.03,.03,'#ff6b5e');line(.1,.12,.22,.05-Math.sin(a.ph)*.03,.03,'#ff6b5e');circ(-.05,.26,.025,'#1d2742');circ(.05,.26,.025,'#1d2742')}
   ctx.restore()}
 }
-/* birds: flocks across the sky, and pigeons on the road that fly off as Leo comes */
+/* birds: flocks across the sky, and pigeons on the road that fly off as Sottu comes */
 function birdTick(dt){
  const th=sceneTh();if(!th)return;
  flockT-=dt;if(flockT<=0&&!th.night){flockT=7+Math.random()*9;const dir=Math.random()<.5?-1:1,n=3+Math.floor(Math.random()*5);flocks.push({x:dir>0?-60:W+60,y:H*(.08+Math.random()*.26),v:dir*(40+Math.random()*40),n,s:.7+Math.random()*.5,ph:Math.random()*6,parrot:Math.random()<.25})}
@@ -2059,12 +2072,12 @@ function todTh(th){
  o.smile=T.smile&&!o.moon;o.night=T.night||(th.dusk>=1?1:0);o.mist=T.mist;o.tod=id;
  return th[key]=o;
 }
-/* gear: accessories Leo buys, fits and checks himself */
+/* gear: accessories Sottu buys, fits and checks himself */
 const GEAR=[
  {id:'light',name:'Headlight',price:300,desc:'Lights the road. Needed for night rides.',spot:'bike',fit:'clips on the headlight'},
  {id:'mirror',name:'Mirror',price:250,desc:'See bikes and cars coming from behind.',spot:'bike',fit:'screws on the mirror'},
  {id:'bottle',name:'Water Bottle',price:150,desc:'Stay cool on long rides.',spot:'bike',fit:'fixes the bottle cage'},
- {id:'flag',name:'Safety Flag',price:180,desc:'A tall orange flag so everyone sees Leo.',spot:'bike',fit:'ties on the safety flag'},
+ {id:'flag',name:'Safety Flag',price:180,desc:'A tall orange flag so everyone sees Sottu.',spot:'bike',fit:'ties on the safety flag'},
  {id:'spoke',name:'Spoke Lights',price:400,desc:'Glowing wheels. Great at night.',spot:'bike',fit:'snaps on the spoke lights'},
  {id:'gloves',name:'Riding Gloves',price:220,desc:'Better grip, safer hands.',spot:'hands',fit:'pulls on his gloves'},
  {id:'shades',name:'Sunglasses',price:260,desc:'Cool and no sun in the eyes.',spot:'face',fit:'puts on his sunglasses'},
@@ -2079,7 +2092,7 @@ function drawGearBike(md,o){
  if(G2.light){const lx=HT[0]+.05,ly=HT[1]-.06;ctx.fillStyle='#1d2742';rrect(lx-.02,ly-.04,.11,.08,.025);ctx.fill();circ(lx+.09,ly,.034,o.lightOn||o.night?'#fff6c4':'#dfe6f2');if(o.lightOn||o.night){ctx.save();ctx.globalCompositeOperation='lighter';const gr=ctx.createRadialGradient(lx+.1,ly,0,lx+.1,ly,.25);gr.addColorStop(0,'rgba(255,245,200,.9)');gr.addColorStop(1,'rgba(255,245,200,0)');ctx.fillStyle=gr;ctx.fillRect(lx-.15,ly-.25,.5,.5);ctx.restore()}}
  if(G2.mirror){const mx=G[0]+.02,my=G[1]+.02;line(mx,my,mx+.04,my+.18,.018,'#3d4559');ctx.fillStyle='#3d4559';ctx.beginPath();ctx.ellipse(mx+.05,my+.22,.035,.05,0,0,TAU);ctx.fill();ctx.fillStyle=o.glint?'#ffffff':'#bfe0f5';ctx.beginPath();ctx.ellipse(mx+.055,my+.22,.022,.035,0,0,TAU);ctx.fill()}
 }
-/* Leo standing (off the bike), used when he fits his own gear */
+/* Sottu standing (off the bike), used when he fits his own gear */
 function drawFallen(t,md,gear,rider){
  const o={crank:B.crank,wa:B.wa,speed:0,noShadow:1,gear:gear||{}};
  ctx.fillStyle='rgba(30,30,50,.16)';ctx.beginPath();ctx.ellipse(0,0,.95,.06,0,0,TAU);ctx.fill();
@@ -2101,6 +2114,34 @@ function drawLeoSit(o){
  const rub=t>.55,hf=rub?[hd[0]+.05+Math.sin(t*11)*.05,hd[1]+.16]:[.22,.05];
  e=ik(sh[0],sh[1],hf[0],hf[1],.24,.24,rub?1:-1);line(sh[0],sh[1],e[0],e[1],.1,ft.sh);line(e[0],e[1],hf[0],hf[1],.085,glv||SKIN);circ(hf[0],hf[1],.045,glv||SKIN);
  return[hd[0],hd[1]];
+}
+const MEET=[
+ {n:'Sottu',e:'Our hero',p:"Hi, I'm Sottu! I'm 8 years old and I really want to ride my bike all by myself."},
+ {n:'Dad',e:'The teacher',p:'This is Dad. He holds the bike, runs beside Sottu and teaches him step by step.'},
+ {n:'Mia',e:'Little sister',p:"This is Mia, Sottu's little sister. She cheers for him at every finish line!"},
+ {n:'Biscuit',e:'The family dog',p:'And this is Biscuit, the family Labrador. He loves to race Sottu!'},
+ {n:"Let's ride!",e:'Ready?',p:'Falling is part of learning. Dad will help Sottu every step of the way.'}
+];
+let meetI=0,meetCb=null;
+function showMeet(cb){meetCb=cb||null;meetI=0;mode='meet';scr('meet');hudShow(false);meetSlide();requestAnimationFrame(meetFrame)}
+function meetSlide(){const m=MEET[meetI];$('meetH').textContent=m.n;$('meetE').textContent=meetI===0?'Meet the family':m.e;$('meetP').textContent=m.p;
+ $('meetD').innerHTML=MEET.map((_,i)=>`<i style="width:10px;height:10px;border-radius:5px;background:${i===meetI?'#ff8a1f':'#dfe4ee'};display:block"></i>`).join('');
+ $('meetNext').textContent=meetI===MEET.length-1?'Start':'Next';$('meetSkip').style.visibility=meetI===MEET.length-1?'hidden':'visible'}
+function endMeet(){save.seen.meet=1;persist();const cb=meetCb;meetCb=null;showTitle();if(cb)cb()}
+$('meetNext').onclick=()=>{audio();sfx.click();if(meetI<MEET.length-1){meetI++;meetSlide();if(meetI===3)bark('lab');if(meetI===4)sfx.bell()}else endMeet()};
+$('meetSkip').onclick=()=>{sfx.click();endMeet()};
+$('tMeet').onclick=()=>{sfx.click();showMeet()};
+function meetFrame(){
+ if(mode!=='meet')return;const c=$('meetc'),pc=c.getContext('2d'),w=c.width,h=c.height,t=performance.now()/1000;
+ pc.setTransform(1,0,0,1,0,0);pc.clearRect(0,0,w,h);const sv=ctx;ctx=pc;const s=h/2.45;ctx.setTransform(s,0,0,-s,w*.5,h*.92);
+ ctx.fillStyle='rgba(90,180,90,.25)';ctx.beginPath();ctx.ellipse(0,-.05,2.2,.14,0,0,TAU);ctx.fill();
+ const ground=(x,f)=>{ctx.save();ctx.translate(-x,-g(x));f();ctx.restore()};
+ if(meetI===0){ctx.save();ctx.translate(-.05,Math.abs(Math.sin(t*3))*.02);ctx.fillStyle='rgba(30,30,50,.15)';ctx.beginPath();ctx.ellipse(0,0,.9,.06,0,0,TAU);ctx.fill();drawLeo({crank:t*5,wa:t*5,tw:0,speed:3,expr:'happy',bike:BIKES[0],fit:FITS[0],rider:'leo',model:MODELS[0],noShadow:1,gear:{}});ctx.restore()}
+ else if(meetI===1){const x0=LV?Math.min(20,LV.fin*.5):10;ground(x0,()=>{const dv=dadV;dadV=1;drawDad(x0,t*6,0,0);dadV=dv})}
+ else if(meetI===2){const x0=LV?Math.min(20,LV.fin*.5):10,m=mode;ground(x0,()=>{mode='finish';ctx.save();ctx.translate(x0,g(x0));ctx.scale(1.3,1.3);ctx.translate(-x0,-g(x0));drawMia(x0);ctx.restore();mode=m})}
+ else if(meetI===3){ctx.save();ctx.scale(1.6,1.6);dogSide(BREEDS.lab,t*9,{run:1,open:Math.sin(t*4)>.6});ctx.restore()}
+ else{const x0=LV?Math.min(20,LV.fin*.5):10;ctx.save();ctx.translate(-.3,0);drawLeo({crank:t*5,wa:t*5,tw:0,speed:3,expr:'happy',bike:BIKES[0],fit:FITS[0],rider:'leo',model:MODELS[0],noShadow:1,gear:{}});ctx.restore();ground(x0+1.25,()=>{const dv=dadV;dadV=1;drawDad(x0+1.25-1.0,t*6,0,0);dadV=dv});ctx.save();ctx.translate(1.15,0);ctx.scale(.9,.9);dogSide(BREEDS.lab,t*9,{run:1});ctx.restore()}
+ ctx=sv;requestAnimationFrame(meetFrame);
 }
 function drawLeoStand(o){
  const ft=o.fit||curFit(),mia=o.rider==='mia',G2=o.gear||{},cr=o.crouch||0,wk=o.walking?1:0,wph=o.walk||0;
@@ -2134,7 +2175,7 @@ let fitA=null;
 function showFit(id){
  const gi=GEAR.find(x=>x.id===id);if(!gi)return;
  fitA={id,t:0,last:performance.now(),ticks:0,checked:0};mode='fit';scr('fitov');
- const mia=save.rider==='mia';$('fitH').textContent=(mia?'Mia ':'Leo ')+(mia?gi.fit.replace(' his ',' her '):gi.fit)+(mia?' herself':' himself');
+ const mia=save.rider==='mia';$('fitH').textContent=(mia?'Mia ':'Sottu ')+(mia?gi.fit.replace(' his ',' her '):gi.fit)+(mia?' herself':' himself');
  $('fitP').textContent='Opening the box…';$('fitok').textContent='Skip';
  requestAnimationFrame(fitFrame);
 }
@@ -2165,7 +2206,7 @@ function fitFrame(now){
  }
  const check=t>=2.45;
  if(check&&!walking){hand=A.id==='bottle'?[.2,1.02]:[.36,.98];expr='happy'}
- // Leo first (behind the bike), then the bike
+ // Sottu first (behind the bike), then the bike
  ctx.save();ctx.translate(lx,0);
  drawLeoStand({fit:curFit(),rider:save.rider,gear:Object.fromEntries(Object.entries(gear).filter(([k])=>['gloves','shades','pads'].includes(k))),crouch,hand,hand2,expr,walking,walk:t*11});
  ctx.restore();
@@ -2264,7 +2305,7 @@ function start(data){
  if(data&&data.lv)mergeSave(data);
  if(!save.own.red)save.own.red=1;if(!save.own.sunny)save.own.sunny=1;
  resize();toDemo();showTitle();
- if(!checkDaily()){}
+ if(!save.seen.meet)showMeet(()=>checkDaily());else checkDaily();
  requestAnimationFrame(t=>{last=t;frame(t)});
 }
 try{window.claude?.hot?.snapshot?.(()=>save)}catch(e){}
