@@ -9,7 +9,6 @@ import android.os.Bundle
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
-import android.speech.tts.TextToSpeech
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
@@ -21,7 +20,6 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.webkit.WebViewAssetLoader
-import java.util.Locale
 
 /**
  * Leo Rides: the whole game is an offline HTML5 canvas game in assets/index.html.
@@ -33,8 +31,6 @@ class MainActivity : Activity() {
     private var cutR = 0f
     private var cutT = 0f
     private var cutB = 0f
-    private var tts: TextToSpeech? = null
-    @Volatile private var ttsReady = false
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -83,13 +79,6 @@ class MainActivity : Activity() {
             }
             v.onApplyWindowInsets(insets)
         }
-        tts = TextToSpeech(this) { st ->
-            if (st == TextToSpeech.SUCCESS) {
-                val r = tts?.setLanguage(Locale.US) ?: TextToSpeech.LANG_NOT_SUPPORTED
-                if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) tts?.setLanguage(Locale.getDefault())
-                ttsReady = true
-            }
-        }
         web.clearCache(true)
         setContentView(web)
         hideBars()
@@ -137,24 +126,6 @@ class MainActivity : Activity() {
 
         @JavascriptInterface
         fun exit() = runOnUiThread { finish() }
-
-        /** Dad's (and the kids') voice: Android text to speech with a per-character pitch and rate. */
-        @JavascriptInterface
-        fun speak(text: String, pitch: Float, rate: Float) {
-            val t = tts ?: return
-            if (!ttsReady) return
-            t.setPitch(pitch.coerceIn(0.5f, 2f))
-            t.setSpeechRate(rate.coerceIn(0.5f, 2f))
-            t.speak(text.take(200), TextToSpeech.QUEUE_FLUSH, null, "leo")
-        }
-
-        @JavascriptInterface
-        fun hasVoice(): Boolean = ttsReady
-
-        @JavascriptInterface
-        fun stopVoice() {
-            tts?.stop()
-        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -163,7 +134,6 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
-        tts?.stop()
         web.evaluateJavascript("window.leoPause&&window.leoPause()", null)
         web.onPause()
         super.onPause()
@@ -185,7 +155,6 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-        tts?.shutdown()
         web.destroy()
         super.onDestroy()
     }

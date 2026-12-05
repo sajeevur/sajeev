@@ -392,7 +392,6 @@ h4{margin:0 0 8px;font:600 16px Fredoka;color:var(--mute)}
       <button class="tg" id="tMusic">Music<span class="sw"></span></button>
       <button class="tg" id="tSound">Sound effects<span class="sw"></span></button>
       <button class="tg" id="tVibe">Vibration<span class="sw"></span></button>
-      <button class="tg" id="tVoice">Voices (Dad, Leo, Mia)<span class="sw"></span></button>
     </div>
     <div class="row"><button class="btn alt" id="reset">Reset progress</button><button class="btn" id="setok">Done</button></div>
   </div>
@@ -425,7 +424,7 @@ const fmt=s=>{s=Math.max(0,s);return Math.floor(s/60)+':'+String(Math.floor(s%60
 const num=n=>Math.round(n).toLocaleString('en-US');
 
 /* ---------- save ---------- */
-const DEF={lv:{},music:true,sound:true,vibe:true,coins:0,xp:0,lvl:1,bike:'red',model:'kid',fit:'sunny',rider:'leo',voice:true,tod:'morning',gear:{},own:{red:1,kid:1,sunny:1},up:{mag:0,tur:0,luck:0},best:{dist:0,score:0},missions:[],daily:{day:'',streak:0},seen:{},stats:{runs:0,tcoins:0}};
+const DEF={lv:{},music:true,sound:true,vibe:true,coins:0,xp:0,lvl:1,bike:'red',model:'kid',fit:'sunny',rider:'leo',tod:'morning',gear:{},own:{red:1,kid:1,sunny:1},up:{mag:0,tur:0,luck:0},best:{dist:0,score:0},missions:[],daily:{day:'',streak:0},seen:{},stats:{runs:0,tcoins:0}};
 let save=JSON.parse(JSON.stringify(DEF));
 function mergeSave(o){if(!o||typeof o!=='object')return;for(const k in DEF){if(o[k]===undefined)continue;if(DEF[k]&&typeof DEF[k]==='object'&&!Array.isArray(DEF[k]))save[k]=Object.assign({},DEF[k],o[k]);else save[k]=o[k]}}
 const persist=()=>{try{localStorage.setItem('leoRides2',JSON.stringify(save))}catch(e){}};
@@ -825,13 +824,14 @@ window.leoBack=()=>{
 function addFloat(x,y,text,col,sz){if(demo)return;floats.push({x,y,text,col:col||'#1d2742',life:1.3,max:1.3,sz:sz||1})}
 function burst(x,y,type,n,o){o=o||{};for(let i=0;i<n;i++){const a=(o.a0??0)+Math.random()*(o.spread??TAU),s=(o.s??2)*(.4+Math.random());parts.push({x,y,vx:Math.cos(a)*s+(o.vx||0),vy:Math.sin(a)*s+(o.vy||0),life:o.life||(.6+Math.random()*.5),max:o.life||1,type,col:o.cols?o.cols[Math.floor(Math.random()*o.cols.length)]:o.col,r:(o.r||.06)*(.6+Math.random()*.8),rot:Math.random()*TAU,vr:(Math.random()-.5)*10})}}
 const CONF=['#ff4d4d','#ffd23f','#4fb8f0','#59c96a','#ff7eb6'];
-function say(who,text,dur){bubbles=bubbles.filter(b=>b.who!==who);bubbles.push({who,text,life:dur||2.8});speak(who,text)}
+function say(who,text,dur){const d=bubbles.find(b=>b.who==='dad');if(d&&who!=='dad'&&d.max-d.life<1.4)return;bubbles=[{who,text,life:dur||2.8,max:dur||2.8}]}
 let tipTimer=0;
 function showTip(key){const el=$('tip');el.innerHTML=TIPS[key]();el.classList.add('on');tipUntil=key==='pedal'?'pedal':'time';tipT=key==='rhythm'||key==='slow'||key==='endless'?6:4.6;tipTimer=0;once['tip'+key]=1}
 function hideTip(){$('tip').classList.remove('on');tipUntil=null}
 function bonus(pts,text,x){sBonus+=pts;addFloat((x??B.x)+.2,B.y+2.1,text+' +'+pts,'#ff6a00',1.15);sfx.bonus();vib(20)}
 const CHK='<svg width="18" height="18" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" stroke="#fff" stroke-width="3.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-function toast(title,sub,cls){const t=document.createElement('div');t.className='toast '+(cls||'');t.innerHTML=`<span class="ic">${cls==='lv'?'<svg width="18" height="18" viewBox="0 0 24 24"><path d="M12 3l2.6 5.6 6.1.6-4.6 4.1 1.3 6L12 16.3 6.6 19.3l1.3-6L3.3 9.2l6.1-.6z" fill="#fff"/></svg>':CHK}</span><span><b></b><span></span></span>`;t.querySelector('b').textContent=title;t.querySelector('span span').textContent=sub;$('toasts').appendChild(t);setTimeout(()=>t.classList.add('out'),3200);setTimeout(()=>t.remove(),3600)}
+const toastQ=[];setInterval(()=>{if(toastQ.length&&!['play','crash','finish','cont','intro','skill'].includes(mode)){const a=toastQ.shift();toast(...a)}},1300);
+function toast(title,sub,cls){if(!demo&&['play','crash','finish','cont'].includes(mode)){toastQ.push([title,sub,cls]);return}if(document.querySelectorAll('#toasts .toast').length>=2)document.querySelector('#toasts .toast').remove();const t=document.createElement('div');t.className='toast '+(cls||'');t.innerHTML=`<span class="ic">${cls==='lv'?'<svg width="18" height="18" viewBox="0 0 24 24"><path d="M12 3l2.6 5.6 6.1.6-4.6 4.1 1.3 6L12 16.3 6.6 19.3l1.3-6L3.3 9.2l6.1-.6z" fill="#fff"/></svg>':CHK}</span><span><b></b><span></span></span>`;t.querySelector('b').textContent=title;t.querySelector('span span').textContent=sub;$('toasts').appendChild(t);setTimeout(()=>t.classList.add('out'),3200);setTimeout(()=>t.remove(),3600)}
 let capT=0;
 function caption(h,p,dur){$('capH').textContent=h;$('capP').textContent=p||'';$('cap').classList.add('on');capT=dur||1.8}
 
@@ -951,13 +951,13 @@ function lessonTick(dt){lesT+=dt;
  if(les===0){
   if(!once.l0){once.l0=1;say('dad',"This is your bike, Leo. I'm holding it, don't worry!",3)}
   if(lesT>3&&!once.l0b){once.l0b=1;say('dad','First, the brakes. Squeeze and hold them!',3.2);showTip('lbrake')}
-  if(once.l0b&&inp.brk){brakeHeld+=dt;if(brakeHeld>.45){les=1;lesT=0;hideTip();sfx.mission();vib(30);toast('Lesson 1: Brakes','The brake stops the bike.');say('dad',"Good! That's how you stop.",2.2)}}
+  if(once.l0b&&inp.brk){brakeHeld+=dt;if(brakeHeld>.45){les=1;lesT=0;hideTip();sfx.mission();vib(30);say('dad',"Good! That's how you stop.",2.2)}}
  }else if(les===1){
   if(lesT>1.8&&!once.sk){once.sk=1;showSkill()}
-  if(once.l1&&pedals>=8){les=2;lesT=0;sfx.mission();vib(30);toast('Lesson 2: Pedals','Left, right, left, right!');say('dad',"You're pedalling! I've got you.",2.4)}
+  if(once.l1&&pedals>=8){les=2;lesT=0;sfx.mission();vib(30);say('dad',"You're pedalling! I've got you.",2.4)}
  }else if(les===2){
   if(lesT>3.5&&!once.l2){once.l2=1;say('dad','Look ahead, not at your feet!',2.6)}
-  if(B.x>66){les=3;lesT=0;sfx.mission();toast('Lesson 3: Look ahead','Eyes on the path.');say('dad','Now squeeze the brake and stop in the box.',3);showTip('lstop')}
+  if(B.x>66){les=3;lesT=0;sfx.mission();say('dad','Now squeeze the brake and stop in the box.',3);showTip('lstop')}
  }
 }
 /* ---------- road crossers ---------- */
@@ -1101,7 +1101,7 @@ function respawn(){
  if(L.coach){dadX=B.x-1.15;dadV=0}
  camX=B.x+(W/Z)*.2;
 }
-function finish(){if(L.lesson){toast('Lesson 4: Stopping','You did your first ride!');setTimeout(()=>say('dad','Your first ride! I am so proud of you!',3),400)}mode='finish';finT=0;sfx.fan();vib(60);shake=.2;hideTip();hudChip(null);burst(LV.fin+1,g(LV.fin)+3.2,'conf',70,{s:4.5,cols:CONF,r:.07,life:2.4,vy:2});say('mia',L.s3==='stop'&&stopRes&&stopRes.inside?'Perfect stop, Leo!':'Yay, Leo!',2.4);if(L.dog)sfx.woof()}
+function finish(){if(L.lesson){setTimeout(()=>say('dad','Your first ride! I am so proud of you!',3),400)}mode='finish';finT=0;sfx.fan();vib(60);shake=.2;hideTip();hudChip(null);burst(LV.fin+1,g(LV.fin)+3.2,'conf',70,{s:4.5,cols:CONF,r:.07,life:2.4,vy:2});say('mia',L.s3==='stop'&&stopRes&&stopRes.inside?'Perfect stop, Leo!':'Yay, Leo!',2.4);if(L.dog)sfx.woof()}
 function startCut(h,p,dur,end){cut={t:0,dur,end};$('capH').textContent=h;$('capP').textContent=p;$('cap').classList.add('on');capT=0;hideTip()}
 
 /* ---------- progression ---------- */
@@ -1261,11 +1261,10 @@ function buy(s){const[t,id]=s.split(':');
 document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{shopTab=t.dataset.t;sfx.click();renderShop()});
 /* settings, daily */
 function showSet(){mode='set';scr('set');syncSet()}
-function syncSet(){$('tVoice').classList.toggle('on',!!save.voice);$('tMusic').classList.toggle('on',save.music);$('tSound').classList.toggle('on',save.sound);$('tVibe').classList.toggle('on',save.vibe);$('reset').textContent=resetArm?'Tap again to erase':'Reset progress'}
+function syncSet(){$('tMusic').classList.toggle('on',save.music);$('tSound').classList.toggle('on',save.sound);$('tVibe').classList.toggle('on',save.vibe);$('reset').textContent=resetArm?'Tap again to erase':'Reset progress'}
 let resetArm=false;
 $('tMusic').onclick=()=>{save.music=!save.music;audio();applyAudio();persist();syncSet();sfx.click()};
 $('tSound').onclick=()=>{save.sound=!save.sound;audio();applyAudio();persist();syncSet();sfx.click()};
-$('tVoice').onclick=()=>{save.voice=!save.voice;persist();syncSet();sfx.click();if(save.voice){const d=demo;demo=false;speak('dad','Hi Leo! I am Dad.');demo=d}};
 $('fitok').onclick=()=>{sfx.click();endFit()};
 $('tVibe').onclick=()=>{save.vibe=!save.vibe;persist();syncSet();vib(40)};
 $('reset').onclick=()=>{if(!resetArm){resetArm=true;syncSet();setTimeout(()=>{resetArm=false;syncSet()},3000);return}const keep={music:save.music,sound:save.sound,vibe:save.vibe};save=JSON.parse(JSON.stringify(DEF));Object.assign(save,keep);save.daily.day=today();persist();resetArm=false;showTitle()};
@@ -1752,19 +1751,7 @@ function gauge(hx,hy){
 }
 function drawStar(x,y,r){ctx.fillStyle='#ffd23f';ctx.beginPath();for(let k=0;k<10;k++){const rr=k%2?r*.45:r,a=-Math.PI/2+k*Math.PI/5;ctx.lineTo(x+Math.cos(a)*rr,y+Math.sin(a)*rr)}ctx.closePath();ctx.fill()}
 
-/* ---------- voices: Dad, Leo and Mia speak; every dog breed has its own bark ---------- */
-const VOICE={dad:[.78,.98],leo:[1.55,1.08],mia:[1.8,1.05]};
-let voiceT=-9,voiceWho='';
-function speak(who,text){
- if(!save.voice||!save.sound||demo||!VOICE[who])return;
- if(who!=='dad'&&voiceWho==='dad'&&tNow-voiceT<1.6)return;
- const t=String(text).replace(/…/g,', ').replace(/[^\w\s,.!?'’-]/g,'').replace(/\s+/g,' ').trim();if(!t)return;
- const [p,r]=VOICE[who];voiceT=tNow;voiceWho=who;
- try{if(window.LeoNative&&LeoNative.speak){LeoNative.speak(t,p,r);return}
-  const S=window.speechSynthesis;if(!S)return;S.cancel();const u=new SpeechSynthesisUtterance(t);u.pitch=Math.min(2,p);u.rate=r;u.volume=.95;
-  const vs=S.getVoices().filter(v=>/^en/i.test(v.lang));const pick=who==='dad'?vs.find(v=>/male|david|daniel|alex|fred|george|guy|james/i.test(v.name)&&!/female/i.test(v.name)):vs.find(v=>/female|samantha|zira|karen|susan|victoria/i.test(v.name));if(pick||vs[0])u.voice=pick||vs[0];
-  S.speak(u)}catch(e){}
-}
+/* ---------- dogs: every breed has its own bark ---------- */
 const BREEDS={
  lab:{n:'Labrador',c:'#e4b464',d:'#c08a3c',b:'#f4dca6',sz:1,leg:1,len:1,ear:'flop',tail:'otter',sn:1,bark:'big',v:6.2,collar:'#ff4d4d'},
  dal:{n:'Dalmatian',c:'#f7f5f0',d:'#22252f',spots:1,sz:1,leg:1.12,len:1,ear:'flop',tail:'thin',sn:1.05,bark:'mid',v:6.9,collar:'#2f8de4'},
@@ -2215,7 +2202,7 @@ function render(dt,rdt){
  if(bg.cur.dusk>.6&&bg.cur.kind==='street'){ctx.globalCompositeOperation='lighter';setL(.78,1,.25);const[c,d]=layerRange(.78,1,1);for(let i=c;i<=d;i++)if(i%9===0){const gx=i+.67,gy=3.4;const gr=ctx.createRadialGradient(gx,gy,0,gx,gy,2.2);gr.addColorStop(0,'rgba(255,220,140,.35)');gr.addColorStop(1,'rgba(255,220,140,0)');ctx.fillStyle=gr;ctx.fillRect(gx-2.2,gy-2.2,4.4,4.4)}ctx.globalCompositeOperation='source-over';screenT()}
  if(windNow&&!REDUCED){ctx.strokeStyle='rgba(255,255,255,.55)';ctx.lineWidth=2;for(let i=0;i<14;i++){const y=hash(i*5)*H*.8,x=((hash(i*9)*W+windNow*tNow*900*(.6+hash(i)))%W+W)%W;ctx.beginPath();ctx.moveTo(x,y);ctx.quadraticCurveTo(x+30,y-6,x+70,y);ctx.stroke()}}
  if((B.v>6.8||pw.tur>0)&&!REDUCED&&!demo){const a=pw.tur>0?.6:clamp((B.v-6.8)/2.5,0,1)*.5;ctx.strokeStyle=`rgba(255,255,255,${a})`;ctx.lineWidth=2;for(let i=0;i<10;i++){const y=hash(i*5+Math.floor(tNow*8))*H*.75,x=((hash(i*9)*W-tNow*1400*(.6+hash(i)))%W+W)%W;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+60+hash(i*2)*80,y);ctx.stroke()}}
- for(let i=bubbles.length-1;i>=0;i--){const b=bubbles[i];b.life-=dt;if(b.life<=0){bubbles.splice(i,1);continue}const h=heads[b.who];if(h)bubble(h[0]-(b.who==='dad'&&bal&&!demo&&Math.abs(h[0]-B.x)<1.6?1.75:0),h[1]+(bal&&!demo&&(b.who==='leo'||b.who==='dad'&&!L.coach&&!L.learn)?(b.who==='leo'?1.75:1.4):.3),b.text)}
+ for(let i=bubbles.length-1;i>=0;i--){const b=bubbles[i];b.life-=dt;if(b.life<=0){bubbles.splice(i,1);continue}const h=heads[b.who];if(h&&!tipUntil)bubble(h[0]-(b.who==='dad'&&bal&&!demo&&Math.abs(h[0]-B.x)<1.6?1.75:0),h[1]+(bal&&!demo&&(b.who==='leo'||b.who==='dad'&&!L.coach&&!L.learn)?(b.who==='leo'?1.75:1.4):.3),b.text)}
  if(!demo&&bal&&(mode==='play'||mode==='crash')&&heads.leo)gauge(heads.leo[0],heads.leo[1]+.55);
  for(let i=floats.length-1;i>=0;i--){const f=floats[i];f.life-=dt;if(f.life<=0){floats.splice(i,1);continue}const k=1-f.life/f.max,X=clamp(sx(f.x),60,W-60),Y=sy(f.y)-k*40,s=Math.round(clamp(Z*.22,15,26)*f.sz*(k<.15?.6+k/.15*.4:1));ctx.globalAlpha=f.life<.35?f.life/.35:1;ctx.font='700 '+s+'px Fredoka, sans-serif';ctx.lineWidth=5;ctx.strokeStyle='#ffffff';ctx.lineJoin='round';ctx.strokeText(f.text,X,Y);ctx.fillStyle=f.col;ctx.fillText(f.text,X,Y);ctx.globalAlpha=1}
  letter=lerp(letter,cut?1:0,1-Math.exp(-rdt*6));if(letter>.01){ctx.fillStyle='#10162a';const h=letter*H*.1;ctx.fillRect(0,0,W,h);ctx.fillRect(0,H-h,W,h)}
