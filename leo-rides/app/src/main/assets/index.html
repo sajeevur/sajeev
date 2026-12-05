@@ -444,10 +444,14 @@ const LEVELS=[
  f:[['say',2,'dog','Woof! Woof!'],['say',7,'leo','Biscuit, wait for me!'],['row',12,6],['puddle',34,2.4],['row',40,6],['say',42,'dad',"Mom's flowers! Squeeze the brake, gently…"],['tip',45,'brake'],['garden',58,14],['row',78,6],['hill',86,24,1.3],['ramp',114,.45],['row',128,6],['puddle',140,2.6],['garden',154,16],['row',174,7],['bump',186],['bump',189],['ramp',204,.5],['row',218,7],['say',226,'dad','Great braking, Leo!'],['say',236,'mia','Biscuit is so fast!']]},
 {id:'1-3',ch:1,name:'One Wheel Off',story:'Something is rattling at the back of the bike. Hold on tight, Leo!',th:'yardL',seed:37,len:270,par:56,tw:2,bal:0,brake:1,dog:0,dad:0,s3:'nofall',gust:.55,coach:1,
  f:[['say',2,'leo',"What's that rattling?"],['say',6,'dad','Hmm… that wheel sounds loose.'],['row',10,6],['ramp',34,.4],['row',48,5],['wheeloff',64],['row',84,6],['bump',100],['row',112,6],['puddle',130,2.4],['hill',150,26,1.3],['row',154,7],['bump',186],['bump',189],['ramp',212,.42],['row',226,7],['say',240,'dad','Tomorrow, no training wheels at all!'],['say',256,'mia','Only one training wheel!']]},
-{id:'2-1',ch:2,name:"Dad's Got You",story:'No more training wheels. Dad holds the seat while Leo learns to balance on the street.',th:'street',seed:41,len:250,par:52,tw:0,bal:1,brake:1,dog:0,dad:1,s3:'nofall',gust:.8,
- f:[['say',1,'dad',"I've got you, Leo. Just pedal!"],['skill',3],['row',14,6],['say',48,'dad','Eyes ahead, not down!'],['bump',62],['row',70,6],['puddle',92,2.6],['ramp',118,.35],['row',132,6],['say',142,'dad',"You're doing great!"],['hill',152,26,1.2],['row',156,7],['bump',192],['row',200,6],['say',222,'dad','Almost there!']]},
+{id:'2-g',ch:2,name:'Glide Like a Bird',story:"Dad takes the pedals off so Leo can learn the hardest part first: balance. Push with your feet, then lift them up and glide!",th:'street',seed:61,len:175,par:80,tw:0,bal:1,glide:1,brake:0,dog:0,dad:0,coach:1,s3:'glide',gust:.25,
+ f:[['say',.5,'dad','No pedals today. Just push with your feet!'],['skill',2],['row',8,5],['say',14,'dad','Push, push… now lift your feet up!'],['row',22,6],['hill',40,30,.7],['say',57,'dad','Wheee! Feel that glide?'],['row',58,6],['bump',80],['row',90,6],['say',100,'dad','Wobbly is normal. Keep trying!'],['hill',110,34,.9],['row',128,6],['say',146,'dad','Longer glides now. You are getting it!'],['row',150,6],['say',163,'mia','Leo is gliding!']]},
+{id:'2-1',ch:2,name:"Dad's Got You",story:'Pedals back on, no training wheels. Dad holds the seat while Leo pedals and balances.',th:'street',seed:41,len:250,par:52,tw:0,bal:1,brake:1,dog:0,dad:1,s3:'nofall',gust:.8,
+ f:[['say',1,'dad',"I've got you, Leo. Just pedal!"],['tip',4,'balance'],['row',14,6],['say',48,'dad','Eyes ahead, not down!'],['bump',62],['row',70,6],['puddle',92,2.6],['ramp',118,.35],['row',132,6],['say',142,'dad',"You're doing great!"],['hill',152,26,1.2],['row',156,7],['bump',192],['row',200,6],['say',222,'dad','Almost there!']]},
 {id:'2-2',ch:2,name:'Dad Let Go',story:'Dad is holding the seat, just like yesterday. Or is he?',th:'gold',seed:53,len:310,par:64,tw:0,bal:1,brake:1,dog:0,dad:1,s3:'nofall',gust:.9,
  f:[['say',1.5,'dad',"Ready? I'm holding on!"],['row',12,6],['bump',36],['row',44,6],['say',52,'dad','Keep pedalling… steady…'],['row',64,7],['dadgo',82],['row',90,6],['reveal',116],['say',124,'leo',"I'm doing it!"],['row',136,6],['puddle',156,2.6],['hill',170,26,1.3],['row',174,7],['ramp',214,.4],['row',228,6],['bump',248],['bump',251],['row',262,7],['say',296,'mia','Leo! You did it!']]},
+{id:'2-s',ch:2,name:'Start and Stop',story:'Riding alone means starting and stopping alone. Stop in each chalk box, put a foot down, then push off again!',th:'street',seed:59,len:270,par:62,tw:0,bal:1,brake:1,dog:0,dad:0,s3:'stops',gust:.8,
+ f:[['say',1,'leo','Foot down… push off… go!'],['tip',0,'pushoff'],['row',10,6],['tip',30,'stopbox'],['stopbox',44,3.4],['row',54,6],['bump',72],['row',80,6],['stopbox',100,3.2],['row',110,6],['puddle',126,2.6],['hill',140,24,1.1],['row',144,7],['stopbox',180,3],['row',190,6],['ramp',206,.38],['row',220,6],['tip',236,'stop'],['stop',252,3.2]]},
 {id:'2-3',ch:2,name:'Slow and Steady',story:'Real riders can go slow too. Ride carefully through the chalk lanes, then stop on the line.',th:'dusk',seed:67,len:256,par:64,tw:0,bal:1,brake:1,dog:0,dad:0,s3:'stop',gust:.9,
  f:[['say',2,'leo','Slow is harder than fast…'],['row',10,6],['tip',38,'slow'],['slow',48,12],['row',66,6],['bump',80],['ramp',96,.45],['row',110,6],['puddle',124,2.6],['slow',140,14],['row',162,7],['hill',172,24,1.2],['ramp',204,.48],['row',218,6],['tip',230,'stop'],['stop',246,3.2]]}
 ];
@@ -456,6 +460,9 @@ const TIPS={
  rhythm:()=>`Keep a steady beat to build <b>rhythm ×2, ×3…</b> More rhythm, more points!`,
  ramp:()=>`Ramp ahead! Go fast to fly and grab the floating marbles.`,
  brake:()=>`Mom's flowers ahead! Hold ${kc(K.B)} to brake. Stay under 11 km/h.`,
+ glide:()=>`Tap ${kc(K.L)} or ${kc(K.R)} to push with your feet. Stop tapping to lift your feet and <b>glide</b>. Keep the needle green!`,
+ pushoff:()=>`Starting is wobbly! Pedal quickly from a stop. Speed makes balancing easier.`,
+ stopbox:()=>`STOP box ahead! Brake with ${kc(K.B)} and stop inside it. Leo puts a foot down, then pedal off again.`,
  wobble:()=>`Only one training wheel left! If Leo tips, tap ${kc(K.A)} or ${kc(K.D)} to straighten up.`,
  balance:()=>`Keep the needle in the green. Tap ${kc(K.A)} or ${kc(K.D)} to push it back.`,
  slow:()=>`Slow lane: stay between 2 and 9 km/h without stopping. Balancing is trickier when slow!`,
@@ -611,7 +618,7 @@ function build(def){
   if(t==='row')addRow(x,f[2],'gem');
   else if(t==='puddle')lv.zones.push({t,x,w:f[2]});
   else if(t==='garden'){const fl=[];for(let k=0;k<f[2]*2.2;k++)fl.push({x:x+.3+k*(f[2]-.6)/(f[2]*2.2),c:Math.floor(hash(k+x*7)*5),h:.22+hash(k*3+x)*.16,b:0});lv.zones.push({t,x,w:f[2],fl})}
-  else if(t==='slow')lv.zones.push({t,x,w:f[2]});
+  else if(t==='slow'||t==='stopbox')lv.zones.push({t,x,w:f[2]});
   else if(t==='stop')lv.stop={x,w:f[2]};
   else if(['say','tip','skill','wheeloff','dadgo','reveal'].includes(t))lv.ev.push({t,x,a:f[2],b:f[3]});
  }
@@ -673,7 +680,7 @@ function ePrune(){const cut=B.x-40,f=a=>{let i=0;while(i<a.length&&(a[i].x+(a[i]
 const B={x:0,y:0,v:0,ang:0,air:0,vx:0,vy:0,airT:0,crank:0,crankT:0,b:0,bv:0,wa:0,ramp:0};
 let mode='title',demo=true,endless=false,timeAcc=0,tNow=0,last=performance.now();
 let sRide=0,sGem=0,sBonus=0,combo=0,lastFoot=-1,lastPT=0,lastInt=.4,pedals=0,gemsGot=0,gemStreak=0,gemStreakT=0,falls=0,time=0,trampled=0,stopRes=null;
-let tw=0,bal=false,dadHold=0,dadRel=false,dadX=0,dadV=0,dadCheer=0,dogX=0,steadyT=0,peakB=0,slowT=0,protect=0;
+let kickT=-9,glideT=0,glideBest=0,glideAnn=0,stopsOk=0,tw=0,bal=false,dadHold=0,dadRel=false,dadX=0,dadV=0,dadCheer=0,dogX=0,steadyT=0,peakB=0,slowT=0,protect=0;
 let evI=0,cpX=0,once={},bubbles=[],parts=[],floats=[],shake=0,fade=0,letter=0,cut=null,finT=0,crashT=0,crashCause=null,looseWheel=null,tipT=0,tipUntil=null;
 let camX=0,camY=0,Z=60,BASE=60,W=0,H=0,DPR=1,windNow=0;
 let R={},pw={mag:0,tur:0,shd:0},contUses=0,contT=0,startX=1,recordShown=false,lastMult=1,stat={spd:0,stab:0,hop:0};
@@ -687,7 +694,7 @@ addEventListener('resize',resize);
 
 function resetRun(){
  Object.assign(B,{x:1,y:g(1),v:0,ang:0,air:0,vx:0,vy:0,airT:0,crank:0,crankT:0,b:0,bv:0,wa:0,ramp:0});
- sRide=sGem=sBonus=0;combo=0;lastFoot=-1;lastInt=.4;pedals=0;gemsGot=0;falls=0;time=0;trampled=0;stopRes=null;gemStreak=0;
+ sRide=sGem=sBonus=0;combo=0;lastFoot=-1;lastInt=.4;pedals=0;gemsGot=0;falls=0;time=0;trampled=0;stopRes=null;kickT=-9;glideT=0;glideBest=0;glideAnn=0;stopsOk=0;gemStreak=0;
  steadyT=0;peakB=0;slowT=0;protect=0;evI=0;cpX=1;once={};bubbles=[];parts=[];floats=[];shake=0;letter=0;cut=null;finT=0;looseWheel=null;hideTip();
  pw={mag:0,tur:0,shd:0};R={dist:0,coins:0,hops:0,jumps:0,x5:0,close:0,power:0,zone:0};contUses=0;recordShown=false;lastMult=1;windNow=0;
  const bk=curBike();stat={spd:bk.spd,stab:bk.stab,hop:bk.hop};
@@ -709,6 +716,7 @@ function pedal(side){
  if(mode!=='play'||cut)return;
  audio();
  const pad=side?$('pR'):$('pL');pad.classList.add('dn');setTimeout(()=>pad.classList.remove('dn'),90);
+ if(L.glide){if(!B.air)B.v+=.55*(1-B.v/3.4);kickT=tNow;pedals++;lastPT=tNow;sfx.pedal();vib(6);if(bal)B.bv+=(Math.random()-.5)*.12;return}
  if(side===lastFoot){combo=Math.max(0,combo-4);sfx.bad();vib(30);if(bal)B.bv+=(side?1:-1)*.45;addFloat(B.x+.4,B.y+1.9,'Other foot!','#ff4d4d',.8);return}
  const dtp=tNow-lastPT;lastFoot=side;lastPT=tNow;pedals++;
  if(dtp<.65&&dtp>.1&&Math.abs(dtp-lastInt)/lastInt<.38)combo++;else if(dtp>=.65)combo=Math.max(0,combo-3);
@@ -811,8 +819,8 @@ function sim(dt){
  if(bal&&mode!=='crash'&&mode!=='cont'){
   if(!B.air){
    const s=Math.min(B.v,8)/8,iv=playing?(inp.r-inp.l):0;
-   let acc=((2.3-1.6*s)*B.b+gustF(tNow)*(.5+.7*(1-s)))*(1-stat.stab)+iv*5.2-1.5*B.bv+windNow*1.7*(1-stat.stab);
-   const hold=Math.max(dadHold*(L.id==='2-1'?.85:1),protect,(mode==='finish'||mode==='res'||mode==='eres'||cut)?1:0,demo?1:0,pw.tur>0?1:0);
+   let acc=((2.3-1.6*s)*B.b*(L.glide?.7:1)+gustF(tNow)*(.5+.7*(1-s)))*(1-stat.stab)+iv*5.2-1.5*B.bv+windNow*1.7*(1-stat.stab);
+   const hold=Math.max(dadHold*(L.id==='2-1'?.85:1),L.glide&&tNow-kickT<.55?.75:0,protect,(mode==='finish'||mode==='res'||mode==='eres'||cut)?1:0,demo?1:0,pw.tur>0?1:0);
    acc+=hold*(-13*B.b-3.5*B.bv);
    B.bv+=acc*dt;B.b+=B.bv*dt;
    if(B.v<.35){B.b*=1-dt*4;B.bv*=1-dt*6}
@@ -863,6 +871,10 @@ function gameLogic(dt){
  for(const c of LV.cps)if(!c.ok&&B.x>=c.x){c.ok=1;cpX=c.x;sfx.cp();addFloat(c.x,g(c.x)+2.2,'Checkpoint','#22a53a',.9);const el=document.querySelector('#prog .cp[data-x="'+c.x+'"]');if(el)el.classList.add('ok')}
  tipTick(dt);
  if(mode==='play'){
+  if(L.glide){if(tNow-kickT>.55&&B.v>.7&&!B.air){glideT+=dt;glideBest=Math.max(glideBest,glideT);const sec=Math.floor(glideT);if(sec>=2&&sec>glideAnn){glideAnn=sec;const p=sec*20;sBonus+=p;addFloat(B.x+.2,B.y+2.1,'Glide '+sec+'s! +'+p,'#2a7fe0',1.1);sfx.click();vib(10);if(sec===3&&!once.g3){once.g3=1;say('dad','Look at you glide!',2.2)}}}else{glideT=0;glideAnn=0}}
+  for(const z of LV.zones){if(z.t!=='stopbox'||z.done)continue;
+   if(B.v<.05&&!B.air&&B.x>=z.x-.3&&B.x<=z.x+z.w+.3){z.done=1;if(B.x>=z.x&&B.x<=z.x+z.w){stopsOk++;hideTip();bonus(150,'Foot down!');say('leo',stopsOk>1?'And push off!':'Foot down. Now push off!',2)}else addFloat(B.x,B.y+2,'Close!','#ff8a00',.9)}
+   else if(B.x>z.x+z.w+.6){z.done=1;addFloat(B.x,B.y+2,'Missed the stop!','#ff4d4d',1);sfx.bad()}}
   if(LV.stop){const s=LV.stop,c=B.x;
    if(B.v<.05&&c>=s.x-.3&&c<=s.x+s.w+.3&&!B.air){const off=Math.abs(c-(s.x+s.w/2))/(s.w/2);const inside=c>=s.x&&c<=s.x+s.w;stopRes={inside,pts:inside?Math.round(300-150*Math.min(1,off)):0};if(inside)bonus(stopRes.pts,'Perfect stop!');else addFloat(B.x,B.y+2,'Close!','#ff8a00');finish()}
    else if(B.x>=LV.fin){stopRes={inside:false,pts:0};addFloat(B.x,B.y+2,'Missed the box!','#ff4d4d');finish()}}
@@ -884,6 +896,7 @@ function bumpsAndZones(){
   }
   if(!ins&&z.in&&B.x>=z.x+z.w){z.in=0;if(z.t==='garden'&&z.ok)bonus(60,'Careful riding!',z.x+z.w);if(z.t==='slow'&&z.ok)bonus(150,'Slow and steady!',z.x+z.w);if(z.t==='school'&&z.ok){bonus(100,'Safe rider!',z.x+z.w);R.zone++}}
   if((z.t==='garden'||z.t==='slow'||z.t==='school')&&B.x>z.x-14&&B.x<z.x+z.w)chip=z;
+  if(z.t==='stopbox'&&!z.done&&B.x>z.x-14&&B.x<z.x+z.w+.6)chip={t:'stop',x:z.x};
   if(z.t==='school'&&B.x>z.x-14&&B.x<z.x&&!save.seen.school){save.seen.school=1;showTip('school')}
   if(z.t==='gapsign'&&B.x>z.x-4&&!save.seen.gap){save.seen.gap=1;showTip('gap')}
  }
@@ -928,7 +941,8 @@ function crash(cause,obj){if(mode!=='play')return;mode='crash';crashT=0;crashCau
 function respawn(){
  mode='play';const x=Math.max(1,cpX);Object.assign(B,{x,y:g(x),v:0,ang:Math.atan(slope(x)),air:0,b:0,bv:0});protect=1.4;fade=1;combo=0;lastFoot=-1;peakB=0;
  evI=0;while(evI<LV.ev.length&&LV.ev[evI].x<=x)evI++;
- for(const z of LV.zones)if(z.x+z.w>x){z.in=0;z.ok=1}
+ for(const z of LV.zones)if(z.x+z.w>x){z.in=0;z.ok=1;if(z.t==='stopbox'&&z.done&&z.x>x){z.done=0}}
+ if(L.ch===2&&(L.coach||L.dad&&!dadRel))say('dad',['Everyone falls when learning. Up you get!','Balance takes time. Try again!',"That's how we learn. Again!",'Small wobbles are okay. Keep going!'][falls%4],2.6);
  if(L.dad){if(!dadRel){dadHold=1;dadX=B.x-.65}else{dadX=B.x-3;dadV=0}}
  if(L.coach){dadX=B.x-1.15;dadV=0}
  camX=B.x+(W/Z)*.2;
@@ -953,33 +967,34 @@ const ART=[
  `<svg class="art" viewBox="0 0 320 100" aria-hidden="true"><defs><linearGradient id="a1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#47b3ee"/><stop offset="1" stop-color="#d9f3ff"/></linearGradient></defs><rect width="320" height="100" fill="url(#a1)"/><circle cx="262" cy="24" r="14" fill="#fff4c2"/><path d="M0 64 Q80 40 160 58 T320 52 V100 H0z" fill="#9ad596"/><g fill="#fff">${Array.from({length:22},(_,i)=>`<path d="M${i*15+2} 78 v-14 l4 -5 l4 5 v14z"/>`).join('')}</g><rect y="74" width="320" height="4" fill="#fff"/><path d="M0 80 Q160 74 320 82 V100 H0z" fill="#69cf4c"/></svg>`,
  `<svg class="art" viewBox="0 0 320 100" aria-hidden="true"><defs><linearGradient id="a2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5f8fd4"/><stop offset=".7" stop-color="#f3b07c"/><stop offset="1" stop-color="#ffe3a6"/></linearGradient></defs><rect width="320" height="100" fill="url(#a2)"/><circle cx="250" cy="58" r="18" fill="#ffd27a"/><g fill="#c58f80">${[0,1,2,3,4,5].map(i=>`<rect x="${i*56}" y="${36+(i%2)*10}" width="44" height="50"/><path d="M${i*56-4} ${36+(i%2)*10} l26 -18 l26 18z"/>`).join('')}</g><rect y="78" width="320" height="8" fill="#ddd6cb"/><rect y="86" width="320" height="14" fill="#545b6b"/></svg>`
 ];
-const CHN=['Training Wheels','The Balance'],CHD=['The backyard: Dad teaches pedals, brakes… and a big surprise.','The street: Dad holds the seat… for now.'];
-function unlocked(i){return i===0||!!(save.lv[LEVELS[i-1].id]&&save.lv[LEVELS[i-1].id].done)}
+const CHN=['Training Wheels','The Balance'],CHD=['The backyard: Dad teaches pedals, brakes… and a big surprise.','Balance takes time: glide, Dad holds on, then ride alone.'];
+function unlocked(i){return i===0||!!(save.lv[LEVELS[i-1].id]&&save.lv[LEVELS[i-1].id].done)||!!(save.lv[LEVELS[i].id]&&save.lv[LEVELS[i].id].done)}
+const lvNum=l=>LEVELS.filter(x=>x.ch===l.ch).indexOf(l)+1;
 const endlessOpen=()=>!!(save.lv['2-2']&&save.lv['2-2'].done);
 function hudShow(on){$('hud').classList.toggle('on',on);$('pads').classList.toggle('on',on);if(!on){hudChip(null);hideTip()}}
 function showTitle(){
  if(!demo)toDemo();mode='title';scr('title');hudShow(false);setSong('title');
  $('tcoins').textContent=num(save.coins);$('tlv').textContent='Lv '+save.lvl;$('txp').style.width=(save.xp/need(save.lvl)*100)+'%';
- let st=0;for(const k in save.lv)st+=save.lv[k].stars||0;$('sStars').textContent=st+' / 18 stars';
+ let st=0;for(const k in save.lv)st+=save.lv[k].stars||0;$('sStars').textContent=st+' / '+LEVELS.length*3+' stars';
  $('eLock').textContent=endlessOpen()?(save.best.dist?'Best '+num(save.best.dist)+' m':'Ride forever!'):'Finish "Dad Let Go" to unlock';
  $('bEnd').classList.toggle('alt',!endlessOpen());$('bEnd').classList.toggle('go',endlessOpen());
 }
 function showMap(){
  mode='map';scr('map');hudShow(false);setSong('title');
  let tot=0;
- $('chs').innerHTML=[1,2].map(c=>`<div class="ch">${ART[c-1]}<div class="chb"><h3>Chapter ${c}: ${CHN[c-1]}</h3><p>${CHD[c-1]}</p>${LEVELS.map((l,i)=>{if(l.ch!==c)return'';const s=save.lv[l.id]||{},st=s.stars||0;tot+=st;const ok=unlocked(i);return`<button class="lvl" data-i="${i}" ${ok?'':'disabled'}><span class="n">${ok?l.id.split('-')[1]:'<svg width="18" height="18" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2.5" fill="#8a95ad"/><path d="M8 10V7a4 4 0 0 1 8 0v3" stroke="#8a95ad" stroke-width="2.6" fill="none"/></svg>'}</span><span><b>${l.name}</b><small>${s.best?'Best '+num(s.best):ok?'New!':'Finish the level before'}</small></span><span class="st">${[0,1,2].map(k=>STAR(k<st)).join('')}</span></button>`}).join('')}</div></div>`).join('');
- $('tot').textContent=tot+' / 18';
+ $('chs').innerHTML=[1,2].map(c=>`<div class="ch">${ART[c-1]}<div class="chb"><h3>Chapter ${c}: ${CHN[c-1]}</h3><p>${CHD[c-1]}</p>${LEVELS.map((l,i)=>{if(l.ch!==c)return'';const s=save.lv[l.id]||{},st=s.stars||0;tot+=st;const ok=unlocked(i);return`<button class="lvl" data-i="${i}" ${ok?'':'disabled'}><span class="n">${ok?lvNum(l):'<svg width="18" height="18" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2.5" fill="#8a95ad"/><path d="M8 10V7a4 4 0 0 1 8 0v3" stroke="#8a95ad" stroke-width="2.6" fill="none"/></svg>'}</span><span><b>${l.name}</b><small>${s.best?'Best '+num(s.best):ok?'New!':'Finish the level before'}</small></span><span class="st">${[0,1,2].map(k=>STAR(k<st)).join('')}</span></button>`}).join('')}</div></div>`).join('');
+ $('tot').textContent=tot+' / '+LEVELS.length*3;
  document.querySelectorAll('.lvl').forEach(b=>b.onclick=()=>{sfx.click();showIntro(+b.dataset.i)});
 }
-function goals(def,lv){const g3={gems:`Collect ${needGems(lv)} of ${lv.gems.length} marbles`,flowers:"Don't trample Mom's flowers",nofall:'Ride without falling',stop:'Stop inside the chalk box'}[def.s3];return['Reach the finish','Finish in under '+fmt(def.par),g3]}
+function goals(def,lv){const g3={gems:`Collect ${needGems(lv)} of ${lv.gems.length} marbles`,flowers:"Don't trample Mom's flowers",nofall:'Ride without falling',stop:'Stop inside the chalk box',glide:'Glide for 3 seconds with feet up',stops:'Stop inside every chalk box'}[def.s3];return['Reach the finish','Finish in under '+fmt(def.par),g3]}
 const needGems=lv=>Math.ceil(lv.gems.length*.8);
 let curI=0;
 function showIntro(i){
  curI=i;const def=LEVELS[i];loadLevel(def,false);mode='intro';scr('intro');hudShow(false);
- $('ich').textContent=`Chapter ${def.ch}, level ${def.id.split('-')[1]}`;$('iname').textContent=def.name;$('istory').textContent=def.story;
+ $('ich').textContent=`Chapter ${def.ch}, level ${lvNum(def)}`;$('iname').textContent=def.name;$('istory').textContent=def.story;
  const got=(save.lv[def.id]||{}).got||[0,0,0];
  $('igoals').innerHTML=goals(def,LV).map((t,k)=>`<li class="${got[k]?'got':''}">${STAR(got[k],22)}${t}</li>`).join('');
- const c=[`<span>Pedal ${kc(K.L)}${kc(K.R)}</span>`];
+ const c=[`<span>${def.glide?'Push':'Pedal'} ${kc(K.L)}${kc(K.R)}</span>`];
  if(def.brake)c.push(`<span class="${def.id==='1-2'?'new':''}">Brake ${kc(K.B)}</span>`);
  if(def.bal||def.id==='1-3')c.push(`<span class="${def.id==='1-3'?'new':''}">Balance ${kc(K.A)}${kc(K.D)}</span>`);
  $('ictl').innerHTML=c.join('');
@@ -989,12 +1004,12 @@ let pausedFrom='play';
 function pauseGame(){if(mode!=='play'&&mode!=='crash')return;pausedFrom=mode;mode='pause';scr('pause');for(const k of ['l','r','brk'])press(k,0);
  $('pms').hidden=!endless;if(endless)$('pms').innerHTML=msHTML(save.missions,true);$('psnd').textContent=save.sound||save.music?'Sound on':'Sound off'}
 function resumeGame(){mode=pausedFrom;scr(null)}
-function showSkill(){$('pA').hidden=$('pD').hidden=false;mode='skill';scr('skill');$('skillP').innerHTML=`The needle shows which way Leo is tipping. Tap ${kc(K.A)} or ${kc(K.D)} to push it back to the green. Going faster makes balancing easier.`}
+function showSkill(){$('pA').hidden=$('pD').hidden=false;mode='skill';scr('skill');$('skillP').innerHTML=L.glide?`Lift your feet and the bike starts to tip. The needle shows which way. Tap ${kc(K.A)} or ${kc(K.D)} to bring it back to the green. Push with your feet any time to steady yourself.`:`The needle shows which way Leo is tipping. Tap ${kc(K.A)} or ${kc(K.D)} to push it back to the green. Going faster makes balancing easier.`}
 function showResults(){
  mode='res';hudShow(false);
  const timeB=Math.max(0,Math.round((L.par-time)*15)),noFall=L.bal||L.id==='1-3'?(falls===0?200:0):0;
  const t=total()+timeB+noFall;
- const s3={gems:gemsGot>=needGems(LV),flowers:trampled===0,nofall:falls===0,stop:!!(stopRes&&stopRes.inside)}[L.s3];
+ const s3={gems:gemsGot>=needGems(LV),flowers:trampled===0,nofall:falls===0,stop:!!(stopRes&&stopRes.inside),glide:glideBest>=3,stops:!!(stopRes&&stopRes.inside)&&stopsOk>=LV.zones.filter(z=>z.t==='stopbox').length}[L.s3];
  const got=[1,time<=L.par?1:0,s3?1:0],stars=got[0]+got[1]+got[2];
  const prev=save.lv[L.id]||{},isBest=!prev.best||t>prev.best,newStars=Math.max(0,stars-(prev.stars||0)),coins=gemsGot+newStars*30;
  const wasOpen=endlessOpen();
@@ -1107,7 +1122,7 @@ $('restart').onclick=()=>{sfx.click();if(endless)startEndless();else startLevel(
 $('quit').onclick=()=>{sfx.click();if(endless){endRun()}else{toDemo();showMap()}};
 $('psnd').onclick=()=>{const on=!(save.sound||save.music);save.sound=save.music=on;audio();applyAudio();persist();$('psnd').textContent=on?'Sound on':'Sound off'};
 $('pz').onclick=()=>pauseGame();
-$('skillGo').onclick=()=>{sfx.click();mode='play';scr(null);showTip('balance')};
+$('skillGo').onclick=()=>{sfx.click();mode='play';scr(null);showTip(L.glide?'glide':'balance')};
 $('rmap').onclick=()=>{sfx.click();toDemo();showMap()};
 $('rretry').onclick=()=>{sfx.click();startLevel()};
 $('rnext').onclick=()=>{sfx.click();if(curI+1<LEVELS.length)showIntro(curI+1);else showEStart()};
@@ -1125,6 +1140,7 @@ function toDemo(){loadLevel(LEVELS[0],true)}
 /* ---------- HUD ---------- */
 let hudCache={};
 function setupHud(){
+ if(TOUCH){$('lL').textContent=L.glide?'push':'left';$('lR').textContent=L.glide?'push':'right'}
  if(!L)return;
  $('pA').hidden=$('pD').hidden=!L.bal;$('pB').hidden=!L.brake;$('pH').hidden=!endless;
  $('gems').querySelector('i').className=endless?'coin':L.ch===2?'star':'';
@@ -1345,6 +1361,7 @@ function drawProps(th){
    for(const f of z.fl){const y=g(f.x),bend=f.b?1.2:Math.sin(tNow*2+f.x)*.08;const tx=f.x+Math.sin(bend)*f.h,ty=y+Math.cos(bend)*f.h*(f.b?.4:1);line(f.x,y,tx,ty,.025,'#3f9a3a');if(!f.b){for(let k=0;k<5;k++)circ(tx+Math.cos(k*TAU/5+tNow*.3)*.05,ty+Math.sin(k*TAU/5+tNow*.3)*.05,.04,FC[f.c]);circ(tx,ty,.03,'#ffb300')}}
    sign(z.x-1.2,'SLOW','#ff7eb6')}
   if(z.t==='slow'){chalkBox(z.x,z.w,'#ffffff');sign(z.x-1.2,'SLOW LANE','#59c96a')}
+  if(z.t==='stopbox'){chalkBox(z.x,z.w,'#ffe066',true);sign(z.x-1.4,'STOP','#ff4d4d')}
   if(z.t==='school'){chalkBox(z.x,z.w,'#ffe066');sign(z.x-1.2,'SCHOOL 12','#ff8a1f')}
   if(z.t==='wind'){sign(z.x-1,'WINDY','#2f8de4')}
   if(z.t==='gapsign')sign(z.x,'JUMP!','#ff4d4d');
@@ -1386,12 +1403,14 @@ function drawLeo(o){
  const sk=o.bike||curBike(),ft=o.fit||curFit(),mia=o.rider==='mia';
  const c=o.crank,BB=[-.04,.3],S=[-.2,.8],HT=[.34,.78],HB=[.38,.6],Rw=[-.46,.3],F=[.46,.3],G=[.28,.94];
  const p1=[BB[0]+Math.cos(c)*.15,BB[1]+Math.sin(c)*.15],p2=[BB[0]-Math.cos(c)*.15,BB[1]-Math.sin(c)*.15];
+ let q1=p1,q2=p2;
+ if(o.feet==='up'){const w=Math.sin(tNow*3)*.02;q1=[.32,.44+w];q2=[.25,.48-w]}else if(o.feet==='kick'){const ph=o.kph||0;q1=[.08-.5*ph,.05+Math.max(0,ph-.75)*.6];q2=[.08,.34]}else if(o.feet==='down'){q1=[.04,.03]}
  const hip=[S[0]+.03,S[1]+.09],lean=(o.brake?.05:.14)+Math.min(o.speed,8)/8*.12+(o.tur?.12:0);
  const sh=[hip[0]+.12+lean*.6,hip[1]+.38],hd=[sh[0]+.08,sh[1]+.22];
  ctx.lineCap='round';ctx.lineJoin='round';
  if(!o.noShadow){ctx.fillStyle='rgba(30,30,50,.18)';ctx.beginPath();ctx.ellipse(o.shx||0,.0,.85,.07,0,0,TAU);ctx.fill()}
  let e=ik(sh[0],sh[1],G[0],G[1],.24,.24,-1);line(sh[0],sh[1],e[0],e[1],.09,SKIND);line(e[0],e[1],G[0],G[1],.08,SKIND);
- let k=ik(hip[0],hip[1],p2[0],p2[1],.34,.34,1);line(hip[0],hip[1],k[0],k[1],.13,hexMix(ft.pa,'#000000',.15));line(k[0],k[1],p2[0],p2[1],.1,SKIND);shoe(p2,'#c23a3a');
+ let k=ik(hip[0],hip[1],q2[0],q2[1],.34,.34,1);line(hip[0],hip[1],k[0],k[1],.13,hexMix(ft.pa,'#000000',.15));line(k[0],k[1],q2[0],q2[1],.1,SKIND);shoe(q2,'#c23a3a');
  if(o.tw>=1)tWheel(-.62,.11,o.wa,.55);
  wheel(Rw[0],Rw[1],.3,o.wa);wheel(F[0],F[1],.3,o.wa);
  if(o.tw>=2)tWheel(-.6,.11,o.wa,1);
@@ -1405,8 +1424,8 @@ function drawLeo(o){
  for(let s=0;s<3;s++){ctx.strokeStyle=['#ffd23f','#4fb8f0','#ff7eb6'][s];ctx.lineWidth=.022;ctx.beginPath();ctx.moveTo(G[0]-.02,G[1]);const L2=.1+Math.min(o.speed,8)*.02;for(let t=1;t<=4;t++)ctx.lineTo(G[0]-t*L2*.25,G[1]-.02-s*.02+Math.sin(tNow*14+t+s)*.02*t);ctx.stroke()}
  ctx.strokeStyle='#5b6787';ctx.lineWidth=.015;ctx.beginPath();ctx.moveTo(BB[0],BB[1]+.09);ctx.lineTo(Rw[0],Rw[1]+.05);ctx.moveTo(BB[0],BB[1]-.09);ctx.lineTo(Rw[0],Rw[1]-.05);ctx.stroke();
  circ(BB[0],BB[1],.09,'#c4ccdb');circ(BB[0],BB[1],.05,'#8a95ad');
- line(BB[0],BB[1],p1[0],p1[1],.035,'#3d4559');line(p1[0]-.05,p1[1],p1[0]+.05,p1[1],.03,'#1d2742');
- k=ik(hip[0],hip[1],p1[0],p1[1],.34,.34,1);line(hip[0],hip[1],k[0],k[1],.14,ft.pa);line(k[0],k[1],p1[0],p1[1],.105,SKIN);shoe(p1,'#ff4d4d');
+ if(!o.nopedal){line(BB[0],BB[1],p1[0],p1[1],.035,'#3d4559');line(p1[0]-.05,p1[1],p1[0]+.05,p1[1],.03,'#1d2742')}
+ k=ik(hip[0],hip[1],q1[0],q1[1],.34,.34,1);line(hip[0],hip[1],k[0],k[1],.14,ft.pa);line(k[0],k[1],q1[0],q1[1],.105,SKIN);shoe(q1,'#ff4d4d');
  line(hip[0],hip[1]+.02,sh[0],sh[1],.24,ft.sh);line(hip[0]+.06,hip[1]+.12,sh[0]-.02,sh[1]-.04,.06,ft.shl);
  const hx=hd[0],hy=hd[1];
  if(mia){circ(hx-.2,hy-.06,.075,'#3a2416');circ(hx-.25,hy-.14,.06,'#3a2416');circ(hx-.16,hy-.01,.03,'#ff7eb6')}
@@ -1530,7 +1549,8 @@ function render(dt,rdt){
  if(mode==='crash'||mode==='cont'){const ct=mode==='cont'?2:crashT,kk=clamp(ct/.4,0,1),e=kk<1?kk*kk:1+Math.sin((ct-.4)*12)*Math.exp(-(ct-.4)*6)*.06;ctx.translate(.46,0);ctx.rotate(-e*1.35);ctx.translate(-.46,0);expr='dizzy'}
  else ctx.rotate(-B.b*.12);
  if(pw.tur>0){for(let i=0;i<5;i++){const yy=.2+i*.25;line(-.7-Math.random()*.3,yy,-1.4-Math.random()*.8,yy,.04,'rgba(255,170,60,.7)')}}
- const hd=drawLeo({crank:B.crank,wa:B.wa,tw,speed:B.v,brake:inp.brk&&mode==='play',expr,shx:B.b*.15,rider:endless?save.rider:'leo',tur:pw.tur>0});
+ const kick=L.glide&&tNow-kickT<.55,feet=L.glide?(kick?'kick':B.v>.3?'up':'down'):(bal&&!demo&&B.v<.05&&!B.air&&mode!=='crash'?'down':null);
+ const hd=drawLeo({feet,kph:clamp((tNow-kickT)/.45,0,1),nopedal:!!L.glide,crank:B.crank,wa:B.wa,tw,speed:B.v,brake:inp.brk&&mode==='play',expr,shx:B.b*.15,rider:endless?save.rider:'leo',tur:pw.tur>0});
  if(pw.shd){ctx.strokeStyle=`rgba(80,170,255,${.5+Math.sin(tNow*6)*.2})`;ctx.lineWidth=.06;ctx.fillStyle='rgba(120,190,255,.15)';ctx.beginPath();ctx.ellipse(0,.8,.95,1.05,0,0,TAU);ctx.fill();ctx.stroke()}
  ctx.restore();
  heads.leo=[B.x+Math.cos(B.ang)*hd[0]-Math.sin(B.ang)*hd[1],B.y+Math.sin(B.ang)*hd[0]+Math.cos(B.ang)*hd[1]];
