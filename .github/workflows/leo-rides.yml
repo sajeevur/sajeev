@@ -1,0 +1,33 @@
+name: Build Leo Rides APK
+on:
+  push:
+    paths: ['leo-rides/**', '.github/workflows/leo-rides.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.10.2' }
+      - name: Restore signing key
+        env: { SIGNING_KEYSTORE: '${{ secrets.SIGNING_KEYSTORE }}' }
+        run: |
+          if [ -n "$SIGNING_KEYSTORE" ]; then echo "$SIGNING_KEYSTORE" | base64 -d > leo-rides/app/release.keystore
+          else echo "::warning::SIGNING_KEYSTORE secret not set; using a throwaway key (updates won't install over old builds)"; fi
+      - run: gradle -p leo-rides :app:assembleRelease
+        env: { SIGNING_PASSWORD: '${{ secrets.SIGNING_PASSWORD }}' }
+      - run: cp leo-rides/app/build/outputs/apk/release/*.apk LeoRides.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: leo-rides-apk, path: LeoRides.apk }
+      - name: Publish release (direct download link)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: leo-rides-latest
+          name: Leo Rides (latest build)
+          make_latest: false
+          files: LeoRides.apk
