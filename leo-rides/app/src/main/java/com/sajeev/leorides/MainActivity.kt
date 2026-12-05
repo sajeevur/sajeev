@@ -16,6 +16,7 @@ import android.view.WindowManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.webkit.WebViewAssetLoader
@@ -57,6 +58,7 @@ class MainActivity : Activity() {
             setSupportZoom(false)
             builtInZoomControls = false
             textZoom = 100
+            cacheMode = WebSettings.LOAD_NO_CACHE
         }
         web.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
@@ -77,6 +79,7 @@ class MainActivity : Activity() {
             }
             v.onApplyWindowInsets(insets)
         }
+        web.clearCache(true)
         setContentView(web)
         hideBars()
         web.loadUrl("https://appassets.androidplatform.net/assets/index.html")
