@@ -438,12 +438,12 @@ const BIO=[
 const BIOLEN=650;
 const biomeAt=x=>BIO[Math.floor(Math.max(0,x)/BIOLEN)%BIO.length];
 const LEVELS=[
-{id:'1-1',ch:1,name:'First Pedals',story:"Leo's shiny new bike still has training wheels. Time to learn the pedals!",th:'yardM',seed:11,len:190,par:38,tw:2,bal:0,brake:0,dog:0,dad:0,s3:'gems',gust:0,
- f:[['say',1.5,'leo','Here I go!'],['tip',0,'pedal'],['row',9,6],['tip',22,'rhythm'],['row',27,7],['hill',40,24,1.1],['row',44,6],['tip',58,'ramp'],['ramp',68,.38],['row',82,6],['bump',94],['bump',97],['hill',106,30,1.5],['row',110,8],['ramp',136,.45],['row',150,8],['say',176,'mia','Go Leo, go!']]},
-{id:'1-2',ch:1,name:"Biscuit's Chase",story:"Biscuit wants to race! Keep up with him, but slow down past Mom's flower beds.",th:'yardN',seed:23,len:250,par:50,tw:2,bal:0,brake:1,dog:1,dad:0,s3:'flowers',gust:0,
- f:[['say',2,'dog','Woof! Woof!'],['say',7,'leo','Biscuit, wait for me!'],['row',12,6],['puddle',34,2.4],['row',40,6],['tip',45,'brake'],['garden',58,14],['row',78,6],['hill',86,24,1.3],['ramp',114,.45],['row',128,6],['puddle',140,2.6],['garden',154,16],['row',174,7],['bump',186],['bump',189],['ramp',204,.5],['row',218,7],['say',236,'mia','Biscuit is so fast!']]},
-{id:'1-3',ch:1,name:'One Wheel Off',story:'Something is rattling at the back of the bike. Hold on tight, Leo!',th:'yardL',seed:37,len:270,par:56,tw:2,bal:0,brake:1,dog:0,dad:0,s3:'nofall',gust:.55,
- f:[['say',2,'leo',"What's that rattling?"],['row',10,6],['ramp',34,.4],['row',48,5],['wheeloff',64],['row',84,6],['bump',100],['row',112,6],['puddle',130,2.4],['hill',150,26,1.3],['row',154,7],['bump',186],['bump',189],['ramp',212,.42],['row',226,7],['say',256,'mia','Only one training wheel!']]},
+{id:'1-1',ch:1,name:'First Pedals',story:"Leo's shiny new bike still has training wheels. Dad is here to teach him the pedals!",th:'yardM',seed:11,len:190,par:38,tw:2,bal:0,brake:0,dog:0,dad:0,s3:'gems',gust:0,coach:1,
+ f:[['say',.5,'dad',"Big day, Leo! I'll run with you."],['say',3,'leo','Here I go!'],['tip',0,'pedal'],['say',6,'dad','Push the pedals: left, right, left, right!'],['row',9,6],['say',20,'dad','Nice! Now keep a steady beat.'],['tip',22,'rhythm'],['row',27,7],['hill',40,24,1.1],['row',44,6],['say',55,'dad','Ramp ahead! Pedal fast and hold on!'],['tip',58,'ramp'],['ramp',68,.38],['row',82,6],['bump',94],['bump',97],['hill',106,30,1.5],['row',110,8],['ramp',136,.45],['row',150,8],['say',150,'dad',"You're a natural!"],['say',176,'mia','Go Leo, go!']]},
+{id:'1-2',ch:1,name:"Biscuit's Chase",story:"Biscuit wants to race! Keep up with him, but slow down past Mom's flower beds.",th:'yardN',seed:23,len:250,par:50,tw:2,bal:0,brake:1,dog:1,dad:0,s3:'flowers',gust:0,coach:1,
+ f:[['say',2,'dog','Woof! Woof!'],['say',7,'leo','Biscuit, wait for me!'],['row',12,6],['puddle',34,2.4],['row',40,6],['say',42,'dad',"Mom's flowers! Squeeze the brake, gently…"],['tip',45,'brake'],['garden',58,14],['row',78,6],['hill',86,24,1.3],['ramp',114,.45],['row',128,6],['puddle',140,2.6],['garden',154,16],['row',174,7],['bump',186],['bump',189],['ramp',204,.5],['row',218,7],['say',226,'dad','Great braking, Leo!'],['say',236,'mia','Biscuit is so fast!']]},
+{id:'1-3',ch:1,name:'One Wheel Off',story:'Something is rattling at the back of the bike. Hold on tight, Leo!',th:'yardL',seed:37,len:270,par:56,tw:2,bal:0,brake:1,dog:0,dad:0,s3:'nofall',gust:.55,coach:1,
+ f:[['say',2,'leo',"What's that rattling?"],['say',6,'dad','Hmm… that wheel sounds loose.'],['row',10,6],['ramp',34,.4],['row',48,5],['wheeloff',64],['row',84,6],['bump',100],['row',112,6],['puddle',130,2.4],['hill',150,26,1.3],['row',154,7],['bump',186],['bump',189],['ramp',212,.42],['row',226,7],['say',240,'dad','Tomorrow, no training wheels at all!'],['say',256,'mia','Only one training wheel!']]},
 {id:'2-1',ch:2,name:"Dad's Got You",story:'No more training wheels. Dad holds the seat while Leo learns to balance on the street.',th:'street',seed:41,len:250,par:52,tw:0,bal:1,brake:1,dog:0,dad:1,s3:'nofall',gust:.8,
  f:[['say',1,'dad',"I've got you, Leo. Just pedal!"],['skill',3],['row',14,6],['say',48,'dad','Eyes ahead, not down!'],['bump',62],['row',70,6],['puddle',92,2.6],['ramp',118,.35],['row',132,6],['say',142,'dad',"You're doing great!"],['hill',152,26,1.2],['row',156,7],['bump',192],['row',200,6],['say',222,'dad','Almost there!']]},
 {id:'2-2',ch:2,name:'Dad Let Go',story:'Dad is holding the seat, just like yesterday. Or is he?',th:'gold',seed:53,len:310,par:64,tw:0,bal:1,brake:1,dog:0,dad:1,s3:'nofall',gust:.9,
@@ -695,7 +695,7 @@ function resetRun(){
 }
 function loadLevel(def,isDemo){
  endless=false;L=def;build(def);demo=!!isDemo;resetRun();
- tw=def.tw;bal=!!def.bal;dadHold=def.dad?1:0;dadRel=false;dadX=B.x-.65;dadV=0;dadCheer=0;dogX=B.x+1.6;
+ tw=def.tw;bal=!!def.bal;dadHold=def.dad?1:0;dadRel=false;dadX=B.x-(def.coach?1.15:.65);dadV=0;dadCheer=0;dogX=B.x+1.6;
  setupHud();
 }
 function loadEndless(){
@@ -832,6 +832,7 @@ function sim(dt){
   if(dadHold>.05&&!dadRel)dadX=B.x-.65;
   else{dadV=lerp(dadV,0,dt*.8);dadX+=dadV*dt;if(dadV<.4)dadCheer+=dt}
  }
+ if(L.coach){const d=B.x-1.15-dadX;dadV=clamp(d*4,0,12);dadX+=dadV*dt;dadCheer=(mode==='finish'||mode==='res')?1:0}
  if(L.dog){const tgt=B.x+1.7+Math.sin(tNow*.6)*.9;dogX=lerp(dogX,tgt,1-Math.exp(-dt*2.2))}
  if(mode==='play'||mode==='finish'||demo)(endless?endlessLogic:gameLogic)(dt);
  if(mode==='crash'){crashT+=dt;if(crashT>1.2){if(endless)showContinue();else respawn()}}
@@ -854,7 +855,7 @@ function gameLogic(dt){
   if(e.t==='say'){say(e.a,e.b);if(e.a==='dog')sfx.woof()}
   else if(e.t==='tip'&&!once['tip'+e.a])showTip(e.a);
   else if(e.t==='skill'&&!once.sk&&!demo){once.sk=1;showSkill()}
-  else if(e.t==='wheeloff'&&!once.wo){once.wo=1;tw=1;looseWheel={x:B.x-.6,y:B.y+.11,vx:-1.2,vy:2.6,r:0,life:5};sfx.ping();vib(60);startCut('Uh oh!','A training wheel fell off!',2.1,()=>{bal=true;protect=1.4;$('pA').hidden=$('pD').hidden=false;showTip('wobble')})}
+  else if(e.t==='wheeloff'&&!once.wo){once.wo=1;tw=1;looseWheel={x:B.x-.6,y:B.y+.11,vx:-1.2,vy:2.6,r:0,life:5};sfx.ping();vib(60);startCut('Uh oh!','A training wheel fell off!',2.1,()=>{bal=true;protect=1.4;$('pA').hidden=$('pD').hidden=false;showTip('wobble');say('dad','Steady! You can do it!')})}
   else if(e.t==='dadgo'&&!once.dg){once.dg=1;dadRel=true;dadV=B.v}
   else if(e.t==='reveal'&&!once.rv){once.rv=1;sfx.swell();startCut('Dad let go…','…and Leo is riding all by himself!',3.2,()=>{bonus(500,'Riding solo!');burst(B.x+1,B.y+3,'conf',50,{s:4,cols:CONF,r:.07,life:2.2,vy:2});cheer()});say('dad','You did it, Leo!!',3)}
  }
@@ -929,6 +930,7 @@ function respawn(){
  evI=0;while(evI<LV.ev.length&&LV.ev[evI].x<=x)evI++;
  for(const z of LV.zones)if(z.x+z.w>x){z.in=0;z.ok=1}
  if(L.dad){if(!dadRel){dadHold=1;dadX=B.x-.65}else{dadX=B.x-3;dadV=0}}
+ if(L.coach){dadX=B.x-1.15;dadV=0}
  camX=B.x+(W/Z)*.2;
 }
 function finish(){mode='finish';finT=0;sfx.fan();vib(60);shake=.2;hideTip();hudChip(null);burst(LV.fin+1,g(LV.fin)+3.2,'conf',70,{s:4.5,cols:CONF,r:.07,life:2.4,vy:2});say('mia',L.s3==='stop'&&stopRes&&stopRes.inside?'Perfect stop, Leo!':'Yay, Leo!',2.4);if(L.dog)sfx.woof()}
@@ -951,7 +953,7 @@ const ART=[
  `<svg class="art" viewBox="0 0 320 100" aria-hidden="true"><defs><linearGradient id="a1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#47b3ee"/><stop offset="1" stop-color="#d9f3ff"/></linearGradient></defs><rect width="320" height="100" fill="url(#a1)"/><circle cx="262" cy="24" r="14" fill="#fff4c2"/><path d="M0 64 Q80 40 160 58 T320 52 V100 H0z" fill="#9ad596"/><g fill="#fff">${Array.from({length:22},(_,i)=>`<path d="M${i*15+2} 78 v-14 l4 -5 l4 5 v14z"/>`).join('')}</g><rect y="74" width="320" height="4" fill="#fff"/><path d="M0 80 Q160 74 320 82 V100 H0z" fill="#69cf4c"/></svg>`,
  `<svg class="art" viewBox="0 0 320 100" aria-hidden="true"><defs><linearGradient id="a2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5f8fd4"/><stop offset=".7" stop-color="#f3b07c"/><stop offset="1" stop-color="#ffe3a6"/></linearGradient></defs><rect width="320" height="100" fill="url(#a2)"/><circle cx="250" cy="58" r="18" fill="#ffd27a"/><g fill="#c58f80">${[0,1,2,3,4,5].map(i=>`<rect x="${i*56}" y="${36+(i%2)*10}" width="44" height="50"/><path d="M${i*56-4} ${36+(i%2)*10} l26 -18 l26 18z"/>`).join('')}</g><rect y="78" width="320" height="8" fill="#ddd6cb"/><rect y="86" width="320" height="14" fill="#545b6b"/></svg>`
 ];
-const CHN=['Training Wheels','The Balance'],CHD=['The backyard: pedals, brakes and a big surprise.','The street: Dad holds the seat… for now.'];
+const CHN=['Training Wheels','The Balance'],CHD=['The backyard: Dad teaches pedals, brakes… and a big surprise.','The street: Dad holds the seat… for now.'];
 function unlocked(i){return i===0||!!(save.lv[LEVELS[i-1].id]&&save.lv[LEVELS[i-1].id].done)}
 const endlessOpen=()=>!!(save.lv['2-2']&&save.lv['2-2'].done);
 function hudShow(on){$('hud').classList.toggle('on',on);$('pads').classList.toggle('on',on);if(!on){hudChip(null);hideTip()}}
@@ -1521,8 +1523,8 @@ function render(dt,rdt){
  drawGround();drawProps(bg.cur);
  worldT();
  const heads={};
- if(L.dad&&Math.abs(dadX-camX)<W/Z)heads.dad=drawDad(dadX,dadX*3.2,dadHold,dadCheer);
- if(!endless&&(mode==='finish'||mode==='res'||B.x>LV.fin-14||(L.id==='1-1'&&!demo&&B.x<12))){const mx=L.id==='1-1'&&B.x<12&&!(mode==='finish'||mode==='res')?-1.6:LV.fin+3;heads.mia=drawMia(mx)}
+ if((L.dad||L.coach)&&Math.abs(dadX-camX)<W/Z)heads.dad=drawDad(dadX,dadX*3.2,dadHold,dadCheer);
+ if(!endless&&(mode==='finish'||mode==='res'||B.x>LV.fin-14||(L.id==='1-1'&&!demo&&B.x<12))){const mx=L.id==='1-1'&&B.x<12&&!(mode==='finish'||mode==='res')?-2.7:LV.fin+3;heads.mia=drawMia(mx)}
  ctx.save();ctx.translate(B.x,B.y);ctx.rotate(B.ang);
  let expr=Math.abs(B.b)>.7?'scared':'happy';
  if(mode==='crash'||mode==='cont'){const ct=mode==='cont'?2:crashT,kk=clamp(ct/.4,0,1),e=kk<1?kk*kk:1+Math.sin((ct-.4)*12)*Math.exp(-(ct-.4)*6)*.06;ctx.translate(.46,0);ctx.rotate(-e*1.35);ctx.translate(-.46,0);expr='dizzy'}
@@ -1542,7 +1544,7 @@ function render(dt,rdt){
  if(bg.cur.dusk>.6&&bg.cur.kind==='street'){ctx.globalCompositeOperation='lighter';setL(.78,1,.25);const[c,d]=layerRange(.78,1,1);for(let i=c;i<=d;i++)if(i%9===0){const gx=i+.67,gy=3.4;const gr=ctx.createRadialGradient(gx,gy,0,gx,gy,2.2);gr.addColorStop(0,'rgba(255,220,140,.35)');gr.addColorStop(1,'rgba(255,220,140,0)');ctx.fillStyle=gr;ctx.fillRect(gx-2.2,gy-2.2,4.4,4.4)}ctx.globalCompositeOperation='source-over';screenT()}
  if(windNow&&!REDUCED){ctx.strokeStyle='rgba(255,255,255,.55)';ctx.lineWidth=2;for(let i=0;i<14;i++){const y=hash(i*5)*H*.8,x=((hash(i*9)*W+windNow*tNow*900*(.6+hash(i)))%W+W)%W;ctx.beginPath();ctx.moveTo(x,y);ctx.quadraticCurveTo(x+30,y-6,x+70,y);ctx.stroke()}}
  if((B.v>6.8||pw.tur>0)&&!REDUCED&&!demo){const a=pw.tur>0?.6:clamp((B.v-6.8)/2.5,0,1)*.5;ctx.strokeStyle=`rgba(255,255,255,${a})`;ctx.lineWidth=2;for(let i=0;i<10;i++){const y=hash(i*5+Math.floor(tNow*8))*H*.75,x=((hash(i*9)*W-tNow*1400*(.6+hash(i)))%W+W)%W;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+60+hash(i*2)*80,y);ctx.stroke()}}
- for(let i=bubbles.length-1;i>=0;i--){const b=bubbles[i];b.life-=dt;if(b.life<=0){bubbles.splice(i,1);continue}const h=heads[b.who];if(h)bubble(h[0],h[1]+(bal&&!demo&&(b.who==='leo'||b.who==='dad')?(b.who==='leo'?1.75:1.4):.3),b.text)}
+ for(let i=bubbles.length-1;i>=0;i--){const b=bubbles[i];b.life-=dt;if(b.life<=0){bubbles.splice(i,1);continue}const h=heads[b.who];if(h)bubble(h[0],h[1]+(bal&&!demo&&(b.who==='leo'||b.who==='dad'&&!L.coach)?(b.who==='leo'?1.75:1.4):.3),b.text)}
  if(!demo&&bal&&(mode==='play'||mode==='crash')&&heads.leo)gauge(heads.leo[0],heads.leo[1]+.55);
  for(let i=floats.length-1;i>=0;i--){const f=floats[i];f.life-=dt;if(f.life<=0){floats.splice(i,1);continue}const k=1-f.life/f.max,X=clamp(sx(f.x),60,W-60),Y=sy(f.y)-k*40,s=Math.round(clamp(Z*.22,15,26)*f.sz*(k<.15?.6+k/.15*.4:1));ctx.globalAlpha=f.life<.35?f.life/.35:1;ctx.font='700 '+s+'px Fredoka, sans-serif';ctx.lineWidth=5;ctx.strokeStyle='#ffffff';ctx.lineJoin='round';ctx.strokeText(f.text,X,Y);ctx.fillStyle=f.col;ctx.fillText(f.text,X,Y);ctx.globalAlpha=1}
  letter=lerp(letter,cut?1:0,1-Math.exp(-rdt*6));if(letter>.01){ctx.fillStyle='#10162a';const h=letter*H*.1;ctx.fillRect(0,0,W,h);ctx.fillRect(0,H-h,W,h)}
