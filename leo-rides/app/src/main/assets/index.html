@@ -743,7 +743,7 @@ function ePrune(){const cut=B.x-40,f=a=>{let i=0;while(i<a.length&&(a[i].x+(a[i]
 const B={x:0,y:0,v:0,ang:0,air:0,vx:0,vy:0,airT:0,crank:0,crankT:0,b:0,bv:0,wa:0,ramp:0};
 let mode='title',demo=true,endless=false,timeAcc=0,tNow=0,last=performance.now();
 let sRide=0,sGem=0,sBonus=0,combo=0,lastFoot=-1,lastPT=0,lastInt=.4,pedals=0,gemsGot=0,gemStreak=0,gemStreakT=0,falls=0,time=0,trampled=0,stopRes=null;
-let ez=0,skill=1,dadOn=true,dadT=4,dadLetT=-9,wobT=0,les=9,lesT=0,brakeHeld=0,kickT=-9,glideT=0,glideBest=0,glideAnn=0,stopsOk=0,tw=0,bal=false,dadHold=0,dadRel=false,dadX=0,dadV=0,dadCheer=0,dogX=0,steadyT=0,peakB=0,slowT=0,protect=0;
+let ez=0,skill=1,dadOn=true,dadT=4,dadLetT=-9,wobT=0,les=9,lesT=0,brakeHeld=0,kickT=-9,glideT=0,glideBest=0,glideAnn=0,stopsOk=0,tw=0,bal=false,dadHold=0,dadRel=false,dadX=0,dadV=0,dadCheer=0,dogX=0,dogV=0,dogPh=0,dogFace=1,steadyT=0,peakB=0,slowT=0,protect=0;
 let bellT=-9,evI=0,cpX=0,once={},bubbles=[],parts=[],floats=[],shake=0,fade=0,letter=0,cut=null,finT=0,crashT=0,crashCause=null,looseWheel=null,tipT=0,tipUntil=null;
 let camX=0,camY=0,Z=60,BASE=60,W=0,H=0,DPR=1,windNow=0;
 let R={},pw={mag:0,tur:0,shd:0},contUses=0,contT=0,startX=1,recordShown=false,lastMult=1,stat={spd:0,stab:0,hop:0};
@@ -765,7 +765,7 @@ function resetRun(){
 }
 function loadLevel(def,isDemo){
  endless=false;L=def;build(def);demo=!!isDemo;resetRun();
- ez=0;tw=def.tw;bal=!!def.bal;les=def.lesson?0:9;skill=def.learn===1?0:def.learn===2?.45:1;dadOn=true;dadT=4;dadLetT=-9;wobT=0;$('learn').hidden=!def.learn;dadHold=def.dad?1:0;dadRel=false;dadX=B.x-(def.coach?1.15:.65);dadV=0;dadCheer=0;dogX=B.x+1.6;
+ ez=0;tw=def.tw;bal=!!def.bal;les=def.lesson?0:9;skill=def.learn===1?0:def.learn===2?.45:1;dadOn=true;dadT=4;dadLetT=-9;wobT=0;$('learn').hidden=!def.learn;dadHold=def.dad?1:0;dadRel=false;dadX=B.x-(def.coach?1.15:.65);dadV=0;dadCheer=0;dogX=B.x+1.6;dogV=0;dogFace=1;
  setupHud();
 }
 function loadEndless(){
@@ -917,7 +917,7 @@ function sim(dt){
  }
  if(L.coach&&L.holdTo&&B.x<L.holdTo){dadHold=1;dadX=B.x-.65;dadV=B.v;dadCheer=0}
  else if(L.coach){dadHold=0;const d=B.x-1.15-dadX;dadV=clamp(d*4,0,12);dadX+=dadV*dt;dadCheer=(mode==='finish'||mode==='res')?1:0}
- if(L.dog){const tgt=B.x+1.7+Math.sin(tNow*.6)*.9;dogX=lerp(dogX,tgt,1-Math.exp(-dt*2.2))}
+ if(L.dog){const ox=dogX;if(mode==='crash'){dogX+=dogV*dt;dogV*=Math.exp(-dt*5)}else{const tgt=B.x+1.7+Math.sin(tNow*.6)*.9;dogX=lerp(dogX,tgt,1-Math.exp(-dt*2.2))}const dv=dt>0?(dogX-ox)/dt:0;dogV=mode==='crash'?dogV:lerp(dogV,dv,1-Math.exp(-dt*8));dogPh+=Math.abs(dogX-ox)*5.5;if(dogV<-.6)dogFace=-1;else if(dogV>.3)dogFace=1}
  if(mode==='play'||mode==='finish'||demo)(endless?endlessLogic:gameLogic)(dt);
  if(mode==='crash'){crashT+=dt;if(crashCause&&crashCause.cause==='tip'&&crashT>=.34&&!crashCause.hit){crashCause.hit=1;sfx.thud();vib(60);burst(B.x,g(B.x)+.05,'dust',12,{s:1.6,col:'rgba(150,135,120,.7)',r:.1,vy:.6});if(!L.learn)setTimeout(()=>say('leo',['Ouch!','Oof… I am okay.','Ow, my knee!'][falls%3],1.3),350)}if(crashT>(crashCause&&crashCause.cause==='tip'?1.9:1.2)){if(endless)showContinue();else respawn()}}
  if(mode==='finish'){finT+=dt;if(finT>2.3)showResults()}
@@ -1106,6 +1106,7 @@ function catchLeo(){falls++;skill=Math.min(1,skill+.18);B.b=Math.sign(B.b)*.45;B
  say('dad',['Whoa! Gotcha. Try again!','Oops! Everyone falls at first.','Almost! Pedal a bit faster, speed helps.','Getting better! Again!','Look ahead and keep pedalling!'][(falls-1)%5],2.6)}
 function respawn(){
  mode='play';const x=Math.max(1,cpX);Object.assign(B,{x,y:g(x),v:0,ang:Math.atan(slope(x)),air:0,b:0,bv:0});protect=1.4;fade=1;combo=0;lastFoot=-1;peakB=0;
+ if(L.dog){dogX=x+1.6;dogV=0;dogFace=1}
  evI=0;while(evI<LV.ev.length&&LV.ev[evI].x<=x)evI++;
  for(const z of LV.zones)if(z.x+z.w>x){z.in=0;z.ok=1;if(z.t==='stopbox'&&z.done&&z.x>x){z.done=0}}
  if(L.ch===2&&(L.coach||L.dad&&!dadRel))say('dad',['Everyone falls when learning. Up you get!','Balance takes time. Try again!',"That's how we learn. Again!",'Small wobbles are okay. Keep going!'][falls%4],2.6);
@@ -1646,7 +1647,7 @@ function drawDad(x,ph,holdT,cheer){
  ctx.restore();return[x+hd[0],y+hd[1]];
 }
 function drawDog(x){
- const y=g(x),ph=x*5.5;ctx.save();ctx.translate(x-.1,y);ctx.rotate(Math.atan(slope(x))*.6);const hd=dogSide(BREEDS.lab,ph,{run:1});ctx.restore();return[x-.1+hd[0],y+hd[1]+.15];
+ const y=g(x),f=dogFace,still=Math.abs(dogV)<.25;ctx.save();ctx.translate(x-.1*f,y);ctx.rotate(Math.atan(slope(x))*.6);ctx.scale(f,1);const hd=dogSide(BREEDS.lab,dogPh,still?{sit:mode==='crash'?1:0,pant:1}:{run:1});ctx.restore();return[x-.1*f+hd[0]*f,y+hd[1]+.15];
 }
 function drawMia(x){
  const fin=mode==='finish'||mode==='res';const y=g(x),j=Math.abs(Math.sin(tNow*(fin?7:3)))*(fin?.16:.05);ctx.save();ctx.translate(x,y+j);ctx.lineCap='round';ctx.lineJoin='round';
