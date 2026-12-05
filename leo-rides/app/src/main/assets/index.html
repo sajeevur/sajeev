@@ -445,7 +445,7 @@ const LEVELS=[
 {id:'1-3',ch:1,name:'One Wheel Off',story:'Something is rattling at the back of the bike. Hold on tight, Leo!',th:'yardL',seed:37,len:270,par:56,tw:2,bal:0,brake:1,dog:0,dad:0,s3:'nofall',gust:.55,
  f:[['say',2,'leo',"What's that rattling?"],['row',10,6],['ramp',34,.4],['row',48,5],['wheeloff',64],['row',84,6],['bump',100],['row',112,6],['puddle',130,2.4],['hill',150,26,1.3],['row',154,7],['bump',186],['bump',189],['ramp',212,.42],['row',226,7],['say',256,'mia','Only one training wheel!']]},
 {id:'2-1',ch:2,name:"Dad's Got You",story:'No more training wheels. Dad holds the seat while Leo learns to balance on the street.',th:'street',seed:41,len:250,par:52,tw:0,bal:1,brake:1,dog:0,dad:1,s3:'nofall',gust:.8,
- f:[['say',1,'dad',"I've got you, Leo. Just pedal!"],['tip',4,'balance'],['row',14,6],['say',48,'dad','Eyes ahead, not down!'],['bump',62],['row',70,6],['puddle',92,2.6],['ramp',118,.35],['row',132,6],['say',142,'dad',"You're doing great!"],['hill',152,26,1.2],['row',156,7],['bump',192],['row',200,6],['say',222,'dad','Almost there!']]},
+ f:[['say',1,'dad',"I've got you, Leo. Just pedal!"],['skill',3],['row',14,6],['say',48,'dad','Eyes ahead, not down!'],['bump',62],['row',70,6],['puddle',92,2.6],['ramp',118,.35],['row',132,6],['say',142,'dad',"You're doing great!"],['hill',152,26,1.2],['row',156,7],['bump',192],['row',200,6],['say',222,'dad','Almost there!']]},
 {id:'2-2',ch:2,name:'Dad Let Go',story:'Dad is holding the seat, just like yesterday. Or is he?',th:'gold',seed:53,len:310,par:64,tw:0,bal:1,brake:1,dog:0,dad:1,s3:'nofall',gust:.9,
  f:[['say',1.5,'dad',"Ready? I'm holding on!"],['row',12,6],['bump',36],['row',44,6],['say',52,'dad','Keep pedalling… steady…'],['row',64,7],['dadgo',82],['row',90,6],['reveal',116],['say',124,'leo',"I'm doing it!"],['row',136,6],['puddle',156,2.6],['hill',170,26,1.3],['row',174,7],['ramp',214,.4],['row',228,6],['bump',248],['bump',251],['row',262,7],['say',296,'mia','Leo! You did it!']]},
 {id:'2-3',ch:2,name:'Slow and Steady',story:'Real riders can go slow too. Ride carefully through the chalk lanes, then stop on the line.',th:'dusk',seed:67,len:256,par:64,tw:0,bal:1,brake:1,dog:0,dad:0,s3:'stop',gust:.9,
@@ -456,6 +456,7 @@ const TIPS={
  rhythm:()=>`Keep a steady beat to build <b>rhythm ×2, ×3…</b> More rhythm, more points!`,
  ramp:()=>`Ramp ahead! Go fast to fly and grab the floating marbles.`,
  brake:()=>`Mom's flowers ahead! Hold ${kc(K.B)} to brake. Stay under 11 km/h.`,
+ wobble:()=>`Only one training wheel left! If Leo tips, tap ${kc(K.A)} or ${kc(K.D)} to straighten up.`,
  balance:()=>`Keep the needle in the green. Tap ${kc(K.A)} or ${kc(K.D)} to push it back.`,
  slow:()=>`Slow lane: stay between 2 and 9 km/h without stopping. Balancing is trickier when slow!`,
  stop:()=>`Brake and stop inside the chalk box!`,
@@ -612,7 +613,7 @@ function build(def){
   else if(t==='garden'){const fl=[];for(let k=0;k<f[2]*2.2;k++)fl.push({x:x+.3+k*(f[2]-.6)/(f[2]*2.2),c:Math.floor(hash(k+x*7)*5),h:.22+hash(k*3+x)*.16,b:0});lv.zones.push({t,x,w:f[2],fl})}
   else if(t==='slow')lv.zones.push({t,x,w:f[2]});
   else if(t==='stop')lv.stop={x,w:f[2]};
-  else if(['say','tip','wheeloff','dadgo','reveal'].includes(t))lv.ev.push({t,x,a:f[2],b:f[3]});
+  else if(['say','tip','skill','wheeloff','dadgo','reveal'].includes(t))lv.ev.push({t,x,a:f[2],b:f[3]});
  }
  for(let x=60;x<len-25;x+=60)lv.cps.push({x,ok:0});
  lv.ev.sort((a,b)=>a.x-b.x);lv.gems.sort((a,b)=>a.x-b.x);
@@ -852,7 +853,8 @@ function gameLogic(dt){
  while(evI<LV.ev.length&&LV.ev[evI].x<=B.x){const e=LV.ev[evI++];
   if(e.t==='say'){say(e.a,e.b);if(e.a==='dog')sfx.woof()}
   else if(e.t==='tip'&&!once['tip'+e.a])showTip(e.a);
-  else if(e.t==='wheeloff'&&!once.wo){once.wo=1;tw=1;looseWheel={x:B.x-.6,y:B.y+.11,vx:-1.2,vy:2.6,r:0,life:5};sfx.ping();vib(60);startCut('Uh oh!','A training wheel fell off!',2.1,()=>{bal=true;protect=1.4;showSkill()})}
+  else if(e.t==='skill'&&!once.sk&&!demo){once.sk=1;showSkill()}
+  else if(e.t==='wheeloff'&&!once.wo){once.wo=1;tw=1;looseWheel={x:B.x-.6,y:B.y+.11,vx:-1.2,vy:2.6,r:0,life:5};sfx.ping();vib(60);startCut('Uh oh!','A training wheel fell off!',2.1,()=>{bal=true;protect=1.4;$('pA').hidden=$('pD').hidden=false;showTip('wobble')})}
   else if(e.t==='dadgo'&&!once.dg){once.dg=1;dadRel=true;dadV=B.v}
   else if(e.t==='reveal'&&!once.rv){once.rv=1;sfx.swell();startCut('Dad let go…','…and Leo is riding all by himself!',3.2,()=>{bonus(500,'Riding solo!');burst(B.x+1,B.y+3,'conf',50,{s:4,cols:CONF,r:.07,life:2.2,vy:2});cheer()});say('dad','You did it, Leo!!',3)}
  }
