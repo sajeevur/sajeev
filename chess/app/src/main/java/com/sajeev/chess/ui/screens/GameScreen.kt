@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -116,7 +117,7 @@ fun GameScreen(vm: AppViewModel) {
                 Column(Modifier.weight(1f).fillMaxHeight().padding(end = 8.dp)) {
                     GameTopBar(vm, s) { confirmResign = true }
                     Strip(vm, s, top = true, Modifier.fillMaxWidth())
-                    if (vm.settings.showEval) EvalBar(s, Modifier.fillMaxWidth().height(22.dp).padding(horizontal = 8.dp, vertical = 6.dp))
+                    if (vm.settings.showEval) EvalBar(s, Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp))
                     MoveColumn(s, Modifier.weight(1f).fillMaxWidth().padding(8.dp))
                     if (t.id == ThemeId.PIXEL) RetroMessage(s, Modifier.fillMaxWidth().padding(horizontal = 8.dp))
                     Strip(vm, s, top = false, Modifier.fillMaxWidth())
@@ -128,17 +129,17 @@ fun GameScreen(vm: AppViewModel) {
                 GameTopBar(vm, s) { confirmResign = true }
                 BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     val stripH = if (maxHeight < 560.dp) 52.dp else 64.dp
-                    val evalH = if (vm.settings.showEval) 22.dp else 0.dp
-                    val movesH = if (t.id == ThemeId.PIXEL) 84.dp else 48.dp
+                    val evalH = if (vm.settings.showEval) 24.dp else 0.dp
+                    val movesH = if (t.id == ThemeId.PIXEL) 100.dp else 48.dp
                     val size = minOf(maxWidth - 12.dp, maxHeight - stripH * 2 - evalH - movesH, 760.dp).coerceAtLeast(160.dp)
                     val movesW = maxOf(size, minOf(maxWidth, 760.dp))
                     // Board, players and moves stay together as one centred group on any height.
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Strip(vm, s, top = true, Modifier.width(size).height(stripH))
                         Board(vm, s, size)
-                        if (vm.settings.showEval) EvalBar(s, Modifier.width(size).height(evalH).padding(horizontal = 6.dp, vertical = 6.dp))
+                        if (vm.settings.showEval) EvalBar(s, Modifier.width(size).heightIn(min = evalH).padding(horizontal = 6.dp, vertical = 2.dp))
                         Strip(vm, s, top = false, Modifier.width(size).height(stripH))
-                        Column(Modifier.width(movesW).height(movesH), verticalArrangement = Arrangement.Center) {
+                        Column(Modifier.width(movesW).heightIn(min = movesH), verticalArrangement = Arrangement.Center) {
                             MoveRow(s, Modifier.fillMaxWidth().padding(horizontal = 10.dp))
                             if (t.id == ThemeId.PIXEL) RetroMessage(s, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp))
                         }
@@ -316,7 +317,7 @@ private fun EvalBar(s: GameSession, modifier: Modifier) {
         else -> String.format("%+.1f", kotlin.math.abs(e) / 100.0).replace("+", "+")
     }
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        Canvas(Modifier.weight(1f).fillMaxHeight()) {
+        Canvas(Modifier.weight(1f).height(10.dp)) {
             val h = size.height
             val r = CornerRadius(h / 2)
             drawRoundRect(Brush.horizontalGradient(topColors.ifEmpty { listOf(Color.Gray) }.let { if (it.size == 1) it + it else it }), Offset.Zero, size, r)

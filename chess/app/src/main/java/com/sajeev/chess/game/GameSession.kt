@@ -147,8 +147,9 @@ class GameSession(
     }
 
     val isOver: Boolean get() = outcome != null
-    val isHumanTurn: Boolean get() = mode == Mode.TWO_PLAYER || game.sideToMove == humanColor
-    val canUndo: Boolean get() = !isOver && game.ply > 0 && (mode == Mode.TWO_PLAYER || game.moves.any { it.color == humanColor })
+    // Read from Compose state (not the engine's Game) so the controls update as soon as a move lands.
+    val isHumanTurn: Boolean get() = mode == Mode.TWO_PLAYER || sideToMove == humanColor
+    val canUndo: Boolean get() = !isOver && sans.isNotEmpty() && (mode == Mode.TWO_PLAYER || game.moves.any { it.color == humanColor })
     val canHint: Boolean get() = mode == Mode.COMPUTER && !isOver && isHumanTurn && !thinking && !hinting
 
     /** Starts the clock ticker and lets the computer move if it is its turn. */
@@ -508,6 +509,7 @@ class GameSession(
 
     private fun refresh() {
         val pos = game.position
+        sideToMove = pos.side
         val last = game.moves.lastOrNull()
         board = BoardState(
             pieces = pos.board.copyOf(),
@@ -527,7 +529,6 @@ class GameSession(
         capturedByWhite = game.moves.filter { it.color == WHITE && it.captured != EMPTY }.map { it.captured }.sortedByDescending { PIECE_VALUE[typeOf(it)] }
         capturedByBlack = game.moves.filter { it.color == BLACK && it.captured != EMPTY }.map { it.captured }.sortedByDescending { PIECE_VALUE[typeOf(it)] }
         material = game.materialBalance()
-        sideToMove = pos.side
     }
 
     /** Re-reads display settings (legal-move dots, threats…). */

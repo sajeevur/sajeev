@@ -168,4 +168,23 @@ class ScreenshotTest {
         openGame(vm)
         shot("tablet_game_material")
     }
+
+    @Test @Config(qualifiers = "w411dp-h891dp-xxhdpi")
+    fun largeFontAfterComputerReply() {
+        org.robolectric.RuntimeEnvironment.setFontScale(1.3f)
+        val vm = vm(theme = ThemeId.MATERIAL, moves = emptyList())
+        show(vm)
+        ui { vm.startComputerGame(Level.EXTREME, com.sajeev.chess.data.SideChoice.WHITE, ClockConfig.NONE) }
+        settle()
+        ui { vm.session!!.onTap(parseSquare("b1")); vm.session!!.onTap(parseSquare("c3")) }
+        repeat(10) { Thread.sleep(400); settle(300) }
+        org.junit.Assert.assertTrue("Hint must be available after the computer replies", vm.session!!.canHint)
+        shot("large_font_after_reply")
+        ui { vm.home() }
+        shot("large_font_home")
+        ui { vm.go(Screen.NewGame(Mode.COMPUTER)) }
+        shot("large_font_newgame")
+        ui { vm.home(); vm.go(Screen.Settings) }
+        shot("large_font_settings")
+    }
 }
