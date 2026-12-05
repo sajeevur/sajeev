@@ -747,6 +747,7 @@ function pedal(side){
  if(dtp<.65&&dtp>.1&&Math.abs(dtp-lastInt)/lastInt<.38)combo++;else if(dtp>=.65)combo=Math.max(0,combo-3);
  lastInt=clamp(dtp,.12,.8);
  const m=mult();
+ if(bal&&!B.air)B.bv+=(side?.07:-.07);
  if(!B.air)B.v+=.62*(1-B.v/(9.6*(1+stat.spd)))*(1+.05*(m-1))*(1+stat.spd*.5);
  B.crankT+=Math.PI;sfx.pedal();vib(8);
  if(m>1&&combo%8===0){addFloat(B.x+.2,B.y+2,'Rhythm ×'+m+'!','#ff8a00',1.1);sfx.click()}
@@ -844,11 +845,12 @@ function sim(dt){
  if(bal&&mode!=='crash'&&mode!=='cont'){
   if(!B.air){
    const s=Math.min(B.v,8)/8,iv=playing?(inp.r-inp.l):0;
-   let acc=(L.learn&&playing?(1-skill)*2.6*(.7*Math.sin(tNow*1.7+.5)+.5*Math.sin(tNow*3.9+1)+.3*Math.sin(tNow*7.3+2)):0)+((2.3-1.6*s)*B.b*(L.glide?.7:1)+gustF(tNow)*(.5+.7*(1-s)))*(1-stat.stab)+iv*5.2-1.5*B.bv+windNow*1.7*(1-stat.stab);
+   const slow=clamp(1-B.v/1.7,0,1),coast=clamp((tNow-lastPT-1)/1.5,0,1),sway=(.7*Math.sin(tNow*1.3+2)+.5*Math.sin(tNow*3.1+.7)+.3*Math.sin(tNow*6.7));
+   let acc=(playing&&!L.glide?(.35+.55*coast)*sway*(1-stat.stab*.7):0)+(playing&&!L.glide?slow*slow*(3.4*B.b+.9*(.7*Math.sin(tNow*2.3+1)+.5*Math.sin(tNow*5.1)))*(1-stat.stab):0)+(L.learn&&playing?(1-skill)*2.6*(.7*Math.sin(tNow*1.7+.5)+.5*Math.sin(tNow*3.9+1)+.3*Math.sin(tNow*7.3+2)):0)+((2.3-1.6*s)*B.b*(L.glide?.7:1)+gustF(tNow)*(.5+.7*(1-s)))*(1-stat.stab)+iv*5.2-1.5*B.bv+windNow*1.7*(1-stat.stab);
    const hold=Math.max(dadHold*(L.learn?(wobT>0?0:.3+.3*skill):1),L.glide&&tNow-kickT<.55?.75:0,protect,(mode==='finish'||mode==='res'||mode==='eres'||cut)?1:0,demo?1:0,pw.tur>0?1:0);
    acc+=hold*(-13*B.b-3.5*B.bv);
    B.bv+=acc*dt;B.b+=B.bv*dt;
-   if(B.v<.35){B.b*=1-dt*4;B.bv*=1-dt*6}
+   if(B.v<.15&&Math.abs(B.b)<.6){B.b*=1-dt*4;B.bv*=1-dt*6}
   }
   if(tw===1&&B.b>.34){B.b=.34;if(B.bv>0)B.bv*=-.25}
   protect=Math.max(0,protect-dt*.7);wobT=Math.max(0,wobT-dt);
@@ -1650,7 +1652,7 @@ function render(dt,rdt){
  if(mode==='crash'||mode==='cont'){const ct=mode==='cont'?2:crashT,kk=clamp(ct/.4,0,1),e=kk<1?kk*kk:1+Math.sin((ct-.4)*12)*Math.exp(-(ct-.4)*6)*.06;ctx.translate(.46,0);ctx.rotate(-e*1.35);ctx.translate(-.46,0);expr='dizzy'}
  else ctx.rotate(-B.b*.12);
  if(pw.tur>0){for(let i=0;i<5;i++){const yy=.2+i*.25;line(-.7-Math.random()*.3,yy,-1.4-Math.random()*.8,yy,.04,'rgba(255,170,60,.7)')}}
- const kick=L.glide&&tNow-kickT<.55,feet=L.glide?(kick?'kick':B.v>.3?'up':'down'):(bal&&!demo&&B.v<.05&&!B.air&&mode!=='crash'?'down':null);
+ const kick=L.glide&&tNow-kickT<.55,feet=L.glide?(kick?'kick':B.v>.3?'up':'down'):(bal&&!demo&&B.v<.15&&!B.air&&mode!=='crash'?'down':null);
  const hd=drawLeo({model:endless?curModel():MODELS[0],feet,kph:clamp((tNow-kickT)/.45,0,1),nopedal:!!L.glide,crank:B.crank,wa:B.wa,tw,speed:B.v,brake:inp.brk&&mode==='play',expr,shx:B.b*.15,rider:endless?save.rider:'leo',tur:pw.tur>0});
  if(pw.shd){ctx.strokeStyle=`rgba(80,170,255,${.5+Math.sin(tNow*6)*.2})`;ctx.lineWidth=.06;ctx.fillStyle='rgba(120,190,255,.15)';ctx.beginPath();ctx.ellipse(0,.8,.95,1.05,0,0,TAU);ctx.fill();ctx.stroke()}
  ctx.restore();
