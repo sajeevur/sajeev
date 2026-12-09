@@ -2927,3 +2927,30 @@ The chat log on GitHub is updated.
 ### You · 2026-12-09 17:59 UTC
 
 One more thing when swiping to left or right move to other tabs.... Suggest
+
+---
+
+### Claude · 2026-12-09 18:00 UTC
+
+Swiping left or right on the email list now moves between tabs. It compiles and is pushed; I haven't tried it on a phone yet.
+
+**How it works**
+- **Direction:** swipe left to go to the next tab (Inbox → Sent → Spam → All mail) and right to go back. The new list slides in from that side.
+- **First and last tab:** swiping past Inbox or All mail just nudges the list a little, to show there's nothing further. It doesn't wrap around.
+- **No accidents:** only a quick, clearly sideways swipe counts. Normal scrolling, pull-down refresh and tapping a sender aren't affected.
+- **While selecting senders:** swiping does nothing, so you can't lose your selection by accident.
+- **Phone edges:** if your phone uses gesture navigation, a swipe starting right at the screen edge is Android's "back" gesture. Swipe from a bit inside the edge to change tabs.
+
+**Suggestions you could add next**
+1. **Swipe a sender row:** swipe a row left to Delete and right to Archive (Read in Sent or Spam), with a few seconds to undo. This is the biggest time-saver for clearing junk.
+2. **Swipe inside an opened email:** swipe left or right to go to the next or previous email from the same sender, without going back to the list.
+3. **Undo bar:** after Delete, Archive or Block, a small "Undo" bar for 5 seconds. This works well together with suggestion 1.
+4. **Unread count on tabs:** for example "Inbox 12", so you can see where new mail is without switching.
+
+Tell me which of these you'd like, and say "Build" for a signed APK with the tab swipe.
+
+---
+
+### You · 2026-12-09 18:02 UTC
+
+Build
