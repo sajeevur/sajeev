@@ -8,6 +8,10 @@ import android.net.Uri
 private fun BaseActivity.who(groups: List<Group>) =
     if (groups.size == 1) "“${groups[0].label}”" else BaseActivity.plural(groups.size, "sender")
 
+/** "Moved 12 emails to Trash · 2 locked emails kept" */
+fun trashed(n: Int, kept: Int) = "Moved ${BaseActivity.plural(n, "email")} to Trash" +
+    (if (kept > 0) " · ${BaseActivity.plural(kept, "locked email")} kept" else "")
+
 private fun BaseActivity.cachedCount(groups: List<Group>) = groups.sumOf { it.count }
 
 private fun BaseActivity.scanNote() =
@@ -19,8 +23,8 @@ fun BaseActivity.deleteGroups(folder: String, groups: List<Group>, byDomain: Boo
         "Delete") {
         busy("Deleting…", {
             val uids = Imap.uidsFor(this, folder, groups.map { it.key }, byDomain)
-            Imap.delete(this, folder, uids); uids.size
-        }) { n -> toast("Moved ${BaseActivity.plural(n, "email")} to Trash"); then() }
+            val kept = Imap.delete(this, folder, uids); (uids.size - kept) to kept
+        }) { (n, kept) -> toast(trashed(n, kept)); then() }
     }
 }
 
@@ -56,8 +60,8 @@ fun BaseActivity.blockGroups(folder: String, groups: List<Group>, byDomain: Bool
         Mailbox.block(this, groups.map { it.key })
         busy("Blocking…", {
             val uids = Imap.uidsFor(this, folder, groups.map { it.key }, byDomain)
-            Imap.delete(this, folder, uids); uids.size
-        }) { n -> toast("Blocked. Moved ${BaseActivity.plural(n, "email")} to Trash"); then() }
+            val kept = Imap.delete(this, folder, uids); (uids.size - kept) to kept
+        }) { (n, kept) -> toast("Blocked. " + trashed(n, kept)); then() }
     }
 }
 
@@ -96,8 +100,8 @@ fun BaseActivity.unsubscribeGroups(folder: String, groups: List<Group>, byDomain
                 .primary("Delete them", danger = true) {
                     busy("Deleting…", {
                         val uids = Imap.uidsFor(this, folder, groups.map { it.key }, byDomain)
-                        Imap.delete(this, folder, uids); uids.size
-                    }) { n -> toast("Moved ${BaseActivity.plural(n, "email")} to Trash"); then() }
+                        val kept = Imap.delete(this, folder, uids); (uids.size - kept) to kept
+                    }) { (n, kept) -> toast(trashed(n, kept)); then() }
                 }.apply { cancelable = false }.show()
         }
     }

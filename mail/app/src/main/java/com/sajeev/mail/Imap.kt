@@ -122,7 +122,8 @@ object Imap {
             ?.replace(Regex("\\s+"), "") ?: ""
         val oneClick = runCatching { m.getHeader("List-Unsubscribe-Post")?.any { it.contains("One-Click", true) } }
             .getOrNull() == true
-        return Mail(f.getUID(m), addr, name, subject, date, m.isSet(Flags.Flag.SEEN), unsub, oneClick)
+        val msgId = runCatching { (m as MimeMessage).messageID }.getOrNull()?.trim() ?: ""
+        return Mail(f.getUID(m), addr, name, subject, date, m.isSet(Flags.Flag.SEEN), unsub, oneClick, msgId)
     }
 
     class SyncResult(val total: Int, val added: Int, val autoDeleted: Int)
@@ -224,8 +225,9 @@ object Imap {
         if (key == "inbox") {
             val blocked = Mailbox.blocked(c)
             if (blocked.isNotEmpty()) {
-                val hit = cache.mails.values.filter { Mailbox.isBlocked(blocked, it.addr) }.map { it.uid }
-                if (hit.isNotEmpty()) { progress("Removing mail from blocked senders…"); delete(c, key, hit); auto = hit.size }
+                val locked = Mailbox.locked(c)
+                val hit = cache.mails.values.filter { Mailbox.isBlocked(blocked, it.addr) && it.msgId !in locked }.map { it.uid }
+                if (hit.isNotEmpty()) { progress("Removing mail from blocked senders…"); auto = hit.size - delete(c, key, hit) }
             }
         }
         return SyncResult(cache.mails.size, added, auto)
@@ -283,16 +285,31 @@ object Imap {
 
     private fun messages(f: IMAPFolder, uids: List<Long>) = f.getMessagesByUID(uids.toLongArray()).filterNotNull().toTypedArray()
 
-    /** Moves to Gmail's Trash (emptied by Gmail after 30 days). */
-    fun delete(c: Context, key: String, uids: Collection<Long>) {
+    /**
+     * Moves to Gmail's Trash (emptied by Gmail after 30 days). Locked emails are checked on the server (by
+     * Message-ID) and left alone. Returns how many were kept because they are locked.
+     */
+    fun delete(c: Context, key: String, uids: Collection<Long>): Int {
+        val locked = Mailbox.locked(c)
         val trash = findFolder(store(c), "trash")
+        val kept = HashSet<Long>()
         withFolder(c, key, Folder.READ_WRITE) { f ->
             for (chunk in uids.toList().chunked(500)) {
-                if (trash != null) { val m = messages(f, chunk); if (m.isNotEmpty()) f.moveMessages(m, f.store.getFolder(trash)) }
-                else gmailTrash(f, chunk)   // Trash/Bin hidden from IMAP: label the emails \Trash instead (Gmail extension)
+                var m = messages(f, chunk)
+                if (m.isEmpty()) continue
+                if (locked.isNotEmpty()) {
+                    f.fetch(m, FetchProfile().apply { add(UIDFolder.FetchProfileItem.UID); add(FetchProfile.Item.ENVELOPE) })
+                    val keep = m.filter { (runCatching { (it as MimeMessage).messageID }.getOrNull()?.trim() ?: "") in locked }
+                    keep.forEach { kept += f.getUID(it) }
+                    m = m.filter { it !in keep }.toTypedArray()
+                    if (m.isEmpty()) continue
+                }
+                if (trash != null) f.moveMessages(m, f.store.getFolder(trash))
+                else gmailTrash(f, m.map { f.getUID(it) })   // Trash hidden from IMAP: label the emails \Trash instead
             }
         }
-        Mailbox.remove(c, key, uids)
+        Mailbox.remove(c, key, uids.filter { it !in kept })
+        return kept.size
     }
 
     /** Gmail's own way to bin emails (works even when Trash isn't shown in IMAP): add the \Trash label. */
@@ -443,7 +460,7 @@ object Imap {
             runCatching { addrs(m.getRecipients(Message.RecipientType.TO)) }.getOrDefault(emptyList()),
             runCatching { addrs(m.getRecipients(Message.RecipientType.CC)) }.getOrDefault(emptyList()),
             fromAddr?.toUnicodeString() ?: "", inline)
-    }.also { Mailbox.setSeen(c, key, listOf(uid), true) }
+    }.also { Mailbox.setSeen(c, key, listOf(uid), true); it.messageId?.let { id -> Mailbox.setMsgId(c, key, uid, id.trim()) } }
 
     // ---- writing ----
 

@@ -31,9 +31,26 @@ class ReadActivity : BaseActivity() {
 
         header.addView(headerIcon(R.drawable.ic_back) { finish() })
         headerTitle(m.name.ifBlank { m.addr }, m.addr)
-        header.addView(headerIcon(R.drawable.ic_mail) {
-            busy("Updating…", { Imap.markRead(this, folder, listOf(uid), false) }) { toast("Marked as unread"); finish() }
-        }.apply { contentDescription = "Mark unread" })
+        fun msgId() = body?.messageId?.trim()?.ifBlank { null } ?: m.msgId
+        fun locked() = Mailbox.isLocked(this, msgId())
+        lateinit var lockChip: View
+        fun setLock(on: Boolean) {
+            val id = msgId()
+            if (id.isBlank()) { showError("Can't lock this email. It has no Message-ID."); return }
+            Mailbox.setLocked(this, id, on)
+            lockChip.visibility = if (on) View.VISIBLE else View.GONE
+            toast(if (on) "Locked. This email won't be deleted." else "Unlocked")
+        }
+        header.addView(headerIcon(R.drawable.ic_more) {
+            val p = popup(null, "")
+            p.item("Mark unread", R.drawable.ic_mail) {
+                busy("Updating…", { Imap.markRead(this, folder, listOf(uid), false) }) { toast("Marked as unread"); finish() }
+            }
+            p.item("Save as PDF", R.drawable.ic_pdf, sub = "With formatting and images") { exportPdf(m) }
+            if (locked()) p.item("Unlock", R.drawable.ic_lock_open, sub = "Allow deleting it again") { setLock(false) }
+            else p.item("Lock", R.drawable.ic_lock, sub = "Protect it from being deleted") { setLock(true) }
+            p.show()
+        }.apply { contentDescription = "More" })
 
         // ---- subject / date / small actions ----
         val top = LinearLayout(this).apply {
@@ -54,6 +71,15 @@ class ReadActivity : BaseActivity() {
             val all = Mailbox.cache(this, folder).mails.values.filter { it.addr == m.addr }
             Mailbox.groups(all, false).firstOrNull()?.let { g -> unsubscribeGroups(folder, listOf(g), false) { finish() } }
         }, lp(-2, -2, r = 8))
+        lockChip = text("Locked", 13f, cAccent, true).apply {
+            background = round(cBlueSoft, 14); setPadding(px(10), px(6), px(12), px(6))
+            setCompoundDrawablesRelativeWithIntrinsicBounds(getDrawable(R.drawable.ic_lock)!!.mutate().apply {
+                setTint(cAccent); setBounds(0, 0, px(16), px(16)) }, null, null, null)
+            compoundDrawablePadding = px(6)
+            setOnClickListener { confirm("Unlock this email?", "It can be deleted again.", "Unlock") { setLock(false) } }
+            visibility = if (locked()) View.VISIBLE else View.GONE
+        }
+        small.addView(lockChip, lp(-2, -2, r = 8))
         val images = chip("Show images") {}
         images.visibility = View.GONE
         small.addView(images, lp(-2, -2, r = 8))
@@ -128,7 +154,10 @@ class ReadActivity : BaseActivity() {
                 }, pool = reader) { uris -> ComposeActivity.open(this, "Forward", subject = re(m.subject, "Fwd:"), body = fwd, attach = uris) }
             } },
             Act(R.drawable.ic_delete, "Delete", cRed) {
-                busy("Deleting…", { Imap.delete(this, folder, listOf(uid)) }) { toast("Moved to Trash"); finish() }
+                if (locked()) showError("This email is locked. Unlock it first (⋮ → Unlock).")
+                else busy("Deleting…", { Imap.delete(this, folder, listOf(uid)) }) { kept ->
+                    if (kept > 0) showError("This email is locked. Unlock it first (⋮ → Unlock).") else { toast("Moved to Trash"); finish() }
+                }
             },
         )
         if (folder == "inbox") acts += Act(R.drawable.ic_archive, "Archive", cAccent) {
@@ -147,6 +176,7 @@ class ReadActivity : BaseActivity() {
         }, reader) { b ->
             body = b
             progress.visibility = View.GONE
+            lockChip.visibility = if (locked()) View.VISIBLE else View.GONE
             top.addView(addressBlock(m, b), 2, lp(t = 8))
             if (b.attachments.isNotEmpty()) top.addView(attachmentCards(folder, uid, b.attachments), lp(t = 10))
             // Text first (remote images left out), then again with the images once downloaded.
@@ -300,6 +330,7 @@ class ReadActivity : BaseActivity() {
             .findAll(h).map { it.groupValues[1].toInt() }.filter { it in 320..1400 }.maxOrNull()
         val screen = (resources.displayMetrics.widthPixels / resources.displayMetrics.density).toInt()
         val viewport = if (design != null && design + 24 > screen) "width=${design + 24}" else "width=device-width, initial-scale=1"
+        shown = h
         html = "<html><head><meta name=\"viewport\" content=\"$viewport\"><style>" +
             "body{margin:12px;word-wrap:break-word;overflow-wrap:break-word}" +
             "img{max-width:100% !important;height:auto !important}" +
@@ -307,5 +338,44 @@ class ReadActivity : BaseActivity() {
         web.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
     }
 
-    override fun onDestroy() { if (::web.isInitialized) web.destroy(); super.onDestroy() }
+    /** The email body as shown now (with images once they're loaded), for Save as PDF. */
+    private var shown = ""
+    private var printWeb: WebView? = null
+
+    /**
+     * Save as PDF: the email with a header (subject, from, to, cc, date) goes to Android's print screen, where
+     * "Save as PDF" keeps all the formatting and images.
+     */
+    private fun exportPdf(m: Mail) {
+        val b = body ?: run { toast("Still loading the email…"); return }
+        fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        val date = if (m.date > 0) DateFormat.getDateTimeInstance(DateFormat.LONG, DateFormat.SHORT).format(Date(m.date)) else ""
+        val row = { k: String, v: String -> if (v.isBlank()) "" else "<tr><td style=\"color:#666;padding:2px 12px 2px 0;vertical-align:top\">$k</td><td>${esc(v)}</td></tr>" }
+        val head = "<div style=\"font-family:Arial,sans-serif;font-size:12px;color:#222;border-bottom:1px solid #ccc;padding-bottom:10px;margin-bottom:16px\">" +
+            "<div style=\"font-size:18px;font-weight:bold;margin-bottom:8px\">${esc(m.subject.ifBlank { "(no subject)" })}</div><table style=\"border-collapse:collapse;font-size:12px\">" +
+            row("From", b.from.ifBlank { m.addr }) + row("To", b.to) + row("Cc", b.ccList.joinToString(", ")) + row("Date", date) + "</table></div>"
+        val page = "<html><head><meta charset=\"utf-8\"><style>body{margin:0;word-wrap:break-word;overflow-wrap:break-word}" +
+            "img{max-width:100% !important;height:auto !important}</style></head><body>$head${shown.ifEmpty { b.html }}</body></html>"
+        val name = m.subject.ifBlank { "Email" }.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), " ").trim().take(80)
+        var started = false
+        val w = WebView(this).apply {
+            settings.javaScriptEnabled = false; settings.blockNetworkLoads = true
+            settings.allowFileAccess = false; settings.allowContentAccess = false
+            webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(view: WebView, req: WebResourceRequest) = true
+                override fun onPageFinished(view: WebView, url: String?) {
+                    if (started || isDestroyed) return
+                    started = true
+                    runCatching {
+                        getSystemService(android.print.PrintManager::class.java).print(name, view.createPrintDocumentAdapter(name),
+                            android.print.PrintAttributes.Builder().setMediaSize(android.print.PrintAttributes.MediaSize.ISO_A4).build())
+                    }.onFailure { toast("Couldn't open the print screen.") }
+                }
+            }
+        }
+        printWeb = w   // keep it alive while printing
+        w.loadDataWithBaseURL(null, page, "text/html", "utf-8", null)
+    }
+
+    override fun onDestroy() { if (::web.isInitialized) web.destroy(); printWeb?.destroy(); super.onDestroy() }
 }

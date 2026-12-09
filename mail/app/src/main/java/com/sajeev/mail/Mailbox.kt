@@ -9,6 +9,8 @@ import java.io.File
 data class Mail(
     val uid: Long, val addr: String, val name: String, val subject: String, val date: Long,
     val seen: Boolean, val unsub: String, val oneClick: Boolean,
+    /** Message-ID header: the same in every folder, so a lock follows the email (blank for old cache entries). */
+    val msgId: String = "",
 )
 
 /** All emails from one sender (or one domain). */
@@ -42,7 +44,7 @@ object Mailbox {
         for (i in 0 until a.length()) {
             val m = a.getJSONArray(i)
             val mail = Mail(m.getLong(0), m.getString(1), m.getString(2), m.getString(3), m.getLong(4),
-                m.getInt(5) == 1, m.getString(6), m.getInt(7) == 1)
+                m.getInt(5) == 1, m.getString(6), m.getInt(7) == 1, m.optString(8, ""))
             map[mail.uid] = mail
         }
         Cache(o.getLong("uv"), map, o.getLong("t"), o.optInt("lim", -1), o.optLong("ms", -1))
@@ -52,7 +54,7 @@ object Mailbox {
         val cache = caches[key] ?: return
         val a = JSONArray()
         for (m in cache.mails.values) a.put(JSONArray().put(m.uid).put(m.addr).put(m.name).put(m.subject)
-            .put(m.date).put(if (m.seen) 1 else 0).put(m.unsub).put(if (m.oneClick) 1 else 0))
+            .put(m.date).put(if (m.seen) 1 else 0).put(m.unsub).put(if (m.oneClick) 1 else 0).put(m.msgId))
         val tmp = File(c.filesDir, "cache_$key.tmp")
         tmp.writeText(JSONObject().put("uv", cache.uidValidity).put("t", cache.updated)
             .put("lim", cache.limit).put("ms", cache.modseq).put("m", a).toString())
@@ -69,6 +71,13 @@ object Mailbox {
         val cache = cache(c, key); val set = uids.toHashSet()
         cache.mails = cache.mails.mapValues { (k, m) -> if (k in set && m.seen != seen) m.copy(seen = seen) else m }
         save(c, key)
+    }
+
+    /** Fill in an email's Message-ID once known (from opening it). */
+    @Synchronized fun setMsgId(c: Context, key: String, uid: Long, id: String) {
+        val cache = cache(c, key); val m = cache.mails[uid] ?: return
+        if (id.isBlank() || m.msgId == id) return
+        cache.mails = cache.mails + (uid to m.copy(msgId = id)); save(c, key)
     }
 
     @Synchronized fun clearAll(c: Context) {
@@ -154,6 +163,14 @@ object Mailbox {
     /** 0 most emails, 1 newest (default), 2 unread, 3 A–Z. */
     fun sort(c: Context) = settings(c).getInt("sort2", 1)
     fun setSort(c: Context, s: Int) { settings(c).edit().putInt("sort2", s).apply() }
+
+    /** Locked emails (by Message-ID): never deleted by this app, not even by Delete all or Block. */
+    fun locked(c: Context): Set<String> = settings(c).getStringSet("locked", emptySet())!!.toSet()
+    fun isLocked(c: Context, msgId: String) = msgId.isNotBlank() && msgId in locked(c)
+    fun setLocked(c: Context, msgId: String, on: Boolean) {
+        if (msgId.isBlank()) return
+        settings(c).edit().putStringSet("locked", if (on) locked(c) + msgId else locked(c) - msgId).apply()
+    }
 
     /** Blocked entries: "someone@x.com" for a sender, "x.com" for a whole domain. */
     fun blocked(c: Context): Set<String> = settings(c).getStringSet("blocked", emptySet())!!.toSet()

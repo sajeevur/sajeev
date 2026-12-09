@@ -112,12 +112,25 @@ class SenderActivity : BaseActivity() {
         val addrs = mails.map { it.addr }.distinct()
         if (addrs.size == 1) acts += Act(R.drawable.ic_mail, "Email", cAccent) { ComposeActivity.open(this, to = addrs[0]) }
         actions.addView(actionRow(acts), lp())
+        lockedIds = Mailbox.locked(this)
         adapter.notifyDataSetChanged()
     }
+    private var lockedIds = emptySet<String>()
 
     private fun mailMenu(m: Mail) {
         val p = popup(R.drawable.ic_mail, m.subject.ifBlank { "(no subject)" }, fmtDate(m.date))
-        p.item("Delete", R.drawable.ic_delete, color = cRed) { busy("Deleting…", { Imap.delete(this, folder, listOf(m.uid)) }) { load() } }
+        val locked = Mailbox.isLocked(this, m.msgId)
+        if (locked) p.item("Locked", R.drawable.ic_lock, sub = "Unlock it to delete") {
+            confirm("Unlock this email?", "It can be deleted again.", "Unlock") { Mailbox.setLocked(this, m.msgId, false); toast("Unlocked"); load() }
+        }
+        else p.item("Delete", R.drawable.ic_delete, color = cRed) {
+            busy("Deleting…", { Imap.delete(this, folder, listOf(m.uid)) }) { kept ->
+                if (kept > 0) showError("This email is locked. Open it and use ⋮ → Unlock first.") else load()
+            }
+        }
+        if (!locked && m.msgId.isNotBlank()) p.item("Lock", R.drawable.ic_lock, sub = "Protect it from being deleted") {
+            Mailbox.setLocked(this, m.msgId, true); toast("Locked. This email won't be deleted."); load()
+        }
         if (folder == "inbox") p.item("Archive", R.drawable.ic_archive) { busy("Archiving…", { Imap.archive(this, listOf(m.uid)) }) { load() } }
         p.item(if (m.seen) "Mark unread" else "Mark read", R.drawable.ic_done) {
             busy("Updating…", { Imap.markRead(this, folder, listOf(m.uid), !m.seen) }) { load() }
@@ -139,6 +152,7 @@ class SenderActivity : BaseActivity() {
                 col.addView(text("", 15f, cText, lines = 2)); col.addView(text("", 12.5f, cSub, lines = 1))
                 addView(col, lp(0, -2, 1f))
                 addView(text("", 12f, cSub), lp(-2, -2, l = 8))
+                addView(icon(R.drawable.ic_lock, cAccent, 16), LinearLayout.LayoutParams(px(16), px(16)).apply { leftMargin = px(6) })
             }
             val m = mails[p]
             val dot = row.getChildAt(0); val col = row.getChildAt(1) as LinearLayout
@@ -148,6 +162,7 @@ class SenderActivity : BaseActivity() {
             }
             (col.getChildAt(1) as TextView).text = if (m.name.isNotBlank()) "${m.name} · ${m.addr}" else m.addr
             (row.getChildAt(2) as TextView).text = fmtDate(m.date)
+            row.getChildAt(3).visibility = if (m.msgId in lockedIds) View.VISIBLE else View.GONE
             return row
         }
     }
