@@ -22,6 +22,7 @@ class MainActivity : BaseActivity() {
     private val selected = LinkedHashSet<String>()
     private var shown = listOf<Group>()
     private var syncing = false
+    private var scrolling = false
     private var syncMsg: String? = null
     private lateinit var loader: Loader
     /** Last refresh error for the current folder, shown in full until the next successful refresh. */
@@ -54,7 +55,7 @@ class MainActivity : BaseActivity() {
         subTitle = headerTitle("Mail", Account.email(this)).second
         // ⟳ always shows the refreshing popup straight away (even if a refresh is already running).
         header.addView(headerIcon(R.drawable.ic_refresh) {
-            if (syncing) loader.show("Refreshing", "Checking for new mail", delayMs = 0) else sync(force = true, now = true)
+            if (syncing) { quietRun = false; loader.show("Refreshing", "Checking for new mail", delayMs = 0) } else sync(force = true, now = true)
         })
         header.addView(headerIcon(R.drawable.ic_settings) { settings() })
 
@@ -98,6 +99,10 @@ class MainActivity : BaseActivity() {
                 }
             }
             setOnItemLongClickListener { _, _, pos, _ -> toggle(shown[pos].key); true }
+            setOnScrollListener(object : AbsListView.OnScrollListener {
+                override fun onScrollStateChanged(v: AbsListView?, state: Int) { scrolling = state != AbsListView.OnScrollListener.SCROLL_STATE_IDLE }
+                override fun onScroll(v: AbsListView?, a: Int, b: Int, c: Int) {}
+            })
         }
         // Empty state: icon in a soft circle, a clear title and one short line.
         empty = LinearLayout(this).apply {
@@ -122,7 +127,7 @@ class MainActivity : BaseActivity() {
             setColorSchemeColors(cAccent)
             setProgressBackgroundColorSchemeColor(cCard)
             setOnChildScrollUpCallback { _, _ -> list.canScrollVertically(-1) }
-            setOnRefreshListener { if (syncing) Unit else sync(force = true) }
+            setOnRefreshListener { if (syncing) quietRun = false else sync(force = true) }
         }
         // Compose button floating over the list.
         val listArea = FrameLayout(this)
@@ -163,8 +168,8 @@ class MainActivity : BaseActivity() {
 
         buildTabs(); buildChips(); refresh()
         Thread { Mailbox.trimAttachments(this) }.start()
-        // Opening the app only fetches if the last fetch was over 10 minutes ago.
-        syncIfStale()
+        // Opening the app: a folder never loaded loads now; otherwise a silent refresh once you're idle.
+        autoSync()
     }
 
     private var firstResume = true
@@ -174,8 +179,8 @@ class MainActivity : BaseActivity() {
         if (!::list.isInitialized) return
         refresh()
         // Coming back to the app: fetch only if the last fetch was over 10 minutes ago.
-        if (!firstResume) syncIfStale()
         firstResume = false
+        main.removeCallbacks(autoTick); main.postDelayed(autoTick, 15_000)
     }
 
     /** Back first clears a selection. */
@@ -196,7 +201,7 @@ class MainActivity : BaseActivity() {
                 setOnClickListener {
                     if (folder == k) return@setOnClickListener
                     folder = k; selected.clear(); syncError = null; sort = NEWEST; buildTabs(); buildChips(); refresh()
-                    syncIfStale()
+                    autoSync()
                 }
             }, lp(0, -2, 1f, l = 2, r = 2))
         }
@@ -249,7 +254,11 @@ class MainActivity : BaseActivity() {
     private var grouped = listOf<Group>()
     private var lockedSenders = emptySet<String>()
 
-    private fun refresh() {
+    /** [keepPlace]: after a silent refresh, keep the sender you were looking at in the same spot. */
+    private fun refresh(keepPlace: Boolean = false) {
+        val anchorPos = list.firstVisiblePosition
+        val anchorKey = if (keepPlace) shown.getOrNull(anchorPos)?.key else null
+        val anchorTop = list.getChildAt(0)?.top ?: 0
         val cache = Mailbox.cache(this, folder)
         val mailsNow = cache.mails
         if (mailsNow !== groupedFrom || groupedBy != "$folder|$byDomain") {
@@ -270,6 +279,7 @@ class MainActivity : BaseActivity() {
         val keys = groups.map { it.key }.toHashSet()
         selected.retainAll(keys)
         adapter.notifyDataSetChanged()
+        if (anchorKey != null) shown.indexOfFirst { it.key == anchorKey }.takeIf { it >= 0 }?.let { list.setSelectionFromTop(it, anchorTop) }
 
         val mails = cache.mails.size
         val (ic, tone, t, sub) = when {
@@ -308,12 +318,26 @@ class MainActivity : BaseActivity() {
     private fun toggle(key: String) { if (!selected.remove(key)) selected += key; refresh() }
 
     /**
-     * Fetches only when this folder was last fetched over [Mailbox.STALE_MS] (10 minutes) ago, or never.
-     * Pull-down and the ⟳ button always fetch.
+     * Automatic refresh: only when this folder was last fetched over [Mailbox.STALE_MS] (10 minutes) ago, and
+     * only while you're not using the screen (no touch or scroll for a few seconds). It runs silently in the
+     * background, and the list is updated once you're idle again, keeping your place. A folder that was never
+     * loaded loads at once (there is nothing to show yet). Pull-down and ⟳ always fetch, with the popup.
      */
-    private fun syncIfStale() {
-        if (System.currentTimeMillis() - Mailbox.cache(this, folder).updated > Mailbox.STALE_MS) sync()
+    private fun autoSync() {
+        if (syncing || isFinishing || isDestroyed) return
+        val cache = Mailbox.cache(this, folder)
+        if (cache.updated == 0L && cache.mails.isEmpty()) { sync(); return }
+        if (System.currentTimeMillis() - cache.updated <= Mailbox.STALE_MS) return
+        if (idleFor() < IDLE_MS || scrolling) return
+        sync(quiet = true)
     }
+
+    /** Checks every 15 seconds while the screen is open whether a silent refresh is due. */
+    private val autoTick = object : Runnable {
+        override fun run() { autoSync(); main.postDelayed(this, 15_000) }
+    }
+
+    override fun onPause() { super.onPause(); main.removeCallbacks(autoTick) }
 
     /** A failed refresh, as a modal. Hidden-folder problems get a button to Gmail's label settings. */
     private fun showSyncError(err: String) {
@@ -323,34 +347,49 @@ class MainActivity : BaseActivity() {
         } else null)
     }
 
-    private fun sync(force: Boolean = false, now: Boolean = false) {
+    /** The running refresh is a silent background one (no popup, no messages). ⟳ / pull-down make it visible. */
+    private var quietRun = false
+
+    private fun sync(force: Boolean = false, now: Boolean = false, quiet: Boolean = false) {
         if (syncing) return
-        syncing = true
+        syncing = true; quietRun = quiet
         val f = folder
         val firstLoad = Mailbox.cache(this, f).mails.isEmpty()
-        refresh()
-        // Pull-to-refresh already shows its own spinner; otherwise the animated popup.
-        if (!swipe.isRefreshing) loader.show(if (firstLoad) "Connecting to Gmail" else if (now) "Refreshing" else "Checking for new mail",
-            if (firstLoad) "The first time can take a minute for a big mailbox." else if (now) "Checking for new mail" else "",
-            delayMs = if (now) 0 else 600)
+        if (!quiet) {
+            refresh()
+            // Pull-to-refresh already shows its own spinner; otherwise the animated popup.
+            if (!swipe.isRefreshing) loader.show(if (firstLoad) "Connecting to Gmail" else if (now) "Refreshing" else "Checking for new mail",
+                if (firstLoad) "The first time can take a minute for a big mailbox." else if (now) "Checking for new mail" else "",
+                delayMs = if (now) 0 else 600)
+        }
         bg({
-            Imap.sync(this, f) { msg -> main.post { if (!isDestroyed && folder == f) loader.progress(msg.trimEnd('…')) } }
+            Imap.sync(this, f) { msg -> main.post { if (!isDestroyed && folder == f && !quietRun) loader.progress(msg.trimEnd('…')) } }
         }, { e ->
-            syncing = false; syncMsg = null; swipe.isRefreshing = false; loader.hide(); refresh()
+            val quietNow = quietRun
+            syncing = false; quietRun = false; syncMsg = null; swipe.isRefreshing = false; loader.hide()
+            if (quietNow) {
+                // Silent refresh failed: no popups; the next one (or ⟳) tries again.
+                if (folder == f) syncError = Imap.explain(e)
+                whenIdle { refresh(keepPlace = true) }
+                return@bg
+            }
+            refresh()
             if (e is GoogleAuth.NeedsConsent) { askGoogle(e) { sync(force = true) }; return@bg }
             // Only show it if you're still on the folder that failed.
             if (folder == f) {
                 syncError = Imap.explain(e); refresh()
                 if (e !is javax.mail.AuthenticationFailedException) showSyncError(syncError!!)
             }
-            else syncIfStale()
             if (e is javax.mail.AuthenticationFailedException) {
                 popup(R.drawable.ic_warning, "Sign-in failed", Imap.explain(e), cRed)
                     .secondary("Close").primary("Sign in again") { startActivity(Intent(this, LoginActivity::class.java)) }.show()
             }
         }) { r ->
-            syncing = false; syncMsg = null; if (folder == f) syncError = null; swipe.isRefreshing = false; loader.hide(); refresh()
-            if (folder != f) syncIfStale()
+            val quietNow = quietRun
+            syncing = false; quietRun = false; syncMsg = null; if (folder == f) syncError = null
+            swipe.isRefreshing = false; loader.hide()
+            if (quietNow) { whenIdle { refresh(keepPlace = true) }; return@bg }   // update the list once you're idle
+            refresh()
             val bits = mutableListOf<String>()
             if (r.added > 0 && !firstLoad) bits += plural(r.added, "new email")
             if (r.autoDeleted > 0) bits += "${plural(r.autoDeleted, "email")} from blocked senders moved to Trash"

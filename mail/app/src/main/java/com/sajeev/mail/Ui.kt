@@ -69,6 +69,19 @@ open class BaseActivity : Activity() {
         setContentView(root)
     }
 
+    /** Every touch counts as using the app: automatic refreshes wait until you've been idle a while. */
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        lastTouch = System.currentTimeMillis()
+        return super.dispatchTouchEvent(ev)
+    }
+    fun idleFor() = System.currentTimeMillis() - lastTouch
+
+    /** Runs [block] once you haven't touched the screen for [ms] (checks every second; dropped if the screen closes). */
+    fun whenIdle(ms: Long = 1500, block: () -> Unit) {
+        if (isDestroyed) return
+        if (idleFor() >= ms) block() else main.postDelayed({ whenIdle(ms, block) }, 1000)
+    }
+
     fun px(dp: Int) = (dp * resources.displayMetrics.density + 0.5f).toInt()
 
     fun text(s: CharSequence, size: Float = 15f, color: Int = cText, bold: Boolean = false, lines: Int = 0) =
@@ -343,6 +356,9 @@ open class BaseActivity : Activity() {
         val main = Handler(Looper.getMainLooper())
         const val REQ_GOOGLE = 41
         const val REQ_AUTH = 42
+        /** Automatic (silent) refreshes start only after this long without a touch. */
+        const val IDLE_MS = 8_000L
+        @Volatile private var lastTouch = 0L
         /** Until when the last fingerprint / screen-lock check counts. */
         private var authUntil = 0L
 

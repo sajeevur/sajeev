@@ -38,7 +38,7 @@ class SenderActivity : BaseActivity() {
         // ⟳ shows the refreshing popup straight away.
         header.addView(headerIcon(R.drawable.ic_refresh) {
             loader.show("Refreshing", "Checking for new mail", delayMs = 0)
-            if (!refreshing) refreshSender()
+            refreshSender()
         })
 
         val top = LinearLayout(this).apply {
@@ -72,8 +72,9 @@ class SenderActivity : BaseActivity() {
         loader = Loader(this, area)
         root.addView(area, lp(h = 0, weight = 1f))
         // Fetch this sender's emails by itself only on the first visit, or if that was over 10 minutes ago.
+        // Silently, once you stop touching the screen for a few seconds; the list updates when you're idle.
         if (Mailbox.scanLimit(this) > 0 && System.currentTimeMillis() - Mailbox.senderFetched(this, folder, key) > Mailbox.STALE_MS) {
-            swipe.isRefreshing = true; refreshSender()
+            whenIdle(IDLE_MS) { refreshSender(quiet = true) }
         }
     }
 
@@ -82,18 +83,22 @@ class SenderActivity : BaseActivity() {
     private lateinit var lockIcon: ImageView
     private var refreshing = false
 
-    private fun refreshSender() {
-        if (refreshing) return
-        refreshing = true
+    private var quietRun = false
+
+    private fun refreshSender(quiet: Boolean = false) {
+        if (refreshing) { if (!quiet) quietRun = false; return }
+        refreshing = true; quietRun = quiet
         bg({
             val r = Imap.sync(this, folder) { }
             r.added to Imap.fetchSender(this, folder, key, byDomain)
         }, { e ->
             refreshing = false; swipe.isRefreshing = false; loader.hide()
+            if (quietRun) return@bg
             if (e is GoogleAuth.NeedsConsent) askGoogle(e) { refreshSender() } else toast(Imap.explain(e))
         }) { (newMail, older) ->
             refreshing = false; swipe.isRefreshing = false; loader.hide()
             Mailbox.setSenderFetched(this, folder, key)
+            if (quietRun) { whenIdle { load() }; return@bg }
             load()
             val bits = listOfNotNull(
                 if (newMail > 0) plural(newMail, "new email") else null,
