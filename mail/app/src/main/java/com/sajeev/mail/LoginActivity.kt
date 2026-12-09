@@ -45,8 +45,10 @@ class LoginActivity : BaseActivity() {
         root.addView(scroll, lp(h = 0, weight = 1f))
 
         col.addView(View(this), lp(h = 0, weight = 1f))
-        val logo = android.widget.FrameLayout(this).apply { background = round(Color.WHITE, 30); elevation = px(10).toFloat() }
-        logo.addView(android.widget.ImageView(this).apply { setImageResource(R.drawable.ic_launcher_foreground) },
+        val logo = android.widget.FrameLayout(this).apply {
+            background = round(Color.WHITE, 30); elevation = px(10).toFloat(); setPadding(px(16), px(16), px(16), px(16))
+        }
+        logo.addView(android.widget.ImageView(this).apply { setImageResource(R.drawable.ic_logo) },
             android.widget.FrameLayout.LayoutParams(-1, -1))
         col.addView(logo, lp(px(112), px(112)))
         col.addView(text("Mail", 32f, cText, true).apply { gravity = Gravity.CENTER }, lp(-2, -2, t = 24))

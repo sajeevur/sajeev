@@ -171,10 +171,10 @@ open class BaseActivity : Activity() {
 
     /** The app's logo on a small white tile, for the top bar. */
     fun headerLogo() = android.widget.FrameLayout(this).apply {
-        background = round(Color.WHITE, 10)
-        addView(android.widget.ImageView(context).apply { setImageResource(R.drawable.ic_launcher_foreground) },
+        background = round(Color.WHITE, 11); setPadding(px(4), px(4), px(4), px(4))
+        addView(android.widget.ImageView(context).apply { setImageResource(R.drawable.ic_logo) },
             android.widget.FrameLayout.LayoutParams(-1, -1))
-        header.addView(this, LinearLayout.LayoutParams(px(36), px(36)).apply { leftMargin = px(6); rightMargin = px(12) })
+        header.addView(this, LinearLayout.LayoutParams(px(40), px(40)).apply { leftMargin = px(4); rightMargin = px(12) })
     }
 
     fun headerTitle(title: String, sub: String?): Pair<TextView, TextView> {
