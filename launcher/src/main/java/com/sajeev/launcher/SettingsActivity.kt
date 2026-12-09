@@ -1,0 +1,216 @@
+package com.sajeev.launcher
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.app.role.RoleManager
+import android.content.Intent
+import android.os.Bundle
+import android.provider.Settings
+import android.view.Gravity
+import android.view.WindowInsets
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.SeekBar
+import android.widget.Switch
+
+/** Settings, built as cards. Optionally behind fingerprint/PIN. */
+class SettingsActivity : Activity() {
+    private lateinit var list: LinearLayout
+    private var unlocked = false
+    private fun dp(v: Int) = Ui.dp(this, v)
+
+    override fun onCreate(b: Bundle?) {
+        super.onCreate(b)
+        window.setDecorFitsSystemWindows(false)
+        list = Ui.vbox(this).apply { setPadding(dp(16), 0, dp(16), dp(24)) }
+        val scroll = ScrollView(this).apply {
+            addView(list)
+            setOnApplyWindowInsetsListener { v, ins ->
+                val s = ins.getInsets(WindowInsets.Type.systemBars())
+                v.setPadding(0, s.top, 0, s.bottom); ins
+            }
+        }
+        setContentView(scroll)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (Guard.busy) return
+        if (unlocked || !P.protectSettings) { unlocked = true; render() }
+        else {
+            list.removeAllViews()
+            Guard.auth(this, "Launcher settings", onCancel0 = { finish() }) { unlocked = true; render() }
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // Ask again after leaving the screen.
+        if (P.protectSettings && !isChangingConfigurations && !Guard.busy) { unlocked = false; list.removeAllViews() }
+    }
+
+    private fun render() {
+        list.removeAllViews()
+        list.addView(Ui.text(this, "Launcher", 32f, bold = true).apply { setPadding(dp(4), dp(28), 0, dp(4)) })
+        list.addView(Ui.text(this, "Smooth, private home screen", 14f, color = 0x99FFFFFF.toInt()).apply { setPadding(dp(4), 0, 0, dp(12)) })
+
+        val rm = getSystemService(RoleManager::class.java)
+        if (!rm.isRoleHeld(RoleManager.ROLE_HOME)) {
+            list.addView(card {
+                addView(Ui.text(context, "Not your home screen yet", 17f, bold = true))
+                addView(Ui.text(context, "Make Launcher open when you press Home.", 14f, color = 0xB3FFFFFF.toInt()).apply {
+                    setPadding(0, dp(4), 0, dp(14)) })
+                addView(Ui.pill(context, "Set as default") {
+                    runCatching { startActivityForResult(rm.createRequestRoleIntent(RoleManager.ROLE_HOME), 1) }
+                        .onFailure { startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) }
+                }.apply { (layoutParams as LinearLayout.LayoutParams).gravity = Gravity.START })
+            })
+        }
+
+        section("Look")
+        list.addView(card {
+            choice("Grid columns", listOf("4", "5", "6"), P.columns - 4) { P.columns = it + 4 }
+            slider("Icon size", 42, 68, P.iconDp, { "$it dp" }) { P.iconDp = it }
+            toggle("App names under icons", null, P.labels) { P.labels = it }
+            toggle("Clock & date", null, P.clock) { P.clock = it }
+            toggle("Blur wallpaper behind app drawer",
+                if (windowManager.isCrossWindowBlurEnabled) null else "Blur is off on this phone right now (battery saver?)", P.blur) { P.blur = it }
+            slider("Drawer darkness", 0, 85, P.dim, { "$it %" }) { P.dim = it }
+            row("Wallpaper", "Change the home screen wallpaper") {
+                runCatching { startActivity(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Wallpaper")) }
+            }
+        })
+
+        section("Behaviour")
+        list.addView(card {
+            toggle("Double-tap to lock screen", "Fingerprint unlock keeps working", P.doubleTapLock) { P.doubleTapLock = it }
+            toggle("Swipe down for notifications", null, P.swipeDownShade) { P.swipeDownShade = it }
+            toggle("Open keyboard with app drawer", null, P.autoKeyboard) { P.autoKeyboard = it }
+            toggle("Vibration feedback", null, P.haptics) { P.haptics = it }
+            val on = LockService.enabled(context)
+            row("Accessibility service", if (on) "On: app lock everywhere, double-tap lock, swipe-down" else "Off: needed for app lock everywhere, double-tap lock") {
+                Actions.askService(this@SettingsActivity, "Launcher accessibility service",
+                    "It only sees which app is in front, never screen content. Nothing leaves the phone (Launcher has no internet permission).")
+            }
+        })
+
+        section("Privacy & protection")
+        list.addView(card {
+            val hiddenN = P.hidden.size; val lockedN = P.locked.size
+            row("Hidden apps", "$hiddenN hidden · also: long-press ⚙ in the app drawer") {
+                Actions.vault(this@SettingsActivity) { render() }
+            }
+            row("Locked apps", "$lockedN locked · fingerprint/PIN to open") {
+                Guard.ensureSecret(this@SettingsActivity) {
+                    Guard.auth(this@SettingsActivity, "Locked apps") {
+                        Ui.chooseApps(this@SettingsActivity, "Lock apps", P.locked) { sel ->
+                            P.putSet("locked", sel); render()
+                            if (sel.isNotEmpty() && !LockService.enabled(this@SettingsActivity))
+                                Actions.askService(this@SettingsActivity, "Lock apps everywhere",
+                                    "Locked apps ask for your fingerprint when opened from Launcher. To also cover recents, notifications and links, turn on the accessibility service.")
+                        }
+                    }
+                }
+            }
+            toggle("Protect these settings", "Fingerprint/PIN to open settings", P.protectSettings, guardOff = true) { on ->
+                if (on) Guard.ensureSecret(this@SettingsActivity) { P.protectSettings = true } else P.protectSettings = false
+            }
+            toggle("Lock home layout", "Hide add/remove/hide/lock from long-press menus", P.lockLayout, guardOff = true) { P.lockLayout = it }
+            choice("Re-lock apps", listOf("Immediately", "After 30 s", "After 1 min", "After 5 min", "At screen off"),
+                listOf(0, 30, 60, 300, 86_400).indexOf(P.relockSec).coerceAtLeast(0)) { P.relockSec = listOf(0, 30, 60, 300, 86_400)[it] }
+            row(if (P.pinHash == null) "Set Launcher PIN" else "Change Launcher PIN",
+                if (Guard.deviceSecure(context)) "Not needed: your phone lock is used" else "Used because the phone has no screen lock") {
+                if (P.pinHash == null) Guard.setPin(this@SettingsActivity) { render() }
+                else Guard.auth(this@SettingsActivity, "Change PIN") { Guard.setPin(this@SettingsActivity) { render() } }
+            }
+            val admin = Guard.adminActive(context)
+            toggle("Uninstall protection", "Stops Launcher being removed (with your hidden/locked list)", admin, guardOff = true) { on ->
+                if (on) startActivity(Guard.adminIntent(context))
+                else { Guard.dpm(context).removeActiveAdmin(Guard.admin(context)); list.postDelayed({ render() }, 400) }
+            }
+        })
+
+        section("About")
+        list.addView(card {
+            addView(Ui.text(context,
+                "No ads, no tracking, no internet permission.\n\n" +
+                "Gestures: swipe up = all apps · swipe down = notifications · double-tap = lock · long-press empty space = menu · long-press app = shortcuts & options.\n\n" +
+                "Hidden apps are hidden from the launcher only (they still appear in Android Settings → Apps).",
+                14f, color = 0xB3FFFFFF.toInt()))
+            addView(Ui.text(context, "Version " + runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull(),
+                12f, color = 0x66FFFFFF).apply { setPadding(0, dp(12), 0, 0) })
+        })
+    }
+
+    override fun onActivityResult(req: Int, res: Int, data: Intent?) { super.onActivityResult(req, res, data); render() }
+
+    // ───────────── building blocks ─────────────
+
+    private fun section(t: String) = list.addView(Ui.text(this, t.uppercase(), 12f, bold = true, color = Ui.accent(this)).apply {
+        letterSpacing = 0.1f; setPadding(dp(6), dp(22), 0, dp(8)) })
+
+    private fun card(fill: LinearLayout.() -> Unit) = Ui.vbox(this).apply {
+        background = Ui.round(context, 0xFF1B1C22.toInt(), 24)
+        setPadding(dp(18), dp(14), dp(18), dp(14))
+        fill()
+    }
+
+    private fun LinearLayout.rowBase(title: String, sub: String?): LinearLayout {
+        val texts = Ui.vbox(context).apply {
+            addView(Ui.text(context, title, 16f))
+            if (sub != null) addView(Ui.text(context, sub, 13f, color = 0x99FFFFFF.toInt()).apply { setPadding(0, dp(2), 0, 0) })
+        }
+        val r = LinearLayout(context).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(10), 0, dp(10))
+            addView(texts, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        addView(r, LinearLayout.LayoutParams(-1, -2))
+        return r
+    }
+
+    private fun LinearLayout.row(title: String, sub: String?, onClick: () -> Unit) {
+        rowBase(title, sub).apply {
+            background = Ui.ripple(context, null, 12)
+            addView(Ui.text(context, "›", 22f, color = 0x66FFFFFF))
+            setOnClickListener { onClick() }
+        }
+    }
+
+    /** guardOff: turning it OFF needs fingerprint/PIN (so a thief can't just disable protection). */
+    private fun LinearLayout.toggle(title: String, sub: String?, value: Boolean, guardOff: Boolean = false, set: (Boolean) -> Unit) {
+        val sw = Switch(context).apply { isChecked = value; isClickable = false }
+        rowBase(title, sub).apply {
+            addView(sw)
+            setOnClickListener {
+                val next = !sw.isChecked
+                val apply = { sw.isChecked = next; set(next); Ui.haptic(this) }
+                if (guardOff && !next) Guard.auth(this@SettingsActivity, "Turn off “$title”") { apply() } else apply()
+            }
+        }
+    }
+
+    private fun LinearLayout.choice(title: String, options: List<String>, current: Int, set: (Int) -> Unit) {
+        val value = Ui.text(context, options[current], 14f, bold = true, color = Ui.accent(context))
+        rowBase(title, null).apply {
+            addView(value)
+            setOnClickListener {
+                AlertDialog.Builder(this@SettingsActivity).setTitle(title)
+                    .setSingleChoiceItems(options.toTypedArray(), current) { d, i -> set(i); d.dismiss(); render() }.show()
+            }
+        }
+    }
+
+    private fun LinearLayout.slider(title: String, min: Int, max: Int, value: Int, fmt: (Int) -> String, set: (Int) -> Unit) {
+        val label = Ui.text(context, fmt(value), 14f, bold = true, color = Ui.accent(context))
+        rowBase(title, null).addView(label)
+        addView(SeekBar(context).apply {
+            this.min = min; this.max = max; progress = value
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar, v: Int, user: Boolean) { label.text = fmt(v) }
+                override fun onStartTrackingTouch(s: SeekBar) {}
+                override fun onStopTrackingTouch(s: SeekBar) { set(s.progress) }
+            })
+        }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+    }
+}

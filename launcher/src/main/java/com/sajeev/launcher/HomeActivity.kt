@@ -1,0 +1,658 @@
+package com.sajeev.launcher
+
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
+import android.os.Bundle
+import android.provider.AlarmClock
+import android.provider.CalendarContract
+import android.text.Editable
+import android.text.InputType
+import android.text.TextWatcher
+import android.view.GestureDetector
+import android.view.Gravity
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
+import android.view.VelocityTracker
+import android.view.View
+import android.view.ViewConfiguration
+import android.view.WindowInsets
+import android.view.inputmethod.EditorInfo
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextClock
+import android.widget.TextView
+import androidx.dynamicanimation.animation.DynamicAnimation
+import androidx.dynamicanimation.animation.FloatPropertyCompat
+import androidx.dynamicanimation.animation.SpringAnimation
+import androidx.dynamicanimation.animation.SpringForce
+import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.ItemTouchHelper
+import androidx.recyclerview.widget.RecyclerView
+import java.util.function.Consumer
+import kotlin.math.abs
+import kotlin.math.max
+
+class HomeActivity : Activity() {
+    private lateinit var root: GestureLayout
+    private lateinit var home: LinearLayout
+    private lateinit var clockBox: LinearLayout
+    private lateinit var homeRv: RecyclerView
+    private lateinit var dock: LinearLayout
+    private lateinit var hint: View
+    private lateinit var scrim: View
+    private lateinit var drawer: LinearLayout
+    private lateinit var search: EditText
+    private lateinit var webRow: TextView
+    private lateinit var drawerRv: RecyclerView
+    private lateinit var rail: LinearLayout
+    private lateinit var bubble: TextView
+    private lateinit var doneChip: TextView
+    private lateinit var anchor: View
+    private lateinit var homeAdapter: AppAdapter
+    private lateinit var drawerAdapter: AppAdapter
+
+    private var progress = 0f
+    private var spring: SpringAnimation? = null
+    private var appliedVersion = -1
+    private var editMode = false
+    private var visible: List<AppItem> = emptyList()
+    private var blurOk = false
+    private var lastBlur = -1
+    private val repoListener: () -> Unit = { refresh() }
+    private val blurListener = Consumer<Boolean> { blurOk = it; setProgress(progress) }
+
+    private fun dp(v: Int) = Ui.dp(this, v)
+    private fun iconPx() = dp(P.iconDp)
+
+    private val screenOff = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) { Guard.relockAll() }
+    }
+
+    // ───────────────────────────── lifecycle ─────────────────────────────
+
+    override fun onCreate(b: Bundle?) {
+        super.onCreate(b)
+        window.setDecorFitsSystemWindows(false)
+        window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        build()
+        setContentView(root)
+        Repo.listen(repoListener)
+        registerReceiver(screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF))
+        windowManager.addCrossWindowBlurEnabledListener(mainExecutor, blurListener)
+        applyPrefs()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (P.version != appliedVersion) applyPrefs() else refresh()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // Coming back home always shows the home screen, not a half-open drawer.
+        spring?.cancel()
+        if (progress > 0f) { setProgress(0f); onDrawerClosed() }
+        setEdit(false)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        // Home button while already home: close whatever is open.
+        if (editMode) setEdit(false)
+        if (progress > 0f) animateTo(0f)
+    }
+
+    @Deprecated("Deprecated in Java")
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() {
+        when {
+            editMode -> setEdit(false)
+            progress > 0f -> animateTo(0f)
+        }
+    }
+
+    override fun onDestroy() {
+        Repo.unlisten(repoListener)
+        runCatching { unregisterReceiver(screenOff) }
+        windowManager.removeCrossWindowBlurEnabledListener(blurListener)
+        super.onDestroy()
+    }
+
+    // ───────────────────────────── views ─────────────────────────────
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun build() {
+        root = GestureLayout()
+        val shadow = 0x88000000.toInt()
+
+        // Home layer: clock, pinned apps (near the thumb), dock.
+        val time = TextClock(this).apply {
+            format12Hour = "h:mm"; format24Hour = "HH:mm"
+            textSize = 78f; setTextColor(Color.WHITE)
+            typeface = Typeface.create("sans-serif-thin", Typeface.NORMAL)
+            setShadowLayer(Ui.dpf(context, 8f), 0f, Ui.dpf(context, 2f), shadow)
+            includeFontPadding = false
+            setOnClickListener { tryStart(Intent(AlarmClock.ACTION_SHOW_ALARMS)) }
+        }
+        val date = TextClock(this).apply {
+            format12Hour = "EEEE, d MMMM"; format24Hour = "EEEE, d MMMM"
+            textSize = 17f; setTextColor(0xEEFFFFFF.toInt())
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setShadowLayer(Ui.dpf(context, 6f), 0f, Ui.dpf(context, 1f), shadow)
+            setPadding(dp(4), dp(2), 0, 0)
+            setOnClickListener {
+                tryStart(Intent(Intent.ACTION_VIEW, CalendarContract.CONTENT_URI.buildUpon().appendPath("time").build()))
+            }
+        }
+        clockBox = Ui.vbox(this).apply {
+            setPadding(dp(28), dp(36), dp(28), 0)
+            addView(time); addView(date)
+        }
+
+        homeAdapter = AppAdapter({ P.labels }, ::iconPx,
+            onClick = { app, v -> if (!editMode) Actions.launch(this, app, v) },
+            onLong = { app, v -> if (!editMode) appMenu(app, v, onHome = true) })
+        homeRv = RecyclerView(this).apply {
+            layoutManager = GridLayoutManager(context, P.columns)
+            adapter = homeAdapter
+            overScrollMode = View.OVER_SCROLL_NEVER
+            itemAnimator?.changeDuration = 0
+            setPadding(dp(8), 0, dp(8), dp(8))
+        }
+        ItemTouchHelper(object : ItemTouchHelper.SimpleCallback(
+            ItemTouchHelper.UP or ItemTouchHelper.DOWN or ItemTouchHelper.LEFT or ItemTouchHelper.RIGHT, 0) {
+            override fun isLongPressDragEnabled() = editMode
+            override fun onMove(rv: RecyclerView, a: RecyclerView.ViewHolder, t: RecyclerView.ViewHolder): Boolean {
+                homeAdapter.move(a.bindingAdapterPosition, t.bindingAdapterPosition); Ui.haptic(rv); return true
+            }
+            override fun onSwiped(vh: RecyclerView.ViewHolder, dir: Int) {}
+            override fun onSelectedChanged(vh: RecyclerView.ViewHolder?, state: Int) {
+                vh?.itemView?.animate()?.scaleX(1.15f)?.scaleY(1.15f)?.setDuration(150)?.start()
+            }
+            override fun clearView(rv: RecyclerView, vh: RecyclerView.ViewHolder) {
+                super.clearView(rv, vh)
+                vh.itemView.animate().scaleX(1f).scaleY(1f).setDuration(200).start()
+                P.putList(P.HOME, homeAdapter.items.map { it.key })
+            }
+        }).attachToRecyclerView(homeRv)
+
+        dock = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            background = Ui.glass(context, 30, 0x30)
+            setPadding(dp(6), dp(10), dp(6), dp(10))
+        }
+        hint = View(this).apply { background = Ui.round(context, 0x88FFFFFF.toInt(), 3) }
+
+        home = Ui.vbox(this).apply {
+            addView(clockBox)
+            addView(FrameLayout(context).apply {
+                addView(homeRv, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+            }, LinearLayout.LayoutParams(-1, 0, 1f))
+            addView(dock, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(14), 0, dp(14), dp(10)) })
+            addView(hint, LinearLayout.LayoutParams(dp(28), dp(4)).apply {
+                gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = dp(6) })
+        }
+
+        // Drawer layer: blurred wallpaper + dim scrim, search, A–Z grid.
+        scrim = View(this).apply { setBackgroundColor(Color.BLACK); alpha = 0f }
+
+        search = EditText(this).apply {
+            hint = "Search apps"
+            setHintTextColor(0x99FFFFFF.toInt()); setTextColor(Color.WHITE); textSize = 16f
+            isSingleLine = true
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            imeOptions = EditorInfo.IME_ACTION_GO or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+            background = null
+            setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_search, 0, 0, 0)
+            compoundDrawablePadding = dp(12)
+            setPadding(dp(16), dp(13), dp(8), dp(13))
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun afterTextChanged(s: Editable?) { filter() }
+            })
+            setOnEditorActionListener { _, id, _ ->
+                if (id == EditorInfo.IME_ACTION_GO) {
+                    val first = visible.firstOrNull()
+                    if (first != null) Actions.launch(this@HomeActivity, first, drawerRv.findViewHolderForAdapterPosition(0)?.itemView)
+                    else webSearch()
+                    true
+                } else false
+            }
+        }
+        val gear = ImageView(this).apply {
+            setImageResource(R.drawable.ic_settings); alpha = 0.85f
+            val p = dp(12); setPadding(p, p, p, p)
+            background = Ui.ripple(context, null, 24)
+            contentDescription = "Launcher settings (long-press: hidden apps)"
+            setOnClickListener { openSettings() }
+            setOnLongClickListener { Ui.haptic(it, HapticFeedbackConstants.LONG_PRESS); Actions.vault(this@HomeActivity) { refresh() }; true }
+        }
+        val searchRow = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            background = Ui.glass(context, 28, 0x26)
+            setPadding(0, 0, dp(4), 0)
+            addView(search, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(gear, LinearLayout.LayoutParams(dp(48), dp(48)))
+        }
+        webRow = Ui.text(this, "", 15f).apply {
+            setPadding(dp(20), dp(14), dp(20), dp(14))
+            background = Ui.ripple(context, Ui.glass(context, 20, 0x1A), 20)
+            visibility = View.GONE
+            setOnClickListener { webSearch() }
+        }
+
+        drawerAdapter = AppAdapter({ P.labels }, ::iconPx,
+            onClick = { app, v -> Actions.launch(this, app, v) },
+            onLong = { app, v -> appMenu(app, v, onHome = false) })
+        drawerRv = RecyclerView(this).apply {
+            layoutManager = GridLayoutManager(context, P.columns)
+            adapter = drawerAdapter
+            setHasFixedSize(true)
+            setItemViewCacheSize(40)
+            clipToPadding = false
+            itemAnimator = null
+            isVerticalScrollBarEnabled = false
+            addOnScrollListener(object : RecyclerView.OnScrollListener() {
+                override fun onScrollStateChanged(rv: RecyclerView, st: Int) {
+                    if (st == RecyclerView.SCROLL_STATE_DRAGGING) { Ui.hideKeyboard(search); search.clearFocus() }
+                }
+            })
+        }
+        rail = Ui.vbox(this).apply { gravity = Gravity.CENTER_HORIZONTAL; setPadding(0, dp(8), 0, dp(8)) }
+        bubble = Ui.text(this, "", 30f, bold = true).apply {
+            gravity = Gravity.CENTER
+            background = Ui.round(context, Ui.accent(context), 36)
+            setTextColor(Color.BLACK)
+            alpha = 0f
+        }
+        setupRail()
+
+        val listBox = FrameLayout(this).apply {
+            addView(drawerRv, FrameLayout.LayoutParams(-1, -1))
+            addView(rail, FrameLayout.LayoutParams(dp(26), -2, Gravity.END or Gravity.CENTER_VERTICAL))
+            addView(bubble, FrameLayout.LayoutParams(dp(72), dp(72), Gravity.END).apply { marginEnd = dp(52) })
+        }
+        drawer = Ui.vbox(this).apply {
+            visibility = View.INVISIBLE
+            addView(searchRow, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(16), 0, dp(16), dp(8)) })
+            addView(webRow, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(16), dp(4), dp(16), dp(4)) })
+            addView(listBox, LinearLayout.LayoutParams(-1, 0, 1f))
+        }
+
+        doneChip = Ui.pill(this, "Drag icons to rearrange  ·  Done") { setEdit(false) }.apply { visibility = View.GONE }
+        anchor = View(this)
+
+        root.addView(home, FrameLayout.LayoutParams(-1, -1))
+        root.addView(scrim, FrameLayout.LayoutParams(-1, -1))
+        root.addView(drawer, FrameLayout.LayoutParams(-1, -1))
+        root.addView(doneChip, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+        root.addView(anchor, FrameLayout.LayoutParams(1, 1))
+
+        root.setOnApplyWindowInsetsListener { _, ins ->
+            val sys = ins.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+            val ime = ins.getInsets(WindowInsets.Type.ime())
+            home.setPadding(0, sys.top, 0, sys.bottom)
+            drawer.setPadding(0, sys.top + dp(10), 0, 0)
+            drawerRv.setPadding(dp(6), dp(4), dp(26), max(sys.bottom, ime.bottom) + dp(12))
+            (doneChip.layoutParams as FrameLayout.LayoutParams).topMargin = sys.top + dp(12)
+            WindowInsets.CONSUMED
+        }
+        root.addOnLayoutChangeListener { _, _, t, _, bm, _, ot, _, ob -> if (bm - t != ob - ot) setProgress(progress) }
+    }
+
+    private fun applyPrefs() {
+        appliedVersion = P.version
+        Repo.setIconSize(iconPx())
+        (homeRv.layoutManager as GridLayoutManager).spanCount = P.columns
+        (drawerRv.layoutManager as GridLayoutManager).spanCount = P.columns
+        clockBox.visibility = if (P.clock) View.VISIBLE else View.INVISIBLE
+        drawerRv.recycledViewPool.clear()
+        homeRv.recycledViewPool.clear()
+        blurOk = windowManager.isCrossWindowBlurEnabled
+        refresh()
+    }
+
+    private fun refresh() {
+        if (!P.firstRunDone && Repo.apps.isNotEmpty()) {
+            P.firstRunDone = true
+            P.putList(P.DOCK, Repo.defaultDock())
+            Guard.toast(this, "Swipe up for all apps · long-press any app for options")
+        }
+        homeAdapter.items = P.list(P.HOME).mapNotNull { Repo.get(it) }
+        buildDock()
+        filter()
+    }
+
+    private fun buildDock() {
+        dock.removeAllViews()
+        val apps = P.list(P.DOCK).mapNotNull { Repo.get(it) }.take(P.DOCK_MAX)
+        dock.visibility = if (apps.isEmpty()) View.GONE else View.VISIBLE
+        val px = iconPx()
+        apps.forEach { app ->
+            val iv = ImageView(this).apply {
+                setImageBitmap(app.icon); contentDescription = app.label
+                setOnClickListener { Actions.launch(this@HomeActivity, app, this) }
+                setOnLongClickListener { Ui.haptic(it, HapticFeedbackConstants.LONG_PRESS); appMenu(app, this, onHome = false); true }
+            }
+            Ui.pressable(iv)
+            dock.addView(FrameLayout(this).apply {
+                addView(iv, FrameLayout.LayoutParams(px, px, Gravity.CENTER))
+            }, LinearLayout.LayoutParams(0, px, 1f))
+        }
+    }
+
+    private fun filter() {
+        val q = search.text.toString()
+        val hidden = P.hidden
+        val pool = Repo.apps.filter { it.key !in hidden }
+        visible = Repo.search(q, pool)
+        drawerAdapter.items = visible
+        if (q.isBlank()) {
+            webRow.visibility = View.GONE
+            rail.visibility = View.VISIBLE
+            fillRail(pool)
+        } else {
+            rail.visibility = View.GONE
+            webRow.text = "🔎   Search the web for “${q.trim()}”"
+            webRow.visibility = if (visible.size <= 2) View.VISIBLE else View.GONE
+        }
+    }
+
+    // ───────────────────────────── A–Z rail ─────────────────────────────
+
+    private var railLetters = ""
+    private var railLast: Char? = null
+
+    private fun fillRail(pool: List<AppItem>) {
+        val letters = pool.map { it.letter }.distinct().joinToString("")
+        if (letters == railLetters) return
+        railLetters = letters
+        rail.removeAllViews()
+        letters.forEach { ch ->
+            rail.addView(Ui.text(this, ch.toString(), 10.5f, bold = true, color = 0xB3FFFFFF.toInt()).apply {
+                gravity = Gravity.CENTER; setPadding(0, dp(1), 0, dp(1))
+            }, LinearLayout.LayoutParams(-1, -2))
+        }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun setupRail() {
+        rail.setOnTouchListener { v, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+                    if (railLetters.isEmpty()) return@setOnTouchListener true
+                    val idx = (e.y / v.height * railLetters.length).toInt().coerceIn(0, railLetters.length - 1)
+                    val ch = railLetters[idx]
+                    if (ch != railLast) {
+                        railLast = ch
+                        Ui.haptic(v)
+                        val pos = visible.indexOfFirst { it.letter == ch }
+                        if (pos >= 0) (drawerRv.layoutManager as GridLayoutManager).scrollToPositionWithOffset(pos, 0)
+                        bubble.text = ch.toString()
+                        for (i in 0 until rail.childCount) (rail.getChildAt(i) as TextView).apply {
+                            val on = i == idx
+                            setTextColor(if (on) Ui.accent(context) else 0xB3FFFFFF.toInt())
+                            animate().scaleX(if (on) 1.6f else 1f).scaleY(if (on) 1.6f else 1f).translationX(if (on) -dp(10).toFloat() else 0f).setDuration(120).start()
+                        }
+                    }
+                    bubble.translationY = (v.top + e.y - bubble.height / 2f).coerceAtLeast(0f)
+                    if (bubble.alpha < 1f) bubble.animate().alpha(1f).setDuration(90).start()
+                    v.parent.requestDisallowInterceptTouchEvent(true)
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    railLast = null
+                    bubble.animate().alpha(0f).setDuration(250).start()
+                    for (i in 0 until rail.childCount) rail.getChildAt(i).animate()
+                        .scaleX(1f).scaleY(1f).translationX(0f).setDuration(200).start()
+                    for (i in 0 until rail.childCount) (rail.getChildAt(i) as TextView).setTextColor(0xB3FFFFFF.toInt())
+                }
+            }
+            true
+        }
+    }
+
+    // ───────────────────────────── drawer motion ─────────────────────────────
+
+    private object Progress : FloatPropertyCompat<HomeActivity>("progress") {
+        override fun getValue(a: HomeActivity) = a.progress
+        override fun setValue(a: HomeActivity, v: Float) = a.setProgress(v)
+    }
+
+    /** 0 = home, 1 = drawer fully open. Everything visual is derived from this one number. */
+    private fun setProgress(raw: Float) {
+        val p = raw.coerceIn(0f, 1f)
+        progress = p
+        val h = root.height.toFloat().takeIf { it > 0 } ?: resources.displayMetrics.heightPixels.toFloat()
+        drawer.translationY = (1f - p) * h * 0.92f
+        drawer.alpha = (p * 1.4f).coerceAtMost(1f)
+        drawer.visibility = if (p > 0.001f) View.VISIBLE else View.INVISIBLE
+        val dim = P.dim / 100f + if (blurOk && P.blur) 0f else 0.15f
+        scrim.alpha = p * dim
+        home.alpha = (1f - p * 1.3f).coerceAtLeast(0f)
+        home.translationY = -p * dp(48)
+        val s = 1f - 0.05f * p
+        home.scaleX = s; home.scaleY = s
+        val blur = if (blurOk && P.blur) (p * dp(28)).toInt() else 0
+        if (blur != lastBlur) { lastBlur = blur; window.setBackgroundBlurRadius(blur) }
+    }
+
+    private fun animateTo(target: Float, velocity: Float = 0f) {
+        spring?.cancel()
+        home.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+        spring = SpringAnimation(this, Progress, target).apply {
+            spring.stiffness = if (target == 1f) 420f else 520f
+            spring.dampingRatio = SpringForce.DAMPING_RATIO_NO_BOUNCY
+            setStartVelocity(velocity)
+            setMinimumVisibleChange(0.001f)
+            addEndListener { _: DynamicAnimation<*>, canceled: Boolean, _: Float, _: Float ->
+                home.setLayerType(View.LAYER_TYPE_NONE, null)
+                if (!canceled) { setProgress(target); if (target == 1f) onDrawerOpened() else onDrawerClosed() }
+            }
+            start()
+        }
+    }
+
+    private fun onDrawerOpened() {
+        if (P.autoKeyboard) Ui.showKeyboard(search)
+    }
+
+    private fun onDrawerClosed() {
+        Ui.hideKeyboard(search)
+        search.clearFocus()
+        if (search.text.isNotEmpty()) search.text.clear()
+        drawerRv.scrollToPosition(0)
+    }
+
+    // ───────────────────────────── gestures ─────────────────────────────
+
+    /** Root view: swipe up = drawer (follows the finger), swipe down = shade, double-tap = lock, long-press = menu. */
+    @SuppressLint("ViewConstructor")
+    private inner class GestureLayout : FrameLayout(this@HomeActivity) {
+        private val slop = ViewConfiguration.get(context).scaledTouchSlop
+        private var downX = 0f
+        private var downY = 0f
+        private var mode = 0          // 0 none, 1 drawer drag, 2 pull-down shade
+        private var startP = 0f
+        private var fired = false
+        private var crossed = false
+        private var vt: VelocityTracker? = null
+
+        private val gd = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onDown(e: MotionEvent) = true
+            override fun onDoubleTap(e: MotionEvent): Boolean {
+                if (atRest()) doubleTap(); return true
+            }
+            override fun onLongPress(e: MotionEvent) {
+                if (atRest() && mode == 0) homeMenu(e.x, e.y)
+            }
+        })
+
+        private fun atRest() = progress == 0f && !editMode
+
+        private fun begin(e: MotionEvent) {
+            downX = e.x; downY = e.y; mode = 0; fired = false
+            vt?.recycle(); vt = VelocityTracker.obtain().also { it.addMovement(e) }
+        }
+
+        private fun tryStart(e: MotionEvent): Boolean {
+            val dx = e.x - downX; val dy = e.y - downY
+            if (abs(dy) < slop || abs(dy) < abs(dx) * 1.2f || editMode) return false
+            mode = when {
+                spring?.isRunning == true -> 1
+                progress == 0f && dy < 0 -> 1
+                progress == 0f && dy > 0 && P.swipeDownShade -> 2
+                progress == 1f && dy > 0 && !drawerRv.canScrollVertically(-1) && downX < width - dp(34) -> 1
+                else -> 0
+            }
+            if (mode == 1) {
+                spring?.cancel()
+                startP = progress; downY = e.y; crossed = progress > 0.5f
+                home.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+                Ui.hideKeyboard(search)
+            }
+            return mode != 0
+        }
+
+        override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    begin(e)
+                    // Catch the drawer mid-flight.
+                    if (spring?.isRunning == true && progress in 0.02f..0.98f) {
+                        spring?.cancel(); mode = 1; startP = progress; crossed = progress > 0.5f; return true
+                    }
+                }
+                MotionEvent.ACTION_MOVE -> { vt?.addMovement(e); if (mode == 0 && tryStart(e)) return true }
+            }
+            return false
+        }
+
+        @SuppressLint("ClickableViewAccessibility")
+        override fun onTouchEvent(e: MotionEvent): Boolean {
+            if (mode == 0) gd.onTouchEvent(e)
+            if (e.actionMasked != MotionEvent.ACTION_DOWN) vt?.addMovement(e)
+            when (e.actionMasked) {
+                MotionEvent.ACTION_MOVE -> {
+                    if (mode == 0 && tryStart(e)) {
+                        gd.onTouchEvent(MotionEvent.obtain(e).apply { action = MotionEvent.ACTION_CANCEL })
+                    }
+                    when (mode) {
+                        1 -> {
+                            setProgress(startP - (e.y - downY) / height)
+                            val over = progress > 0.5f
+                            if (over != crossed) { crossed = over; Ui.haptic(this) }
+                        }
+                        2 -> if (!fired && e.y - downY > dp(56)) { fired = true; openShade() }
+                    }
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (mode == 1) {
+                        val v = vt?.let { it.computeCurrentVelocity(1000); it.yVelocity } ?: 0f
+                        release(v)
+                    }
+                    mode = 0
+                }
+                MotionEvent.ACTION_CANCEL -> { if (mode == 1) release(0f); mode = 0 }
+            }
+            return true
+        }
+
+        private fun release(vy: Float) {
+            val fling = dp(450)
+            val target = when {
+                vy < -fling -> 1f
+                vy > fling -> 0f
+                else -> if (progress > 0.5f) 1f else 0f
+            }
+            animateTo(target, -vy / height)
+        }
+    }
+
+    private fun doubleTap() {
+        if (!P.doubleTapLock) return
+        if (!LockService.lockScreen()) {
+            Actions.askService(this, "Double-tap to lock", "To lock the screen with a double-tap (and keep fingerprint unlock working), turn on the Launcher accessibility service.")
+        }
+    }
+
+    @SuppressLint("WrongConstant")
+    private fun openShade() {
+        if (LockService.openShade()) return
+        try {
+            val sb = getSystemService("statusbar")
+            sb.javaClass.getMethod("expandNotificationsPanel").invoke(sb)
+        } catch (e: Exception) {
+            Guard.toast(this, "Turn on the Launcher accessibility service for swipe-down")
+        }
+    }
+
+    // ───────────────────────────── menus ─────────────────────────────
+
+    private fun homeMenu(x: Float, y: Float) {
+        Ui.haptic(root, HapticFeedbackConstants.LONG_PRESS)
+        anchor.x = x; anchor.y = y
+        val m = Ui.Menu(this)
+            .item("Wallpaper") { tryStart(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Wallpaper")) }
+            .item("Launcher settings") { openSettings() }
+            .item("Hidden apps") { Actions.vault(this) { refresh() } }
+        if (!P.lockLayout && homeAdapter.itemCount > 1) m.item("Rearrange home") { setEdit(true) }
+        m.show(anchor)
+    }
+
+    private fun appMenu(app: AppItem, v: View, onHome: Boolean) {
+        val m = Ui.Menu(this)
+        Actions.addShortcuts(this, m, app, v)
+        if (!P.lockLayout) {
+            val homeList = P.list(P.HOME)
+            if (app.key in homeList) m.item("Remove from home") { P.putList(P.HOME, homeList - app.key); refresh() }
+            else m.item("Add to home") { P.putList(P.HOME, homeList + app.key); refresh(); if (progress > 0f) animateTo(0f) }
+            val dockList = P.list(P.DOCK)
+            if (app.key in dockList) m.item("Remove from dock") { P.putList(P.DOCK, dockList - app.key); refresh() }
+            else m.item("Add to dock") {
+                if (dockList.size >= P.DOCK_MAX) Guard.toast(this, "Dock is full (${P.DOCK_MAX}). Remove one first")
+                else { P.putList(P.DOCK, dockList + app.key); refresh() }
+            }
+            if (onHome && homeAdapter.itemCount > 1) m.item("Rearrange home") { setEdit(true) }
+            m.divider()
+            m.item("Hide app") { Actions.hide(this, app) { refresh() } }
+            m.item(if (P.isLocked(app.key)) "Remove lock" else "Lock app") { Actions.toggleLock(this, app) { } }
+        }
+        m.item("App info") { Actions.info(this, app) }
+        m.item("Uninstall") { Actions.uninstall(this, app) }
+        m.show(v)
+    }
+
+    private fun setEdit(on: Boolean) {
+        if (editMode == on) return
+        editMode = on
+        doneChip.visibility = if (on) View.VISIBLE else View.GONE
+        homeRv.animate().scaleX(if (on) 0.96f else 1f).scaleY(if (on) 0.96f else 1f).setDuration(200).start()
+        homeRv.background = if (on) Ui.glass(this, 24, 0x1A) else null
+        if (!on) P.putList(P.HOME, homeAdapter.items.map { it.key })
+    }
+
+    // ───────────────────────────── misc ─────────────────────────────
+
+    private fun openSettings() = startActivity(Intent(this, SettingsActivity::class.java))
+
+    private fun webSearch() {
+        val q = search.text.toString().trim()
+        if (q.isEmpty()) return
+        if (!tryStart(Intent(Intent.ACTION_WEB_SEARCH).putExtra("query", q)))
+            tryStart(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.google.com/search?q=" + android.net.Uri.encode(q))))
+    }
+
+    private fun tryStart(i: Intent): Boolean = try {
+        startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true
+    } catch (e: Exception) { false }
+}

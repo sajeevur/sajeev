@@ -27,11 +27,15 @@ jobs:
         run: |
           if [ -n "$SIGNING_KEYSTORE" ]; then echo "$SIGNING_KEYSTORE" | base64 -d > app/release.keystore
           else echo "::warning::SIGNING_KEYSTORE secret not set; using a throwaway key (updates won't install over old builds)"; fi
-      - run: gradle :app:assembleRelease
+      - run: gradle :app:assembleRelease :launcher:assembleRelease
         env: { SIGNING_PASSWORD: '${{ secrets.SIGNING_PASSWORD }}' }
-      - run: cp app/build/outputs/apk/release/*.apk Firewall.apk
+      - run: |
+          cp app/build/outputs/apk/release/*.apk Firewall.apk
+          cp launcher/build/outputs/apk/release/*.apk Launcher.apk
       - uses: actions/upload-artifact@v4
         with: { name: firewall-apk, path: Firewall.apk }
+      - uses: actions/upload-artifact@v4
+        with: { name: launcher-apk, path: Launcher.apk }
       - name: Publish release (direct download link)
         uses: softprops/action-gh-release@v2
         with:
@@ -39,3 +43,10 @@ jobs:
           name: Firewall (latest build)
           make_latest: true
           files: Firewall.apk
+      - name: Publish Launcher release (direct download link)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: launcher-latest
+          name: Launcher (latest build)
+          make_latest: false
+          files: Launcher.apk

@@ -22,3 +22,34 @@ Note: Android allows only one VPN at a time, so this can't run alongside another
 
 ## Credits
 Country flags use offline IP geolocation by [DB-IP](https://db-ip.com) (CC BY 4.0), bundled at build time.
+
+---
+
+# Launcher
+
+A fast, private home screen (same repo, `launcher/` module). Built for the Motorola Edge 70 Fusion; works on any Android 12+ phone.
+No ads, no tracking, **no internet permission**, about 350 KB.
+
+**Look & feel**
+- Glass design over your wallpaper; the app drawer **follows your finger** with spring physics and **blurs the wallpaper** behind it.
+- Big clock and date (tap the clock for alarms, the date for your calendar), home apps near your thumb, a dock with up to 5 apps.
+- Instant search (typos in the middle, initials like `gm` → Google Maps, accents ignored). Press Enter to open the top hit, or search the web.
+- A–Z rail with a letter bubble and haptic ticks. Grid columns, icon size, labels, blur and darkness are all adjustable.
+
+**Gestures**: swipe up = all apps · swipe down = notifications · double-tap = lock screen · long-press empty space = menu · long-press an app = app shortcuts and options.
+
+**Privacy & protection**
+- **Hide apps**: long-press → *Hide app*. To see them: long-press the ⚙ in the app drawer (asks for your fingerprint/PIN).
+- **Lock apps**: long-press → *Lock app*. Opening it asks for your fingerprint, face or PIN. With the accessibility service on, it is locked **everywhere** (recents, notifications, links), not only from the launcher.
+- **Protect settings**, **lock home layout** (no changes without your fingerprint), choose when apps re-lock, and **uninstall protection**.
+- Uses your phone's fingerprint/PIN. If the phone has no screen lock, you set a Launcher PIN instead.
+
+## Install
+1. Actions tab → latest "Build APK" run → download `launcher-apk` (or the **Launcher (latest build)** release → `Launcher.apk`).
+2. Open the APK on the phone and allow "Install unknown apps".
+3. Press Home → choose **Launcher** → **Always**. Or open Launcher settings → *Set as default*.
+4. Optional (for app lock everywhere, double-tap lock and swipe-down): Settings → Accessibility → Launcher → On.
+   If it is greyed out: Settings → Apps → Launcher → ⋮ → *Allow restricted settings* first.
+5. Moto tip: Settings → Apps → Launcher → Battery → **Unrestricted** keeps it instant.
+
+To go back to the Moto launcher: Settings → Apps → Default apps → Home app.
