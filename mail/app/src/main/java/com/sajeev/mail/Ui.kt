@@ -134,23 +134,33 @@ open class BaseActivity : Activity() {
     class Act(val icon: Int, val label: String, val color: Int, val onClick: () -> Unit)
 
     /**
-     * The bottom row of action buttons, the same on every screen: equal-width tiles, icon above label, in a fixed
-     * order (main actions first, Archive, Block and Delete last; see [ORDER]). Used with the right hand (see
-     * [Hand]) the row is mirrored, so the main actions are under your thumb and Delete is furthest from it.
+     * The bottom row of action buttons, the same on every screen: tiles of one fixed size (icon above label), in
+     * a fixed order (main actions first, Archive, Block and Delete last; see [ORDER]). If they don't all fit, the
+     * row scrolls sideways (with a fade at the edge that has more). Used with the right hand (see [Hand]) the row
+     * is mirrored and sits on the right, so the main actions are under your thumb and Delete is furthest from it.
      */
-    fun actionRow(acts: List<Act>) = LinearLayout(this).apply {
-        setBackgroundColor(cCard)
+    fun actionRow(acts: List<Act>): View {
+        val side = Hand.side(this)
         val sorted = acts.sortedBy { a -> ORDER.indexOf(a.label).let { if (it < 0) ORDER.size else it } }
-        val order = if (Hand.side(context) == Hand.RIGHT) sorted.reversed() else sorted
-        setPadding(px(4), px(6), px(4), px(8))
-        for (a in order) addView(LinearLayout(context).apply {
+        val order = if (side == Hand.RIGHT) sorted.reversed() else sorted
+        val row = LinearLayout(this).apply { setPadding(px(4), px(6), px(4), px(8)) }
+        for (a in order) row.addView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
             setOnClickListener { a.onClick() }
-            setPadding(0, px(12), 0, px(10))
+            setPadding(px(2), px(12), px(2), px(10))
             background = round((a.color and 0x00FFFFFF) or 0x1F000000, 16); foreground = ripple()
             addView(icon(a.icon, a.color, 26))
             addView(text(a.label, 12.5f, a.color, true, 1).apply { gravity = Gravity.CENTER; setPadding(0, px(4), 0, 0) })
-        }, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(px(3), 0, px(3), 0) })
+        }, LinearLayout.LayoutParams(px(TILE_DP), -2).apply { setMargins(px(3), 0, px(3), 0) })
+        return android.widget.HorizontalScrollView(this).apply {
+            setBackgroundColor(cCard); isHorizontalScrollBarEnabled = false; isFillViewport = true
+            isHorizontalFadingEdgeEnabled = true; setFadingEdgeLength(px(28))
+            addView(LinearLayout(context).apply {
+                gravity = when (side) { Hand.RIGHT -> Gravity.END; Hand.LEFT -> Gravity.START; else -> Gravity.CENTER_HORIZONTAL }
+                addView(row)
+            }, android.widget.FrameLayout.LayoutParams(-1, -2))
+            if (side == Hand.RIGHT) post { fullScroll(View.FOCUS_RIGHT) }
+        }
     }
 
     /** White text button for the blue header. */
@@ -418,6 +428,8 @@ open class BaseActivity : Activity() {
         /** Opening an email / attachment runs here, so it doesn't wait behind a long refresh on [worker]. */
         val reader = Executors.newSingleThreadExecutor()
         val main = Handler(Looper.getMainLooper())
+        /** Width of every action button, on every screen. */
+        const val TILE_DP = 74
         /** Where each action sits in every button row (left to right; mirrored for the right hand). */
         val ORDER = listOf("Reply", "Reply all", "Forward", "Email", "Read", "Unsub", "Not spam", "Archive", "Block", "Delete", "Delete all")
         const val REQ_GOOGLE = 41
