@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.LinearLayout
@@ -50,6 +51,9 @@ class ReadActivity : BaseActivity() {
             p.item("Mark unread", R.drawable.ic_mail) {
                 busy("Updating…", { Imap.markRead(this, folder, listOf(uid), false) }) { toast("Marked as unread"); finish() }
             }
+            p.item("Text size", R.drawable.ic_text_size, sub = Mailbox.TEXT_ZOOMS.first { it.first == Mailbox.textZoom(this) }.second) { textSize() }
+            if (shown.isNotEmpty()) p.item(if (original) "Fit to screen" else "Original layout", R.drawable.ic_image,
+                sub = if (original) "Readable text size" else "As the sender designed it") { original = !original; render(shown) }
             p.item("Save as PDF", R.drawable.ic_pdf, sub = "With formatting and images") { exportPdf(m) }
             if (locked()) p.item("Unlock", R.drawable.ic_lock_open, sub = "Allow deleting it again") { setLock(false) }
             else if (!senderLocked()) p.item("Lock", R.drawable.ic_lock, sub = "Protect it from being deleted") { setLock(true) }
@@ -359,17 +363,53 @@ class ReadActivity : BaseActivity() {
      * Loads [h] zoomed to fit: if the email was designed for a fixed width wider than the screen (e.g. a 600 px
      * newsletter), the page is laid out at that width and scaled down to fit; otherwise normal reading size.
      */
+    /**
+     * Shows the email at a readable size. Most emails are designed for a 600–900 px wide column, which a phone
+     * would have to shrink until the text is tiny. Instead, only the parts wider than the screen are narrowed
+     * to fit ([fitWidths]), so the text keeps its real size and wraps; the reading size from "Text size" (and
+     * Android's font size) applies on top. "Original layout" in ⋮ shows the email as designed, zoomed out to
+     * fit, with the text boosted where it's in long paragraphs.
+     */
     private fun render(h: String) {
+        shown = h
+        val screen = (resources.displayMetrics.widthPixels / resources.displayMetrics.density).toInt()
         val design = Regex("(?i)(?:\\bwidth\\s*=\\s*[\"']?|[;\"'\\s]width\\s*:\\s*)(\\d{3,4})(?:px)?")
             .findAll(h).map { it.groupValues[1].toInt() }.filter { it in 320..1400 }.maxOrNull()
-        val screen = (resources.displayMetrics.widthPixels / resources.displayMetrics.density).toInt()
-        val viewport = if (design != null && design + 24 > screen) "width=${design + 24}" else "width=device-width, initial-scale=1"
-        shown = h
+        val wide = design != null && design + 24 > screen
+        val content = if (wide && !original) fitWidths(h, screen - 24) else h
+        val viewport = if (wide && original) "width=${design!! + 24}" else "width=device-width, initial-scale=1"
+        web.settings.layoutAlgorithm = if (original) WebSettings.LayoutAlgorithm.TEXT_AUTOSIZING else WebSettings.LayoutAlgorithm.NORMAL
+        web.settings.textZoom = (Mailbox.textZoom(this) * resources.configuration.fontScale).toInt()
         html = "<html><head><meta name=\"viewport\" content=\"$viewport\"><style>" +
-            "body{margin:12px;word-wrap:break-word;overflow-wrap:break-word}" +
-            "img{max-width:100% !important;height:auto !important}" +
-            "</style></head><body>$h</body></html>"
+            "html,body{min-width:0!important}body{margin:12px;word-wrap:break-word;overflow-wrap:break-word}" +
+            "img{max-width:100% !important;height:auto !important}pre{white-space:pre-wrap}" +
+            (if (wide && !original) "table{max-width:100%!important}td,th{min-width:0!important;white-space:normal!important}" else "") +
+            "</style></head><body>$content</body></html>"
         web.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
+    }
+
+    /** Any width (attribute or style) larger than [limit] becomes 100%; min-widths that large are dropped. */
+    private fun fitWidths(h: String, limit: Int): String {
+        var s = Regex("(?i)(\\swidth\\s*=\\s*[\"']?)(\\d{3,4})(?:px)?").replace(h) { m ->
+            if (m.groupValues[2].toInt() > limit) m.groupValues[1] + "100%" else m.value
+        }
+        s = Regex("(?i)([;\"'\\s{])(min-width|width)(\\s*:\\s*)(\\d{3,4})(?:\\.\\d+)?px").replace(s) { m ->
+            if (m.groupValues[4].toInt() <= limit) m.value
+            else m.groupValues[1] + m.groupValues[2] + m.groupValues[3] + if (m.groupValues[2].lowercase() == "width") "100%" else "0"
+        }
+        return s
+    }
+
+    /** "Original layout" chosen in ⋮ for this email. */
+    private var original = false
+
+    private fun textSize() {
+        val cur = Mailbox.textZoom(this)
+        val p = popup(R.drawable.ic_text_size, "Text size", "For every email. Pinch to zoom works too.")
+        for ((z, label) in Mailbox.TEXT_ZOOMS) p.item(label, checked = z == cur) {
+            Mailbox.setTextZoom(this, z); if (shown.isNotEmpty()) render(shown)
+        }
+        p.secondary("Cancel").show()
     }
 
     /** The email body as shown now (with images once they're loaded), for Save as PDF. */

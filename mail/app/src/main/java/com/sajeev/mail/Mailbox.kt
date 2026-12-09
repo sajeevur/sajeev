@@ -164,6 +164,11 @@ object Mailbox {
         else -> false
     }
 
+    /** Reading size for emails, in percent (on top of Android's font size). */
+    fun textZoom(c: Context) = global(c).getInt("textZoom", 100).let { z -> if (TEXT_ZOOMS.any { it.first == z }) z else 100 }
+    fun setTextZoom(c: Context, z: Int) { global(c).edit().putInt("textZoom", z).apply() }
+    val TEXT_ZOOMS = listOf(85 to "Small", 100 to "Normal", 115 to "Large", 130 to "Larger", 150 to "Largest")
+
     fun byDomain(c: Context) = settings(c).getBoolean("byDomain", false)
     fun setByDomain(c: Context, b: Boolean) { settings(c).edit().putBoolean("byDomain", b).apply() }
 
