@@ -385,11 +385,21 @@ class ReadActivity : BaseActivity() {
         fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
         val date = if (m.date > 0) DateFormat.getDateTimeInstance(DateFormat.LONG, DateFormat.SHORT).format(Date(m.date)) else ""
         val row = { k: String, v: String -> if (v.isBlank()) "" else "<tr><td style=\"color:#666;padding:2px 12px 2px 0;vertical-align:top\">$k</td><td>${esc(v)}</td></tr>" }
-        val head = "<div style=\"font-family:Arial,sans-serif;font-size:12px;color:#222;border-bottom:1px solid #ccc;padding-bottom:10px;margin-bottom:16px\">" +
+        val head = "<div class=\"mailhead\" style=\"font-family:Arial,sans-serif;font-size:12px;color:#222;border-bottom:1px solid #ccc;padding-bottom:10px;margin-bottom:16px\">" +
             "<div style=\"font-size:18px;font-weight:bold;margin-bottom:8px\">${esc(m.subject.ifBlank { "(no subject)" })}</div><table style=\"border-collapse:collapse;font-size:12px\">" +
             row("From", b.from.ifBlank { m.addr }) + row("To", b.to) + row("Cc", b.ccList.joinToString(", ")) + row("Date", date) + "</table></div>"
-        val page = "<html><head><meta charset=\"utf-8\"><style>body{margin:0;word-wrap:break-word;overflow-wrap:break-word}" +
-            "img{max-width:100% !important;height:auto !important}</style></head><body>$head${shown.ifEmpty { b.html }}</body></html>"
+        // Emails are often laid out for a wide screen (fixed 800–900 px tables, no-wrap cells): make everything fit
+        // the page width, wrapping text instead of cutting off the right side.
+        val fit = "@page{size:A4;margin:10mm}" +
+            "html,body{margin:0;padding:0;width:auto!important;min-width:0!important}" +
+            "body{word-wrap:break-word;overflow-wrap:anywhere}" +
+            "*{max-width:100%!important;box-sizing:border-box}" +
+            "table{width:100%!important;table-layout:auto!important}" +
+            "td,th{white-space:normal!important;word-break:break-word;min-width:0!important}" +
+            "img{height:auto!important}pre,code{white-space:pre-wrap!important}" +
+            ".mailhead table{width:auto!important}"
+        val page = "<html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><style>$fit</style></head>" +
+            "<body>$head${shown.ifEmpty { b.html }}</body></html>"
         val name = m.subject.ifBlank { "Email" }.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), " ").trim().take(80)
         var started = false
         val w = WebView(this).apply {

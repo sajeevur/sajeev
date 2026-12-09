@@ -33,9 +33,12 @@ object Mailbox {
     )
     private val caches = HashMap<String, Cache>()
 
-    @Synchronized fun cache(c: Context, key: String): Cache = caches.getOrPut(key) { load(c, key) }
+    @Synchronized fun cache(c: Context, key: String): Cache = caches.getOrPut(Accounts.sfx(c) + "|" + key) { load(c, key) }
 
-    private fun file(c: Context, key: String) = File(c.filesDir, "cache_$key.json")
+    /** Drop what's in memory (switching account). */
+    @Synchronized fun forget() { caches.clear() }
+
+    private fun file(c: Context, key: String) = File(c.filesDir, "cache${Accounts.sfx(c)}_$key.json")
 
     private fun load(c: Context, key: String): Cache = try {
         val o = JSONObject(file(c, key).readText())
@@ -51,11 +54,11 @@ object Mailbox {
     } catch (e: Exception) { Cache(-1, emptyMap(), 0) }
 
     @Synchronized fun save(c: Context, key: String) {
-        val cache = caches[key] ?: return
+        val cache = caches[Accounts.sfx(c) + "|" + key] ?: return
         val a = JSONArray()
         for (m in cache.mails.values) a.put(JSONArray().put(m.uid).put(m.addr).put(m.name).put(m.subject)
             .put(m.date).put(if (m.seen) 1 else 0).put(m.unsub).put(if (m.oneClick) 1 else 0).put(m.msgId))
-        val tmp = File(c.filesDir, "cache_$key.tmp")
+        val tmp = File(c.filesDir, "cache${Accounts.sfx(c)}_$key.tmp")
         tmp.writeText(JSONObject().put("uv", cache.uidValidity).put("t", cache.updated)
             .put("lim", cache.limit).put("ms", cache.modseq).put("m", a).toString())
         tmp.renameTo(file(c, key))
@@ -80,11 +83,12 @@ object Mailbox {
         cache.mails = cache.mails + (uid to m.copy(msgId = id)); save(c, key)
     }
 
+    /** Everything cached for the active account (signing out of it). */
     @Synchronized fun clearAll(c: Context) {
         caches.clear()
         for (f in FOLDERS + ("sent" to "")) file(c, f.first).delete()
-        c.getSharedPreferences("sender_fetch", Context.MODE_PRIVATE).edit().clear().apply()
-        File(c.filesDir, "contacts_sent.json").delete()
+        fetchPrefs(c).edit().clear().apply()
+        File(c.filesDir, "contacts_sent${Accounts.sfx(c)}.json").delete()
         File(c.cacheDir, "attachments").deleteRecursively()
         Drafts.clear(c)
     }
@@ -125,26 +129,29 @@ object Mailbox {
 
     // ---- settings ----
 
-    private fun settings(c: Context) = c.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    /** This account's settings (blocked / locked, grouping, sort). */
+    private fun settings(c: Context) = c.getSharedPreferences("settings" + Accounts.sfx(c), Context.MODE_PRIVATE)
+    /** Settings for the whole app (scan size, images). */
+    private fun global(c: Context) = c.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    private fun fetchPrefs(c: Context) = c.getSharedPreferences("sender_fetch" + Accounts.sfx(c), Context.MODE_PRIVATE)
 
     /** Automatic fetches wait at least this long after the last one; pull-down / ⟳ always fetch. */
     const val STALE_MS = 10 * 60_000L
 
-    fun senderFetched(c: Context, folder: String, key: String) =
-        c.getSharedPreferences("sender_fetch", Context.MODE_PRIVATE).getLong("$folder|$key", 0L)
+    fun senderFetched(c: Context, folder: String, key: String) = fetchPrefs(c).getLong("$folder|$key", 0L)
     fun setSenderFetched(c: Context, folder: String, key: String) =
-        c.getSharedPreferences("sender_fetch", Context.MODE_PRIVATE).edit().putLong("$folder|$key", System.currentTimeMillis()).apply()
+        fetchPrefs(c).edit().putLong("$folder|$key", System.currentTimeMillis()).apply()
 
     /** How many of the newest emails per folder to scan. 0 = all. */
-    fun scanLimit(c: Context) = settings(c).getInt("scan", 10000)
-    fun setScanLimit(c: Context, n: Int) { settings(c).edit().putInt("scan", n).apply() }
+    fun scanLimit(c: Context) = global(c).getInt("scan", 10000)
+    fun setScanLimit(c: Context, n: Int) { global(c).edit().putInt("scan", n).apply() }
 
     /** Download images in emails automatically (default on). Off: images only after tapping "Show images". */
     /** When images in emails load by themselves: 0 never (tap "Show images"), 1 on Wi-Fi only (default), 2 always. */
-    fun imageMode(c: Context): Int = settings(c).let { s ->
+    fun imageMode(c: Context): Int = global(c).let { s ->
         if (s.contains("images")) s.getInt("images", 1) else if (!s.getBoolean("autoImages", true)) 0 else 1
     }
-    fun setImageMode(c: Context, m: Int) { settings(c).edit().putInt("images", m).apply() }
+    fun setImageMode(c: Context, m: Int) { global(c).edit().putInt("images", m).apply() }
     val IMAGE_MODES = listOf("Never" to "Tap \"Show images\" in an email", "On Wi-Fi only" to "Not on mobile data", "Always" to "Wi-Fi and mobile data")
 
     /** Load images now? Wi-Fi only means an unmetered connection (no mobile data, no metered hotspot). */

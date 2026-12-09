@@ -12,7 +12,7 @@ data class Contact(val addr: String, val name: String, val score: Int)
  * has emailed you (from the cached folders). No-reply style addresses are left out unless you've written to them.
  */
 object Contacts {
-    private fun file(c: Context) = File(c.filesDir, "contacts_sent.json")
+    private fun file(c: Context) = File(c.filesDir, "contacts_sent${Accounts.sfx(c)}.json")
     private val noReply = Regex("no-?reply|do-?not-?reply|mailer-daemon|bounce|notification", RegexOption.IGNORE_CASE)
 
     fun sentAge(c: Context) = System.currentTimeMillis() - file(c).lastModified()

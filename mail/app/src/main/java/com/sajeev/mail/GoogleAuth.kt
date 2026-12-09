@@ -21,15 +21,21 @@ import java.util.concurrent.TimeUnit
  */
 object GoogleAuth {
     private val scopes = listOf(Scope("https://mail.google.com/"), Scope("email"))
-    private fun request() = AuthorizationRequest.builder().setRequestedScopes(scopes).build()
+    /** For [email] (one of the phone's Google accounts) when given, so each account gets its own token. */
+    private fun request(email: String?) = AuthorizationRequest.builder().setRequestedScopes(scopes).apply {
+        if (email != null) setAccount(android.accounts.Account(email, "com.google"))
+    }.build()
 
     /** Google needs the user to pick an account / tap Allow: launch [intent]. */
     class NeedsConsent(val intent: PendingIntent) : Exception("Google needs you to allow access.")
 
-    /** A fresh access token (background thread only). Throws [NeedsConsent] when Google must ask the user. */
-    fun token(c: Context): String {
+    /**
+     * A fresh access token for [email] (default: the active account) — background thread only. Throws
+     * [NeedsConsent] when Google must ask the user.
+     */
+    fun token(c: Context, email: String? = Account.email(c)): String {
         val r = try {
-            Tasks.await(Identity.getAuthorizationClient(c).authorize(request()), 60, TimeUnit.SECONDS)
+            Tasks.await(Identity.getAuthorizationClient(c).authorize(request(email)), 60, TimeUnit.SECONDS)
         } catch (e: ExecutionException) { throw e.cause ?: e }
         return fromResult(r)
     }

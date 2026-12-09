@@ -13,9 +13,17 @@ import android.widget.ScrollView
 import android.widget.TextView
 import com.google.android.gms.auth.api.identity.AuthorizationResult
 
-/** Sign in with Google (account picker + Allow screen), or, as a fallback, a Gmail address and app password. */
+/**
+ * Sign in with Google (account picker + Allow screen), or, as a fallback, a Gmail address and app password.
+ * Opened with [ADD] to add another account next to the ones already signed in.
+ */
 class LoginActivity : BaseActivity() {
+    companion object {
+        const val ADD = "add"
+        private const val REQ_PICK = 43
+    }
     private lateinit var googleBtn: TextView
+    private val adding get() = intent.getBooleanExtra(ADD, false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -38,7 +46,7 @@ class LoginActivity : BaseActivity() {
             android.widget.FrameLayout.LayoutParams(-1, -1))
         col.addView(logo, lp(px(112), px(112)))
         col.addView(text("Mail", 32f, cText, true).apply { gravity = Gravity.CENTER }, lp(-2, -2, t = 24))
-        col.addView(text("Sign in with your Gmail account", 16f, cSub).apply { gravity = Gravity.CENTER }, lp(-2, -2, t = 6))
+        col.addView(text(if (adding) "Add another Gmail account" else "Sign in with your Gmail account", 16f, cSub).apply { gravity = Gravity.CENTER }, lp(-2, -2, t = 6))
         col.addView(View(this), lp(h = 0, weight = 1f))
 
         googleBtn = pill("Continue with Google", cFill, Color.WHITE) { startGoogle() }.apply { textSize = 16.5f }
@@ -67,7 +75,7 @@ class LoginActivity : BaseActivity() {
         }
         val email = field("Gmail address", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS)
         val pass = field("16-letter app password", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
-        Account.email(this)?.let { email.setText(it) }
+        if (!adding) Account.email(this)?.let { email.setText(it) }
 
         pw.addView(email, lp(b = 10))
         pw.addView(pass, lp(b = 14))
@@ -94,10 +102,8 @@ class LoginActivity : BaseActivity() {
             bg({ Imap.test(e, p) }, { x ->
                 signIn.isEnabled = true; signIn.text = "Sign in"; err(Imap.explain(x))
             }) {
-                if (Account.email(this) != e) Mailbox.clearAll(this)
-                Imap.disconnect()
-                Account.save(this, e, p)
-                openMail()
+                val app = applicationContext
+                switchAccount(Accounts.idFor(this, e), after = { Account.save(app, e, p) }, label = "Signing in")
             }
         }
     }
@@ -112,9 +118,16 @@ class LoginActivity : BaseActivity() {
             "\n\nThis copy isn't signed with the registered Mail key, so Google refuses it. Install a build made after the signing secrets were added on GitHub." else "")
     }
 
+    /** Android's own list of the Google accounts on this phone first, so you choose which one to add. */
     private fun startGoogle() {
         googleBusy(true)
-        bg({ GoogleAuth.token(this) }, { e ->
+        val pick = android.accounts.AccountManager.newChooseAccountIntent(null, null, arrayOf("com.google"), null, null, null, null)
+        try { @Suppress("DEPRECATION") startActivityForResult(pick, REQ_PICK) } catch (e: Exception) { googleFor(null) }
+    }
+
+    private fun googleFor(email: String?) {
+        googleBusy(true)
+        bg({ GoogleAuth.token(this, email) }, { e ->
             if (e is GoogleAuth.NeedsConsent) askGoogle(e) else googleError(e)
         }) { token -> finishGoogle(token) }
     }
@@ -126,6 +139,11 @@ class LoginActivity : BaseActivity() {
 
     @Deprecated("Activity API") override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_PICK) {
+            val name = data?.getStringExtra(android.accounts.AccountManager.KEY_ACCOUNT_NAME)
+            if (resultCode == RESULT_OK && name != null) googleFor(name) else googleBusy(false)
+            return
+        }
         if (requestCode == REQ_GOOGLE && resultCode != RESULT_OK) {
             googleBusy(false)
             if (GoogleAuth.appSha1(this) != GoogleAuth.EXPECTED_SHA1) {
@@ -147,16 +165,8 @@ class LoginActivity : BaseActivity() {
     private fun finishGoogle(token: String) {
         googleBusy(true)
         bg({ val p = GoogleAuth.profile(token); Imap.test(p.first, token, oauth = true); p }, { googleError(it) }) { (e, name) ->
-            if (Account.email(this) != e) Mailbox.clearAll(this)
-            Imap.disconnect()
-            Account.saveGoogle(this, e, name)
-            openMail()
+            val app = applicationContext
+            switchAccount(Accounts.idFor(this, e), after = { Account.saveGoogle(app, e, name) }, label = "Signing in")
         }
-    }
-
-    private fun openMail() {
-        // Fresh start, so no screen from the previous sign-in is left underneath.
-        startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
-        finish()
     }
 }

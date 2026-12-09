@@ -59,6 +59,10 @@ class MainActivity : BaseActivity() {
             if (syncing) { quietRun = false; loader.show("Refreshing", "Checking for new mail", delayMs = 0) } else sync(force = true, now = true)
         })
         header.addView(headerIcon(R.drawable.ic_settings) { settings() })
+        // The account you're in; tap to switch to another or add one.
+        header.addView(avatar(Account.email(this) ?: "?", 32).apply {
+            contentDescription = "Accounts"; setOnClickListener { accounts() }
+        }, LinearLayout.LayoutParams(px(32), px(32)).apply { leftMargin = px(6); rightMargin = px(8) })
 
         // ---- folder tabs ----
         tabs = LinearLayout(this).apply { setBackgroundColor(cCard); setPadding(px(8), px(6), px(8), px(6)) }
@@ -451,15 +455,39 @@ class MainActivity : BaseActivity() {
                 }
                 p.secondary("Cancel").show()
             }
+            .item("Accounts", R.drawable.ic_person_add, sub = Accounts.emails(this).size.let { if (it == 1) "Add another Gmail account" else "$it accounts" }) { accounts() }
             .item("About", R.drawable.ic_info, sub = "Version ${version()}") { about() }
-            .item("Sign out", R.drawable.ic_logout, color = cRed, sub = Account.email(this)) {
-                confirm("Sign out?", "Removes your sign-in and cached emails from this phone.", "Sign out") {
-                    worker.execute { Imap.disconnect() }
-                    Account.clear(this); Mailbox.clearAll(this)
-                    startActivity(Intent(this, LoginActivity::class.java)); finish()
-                }
-            }
+            .item("Sign out", R.drawable.ic_logout, color = cRed, sub = Account.email(this)) { signOut() }
             .secondary("Close").show()
+    }
+
+    // ---- accounts ----
+
+    private fun accounts() {
+        val me = Accounts.active(this)
+        val list = Accounts.emails(this)
+        val p = popup(R.drawable.ic_mail, "Accounts", if (list.size == 1) "Add another Gmail account and switch between them here." else "Tap one to switch to it.")
+        for ((id, addr) in list) p.item(addr, R.drawable.ic_mail, sub = if (id == me) "Using now" else null, checked = id == me) {
+            if (id != me) switchAccount(id)
+        }
+        p.item("Add another account", R.drawable.ic_person_add, color = cAccent) {
+            startActivity(Intent(this, LoginActivity::class.java).putExtra(LoginActivity.ADD, true))
+        }
+        p.secondary("Close").show()
+    }
+
+    private fun signOut() {
+        val addr = Account.email(this) ?: ""
+        val others = Accounts.emails(this).size > 1
+        confirm("Sign out of $addr?", "Removes this account's sign-in and cached emails from this phone." +
+            if (others) " Your other accounts stay." else "", "Sign out") {
+            val app = applicationContext; val id = Accounts.active(this)
+            // Afterwards: the next account if there is one, else the sign-in screen.
+            switchAccount(null, before = {
+                Account.clear(app); Mailbox.clearAll(app)
+                Accounts.remove(app, id)?.let { Accounts.use(app, it) }
+            })
+        }
     }
 
     private fun version(): String = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "?"

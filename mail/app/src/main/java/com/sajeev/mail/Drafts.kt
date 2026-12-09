@@ -12,7 +12,7 @@ object Drafts {
         val inReplyTo: String?, val references: String?, val attachments: Int,
     )
 
-    private fun prefs(c: Context) = c.getSharedPreferences("draft", Context.MODE_PRIVATE)
+    private fun prefs(c: Context) = c.getSharedPreferences("draft" + Accounts.sfx(c), Context.MODE_PRIVATE)
 
     fun save(c: Context, d: Draft) {
         prefs(c).edit().clear()

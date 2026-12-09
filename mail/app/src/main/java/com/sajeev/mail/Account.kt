@@ -10,10 +10,13 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/** The Gmail address, and either Google sign-in or an app password. The password is encrypted with a key kept in the Android Keystore. */
+/**
+ * The active account ([Accounts]): its Gmail address, and either Google sign-in or an app password. The password
+ * is encrypted with a key kept in the Android Keystore.
+ */
 object Account {
     private const val ALIAS = "mail_account_key"
-    private fun prefs(c: Context) = c.getSharedPreferences("account", Context.MODE_PRIVATE)
+    private fun prefs(c: Context) = c.getSharedPreferences("account" + Accounts.sfx(c), Context.MODE_PRIVATE)
 
     fun email(c: Context): String? = prefs(c).getString("email", null)
     fun password(c: Context): String? {

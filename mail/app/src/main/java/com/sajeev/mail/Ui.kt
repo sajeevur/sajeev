@@ -286,7 +286,7 @@ open class BaseActivity : Activity() {
         pool.execute {
             val r = runCatching(work)
             main.post {
-                if (isDestroyed) return@post
+                if (isDestroyed || switching) return@post
                 r.onSuccess(done).onFailure { e ->
                     when {
                         fail != null -> fail(e)
@@ -296,6 +296,35 @@ open class BaseActivity : Activity() {
                 }
             }
         }
+    }
+
+    /**
+     * Moves to account [id] (null: no account left, so the sign-in screen): stops the current account's mail work,
+     * runs [prepare] once it has stopped (on the worker thread, before the switch for sign-out, after it for
+     * sign-in), then reopens the app fresh.
+     */
+    fun switchAccount(id: String?, before: () -> Unit = {}, after: () -> Unit = {}, label: String = "Switching account") {
+        switching = true
+        Popup(this, null, label, null, cAccent, spinner = true).apply { cancelable = false }.show()
+        val app = applicationContext
+        Imap.disconnect()   // a long refresh of the old account stops at its next step
+        worker.execute {
+            runCatching { before() }
+            if (id != null) { Accounts.use(app, id); runCatching { after() } }
+            main.post {
+                switching = false
+                val to = if (Account.signedIn(app)) MainActivity::class.java else LoginActivity::class.java
+                startActivity(android.content.Intent(app, to).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK))
+                finish()
+            }
+        }
+    }
+
+    /** Round badge with the first letter of an address, in its own colour. */
+    fun avatar(addr: String, sizeDp: Int) = TextView(this).apply {
+        text = addr.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?"
+        setTextColor(Color.WHITE); textSize = sizeDp * 0.45f; typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
+        background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(avatarColor(addr)); setStroke(px(2), 0x66FFFFFF) }
     }
 
     /** A small blocking progress dialog for actions (delete, archive…). */
@@ -398,6 +427,8 @@ open class BaseActivity : Activity() {
         /** Automatic (silent) refreshes start only after this long without a touch. */
         const val IDLE_MS = 8_000L
         @Volatile private var lastTouch = 0L
+        /** An account switch is under way: results of the old account's work are dropped. */
+        @Volatile var switching = false
         /** Until when the last fingerprint / screen-lock check counts. */
         private var authUntil = 0L
         private var noLockWarned = false
