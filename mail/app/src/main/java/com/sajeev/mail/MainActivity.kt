@@ -178,6 +178,7 @@ class MainActivity : BaseActivity() {
     override fun onResume() {
         super.onResume()
         if (!::list.isInitialized) return
+        placeFab()
         refresh()
         // Coming back to the app: fetch only if the last fetch was over 10 minutes ago.
         firstResume = false
@@ -319,6 +320,13 @@ class MainActivity : BaseActivity() {
         selActions.addView(actionRow(acts).apply { setPadding(0, 0, 0, 0) }, lp())
     }
 
+    /** Compose sits on the side of the hand you use (right unless you use your left). */
+    private fun placeFab() {
+        (fab.layoutParams as FrameLayout.LayoutParams).gravity =
+            Gravity.BOTTOM or if (Hand.side(this) == Hand.LEFT) Gravity.START else Gravity.END
+        fab.requestLayout()
+    }
+
     private fun selectedGroups() = shown.filter { it.key in selected }
 
     private fun toggle(key: String) { if (!selected.remove(key)) selected += key; refresh() }
@@ -429,6 +437,17 @@ class MainActivity : BaseActivity() {
                 val p = popup(R.drawable.ic_image, "Load images automatically")
                 Mailbox.IMAGE_MODES.forEachIndexed { i, (label, sub) ->
                     p.item(label, sub = sub, checked = i == cur) { Mailbox.setImageMode(this, i) }
+                }
+                p.secondary("Cancel").show()
+            }
+            .item("Button side", R.drawable.ic_swap, sub = Hand.mode(this).let { m ->
+                if (m == 0) "Automatic · ${Hand.learnedText(this)}" else Hand.MODES[m].first }) {
+                val cur = Hand.mode(this)
+                val p = popup(R.drawable.ic_swap, "Button side", "Action buttons move next to your thumb and get bigger. The ones you use most come first.")
+                Hand.MODES.forEachIndexed { i, (label, sub) ->
+                    p.item(label, sub = if (i == 0) "$sub · ${Hand.learnedText(this)}" else sub, checked = i == cur) {
+                        Hand.setMode(this, i); placeFab(); refresh()
+                    }
                 }
                 p.secondary("Cancel").show()
             }

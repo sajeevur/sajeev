@@ -75,6 +75,9 @@ open class BaseActivity : Activity() {
     /** Every touch counts as using the app: automatic refreshes wait until you've been idle a while. */
     override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
         lastTouch = System.currentTimeMillis()
+        if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) resources.displayMetrics.let { dm ->
+            if (dm.heightPixels > dm.widthPixels) Hand.touch(this, ev.rawX / dm.widthPixels, ev.rawY / dm.heightPixels)
+        }
         return super.dispatchTouchEvent(ev)
     }
     fun idleFor() = System.currentTimeMillis() - lastTouch
@@ -131,14 +134,32 @@ open class BaseActivity : Activity() {
     class Act(val icon: Int, val label: String, val color: Int, val onClick: () -> Unit)
 
     /** A bar of equal-width buttons, icon above label (like Gmail's bottom actions). */
+    /**
+     * The bottom row of action buttons. Used with one hand (see [Hand]) the buttons get bigger and the ones you
+     * tap most move next to your thumb; with both hands they stay in their usual order across the row.
+     */
     fun actionRow(acts: List<Act>) = LinearLayout(this).apply {
-        setBackgroundColor(cCard); setPadding(px(4), px(4), px(4), px(4))
-        for (a in acts) addView(LinearLayout(context).apply {
+        setBackgroundColor(cCard)
+        val side = Hand.side(context)
+        val big = side != Hand.BOTH
+        val order = if (!big) acts else acts.withIndex()
+            .sortedWith(compareByDescending<IndexedValue<Act>> { Hand.uses(context, it.value.label) }.thenBy { it.index })
+            .map { it.value }.let { if (side == Hand.RIGHT) it.reversed() else it }
+        setPadding(px(4), px(if (big) 6 else 4), px(4), px(if (big) 8 else 4))
+        for (a in order) addView(LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
-            setPadding(0, px(8), 0, px(8)); background = ripple(); setOnClickListener { a.onClick() }
-            addView(icon(a.icon, a.color, 22))
-            addView(text(a.label, 11.5f, a.color, true, 1).apply { gravity = Gravity.CENTER; setPadding(0, px(3), 0, 0) })
-        }, LinearLayout.LayoutParams(0, -2, 1f))
+            setOnClickListener { Hand.used(context, a.label); a.onClick() }
+            if (big) {
+                setPadding(0, px(12), 0, px(10))
+                background = round((a.color and 0x00FFFFFF) or 0x1F000000, 16); foreground = ripple()
+                addView(icon(a.icon, a.color, 26))
+                addView(text(a.label, 12.5f, a.color, true, 1).apply { gravity = Gravity.CENTER; setPadding(0, px(4), 0, 0) })
+            } else {
+                setPadding(0, px(8), 0, px(8)); background = ripple()
+                addView(icon(a.icon, a.color, 22))
+                addView(text(a.label, 11.5f, a.color, true, 1).apply { gravity = Gravity.CENTER; setPadding(0, px(3), 0, 0) })
+            }
+        }, LinearLayout.LayoutParams(0, -2, 1f).apply { if (big) setMargins(px(3), 0, px(3), 0) })
     }
 
     /** White text button for the blue header. */
@@ -246,6 +267,8 @@ open class BaseActivity : Activity() {
             else -> msg to null
         }
     }
+
+    override fun onPause() { super.onPause(); Hand.save(this) }
 
     override fun onResume() {
         super.onResume()
