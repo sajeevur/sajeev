@@ -2,7 +2,7 @@
 
 The conversation that built this app, oldest first. Updated with every push. Passwords and the email address are replaced with [REDACTED] / [your Gmail]; screenshots are noted as [screenshot].
 
-**Detailed log** with every step of the work in between (commands, outputs, files): [part 1](chat/details-01.md) · [part 2](chat/details-02.md) · [part 3](chat/details-03.md)
+**Detailed log** with every step of the work in between (commands, outputs, files): [part 1](chat/details-01.md) · [part 2](chat/details-02.md) · [part 3](chat/details-03.md) · [part 4](chat/details-04.md)
 
 ---
 
@@ -3230,3 +3230,62 @@ Compiles. A final scan of places that depend on the active account's provider na
 ### Claude · 2026-12-09 18:46 UTC
 
 All remaining uses refer to the active account, which is refreshed before any mail operation. Committing and pushing with the chat log:
+
+---
+
+### Claude · 2026-12-09 18:46 UTC
+
+I went through all the app's code and fixed 15 bugs. Most were in the new non-Gmail support; a few were older. The changes are pushed and the app builds, but I haven't run it on a phone or tried a real Yahoo or iCloud account.
+
+**The serious ones:**
+1. **Freeze when switching accounts.** If the app was still connecting to a slow server, switching account could hang the app or trigger Android's "app not responding" message.
+2. **Archive and Delete failed on some mail servers.** Servers that lack certain features, or that only allow folders inside the Inbox, gave an error. Accounts with no Trash folder also couldn't delete, and that also made every Inbox refresh fail if you had blocked senders. Those accounts now get a Trash folder.
+3. **Signing out of your first account left its blocked senders behind.** The next account to sign in inherited them, so mail from those senders would be moved to Trash in that account. This affected only the first account; others were already cleared. Signing out now removes that account's blocked and locked lists too.
+4. **Wrong error message when adding an account.** A wrong password could say "Sign in with Google again", because the message was based on your current account instead of the one you were adding.
+
+**Sign-in screen:**
+- It now checks the outgoing (sending) server too. If only that fails, you see "Sending won't work yet", with **Sign in anyway** so you can still read and clean up mail.
+- When you sign in again, your own server settings are kept and the email box opens by itself.
+- The server settings box no longer pops open and closed while you type the address.
+- Signing in, and sending an email, no longer wait behind a long refresh.
+
+**Providers:**
+- Country addresses like yahoo.fr, yahoo.co.in and hotmail.co.uk are now recognised.
+- Outlook/Hotmail, Proton and Tuta addresses get an explanation that they can't be added.
+- iCloud, Zoho, GMX and Yandex now show the right password instructions (GMX, for example, needs IMAP turned on and uses your normal password).
+- I corrected GMX's outgoing server name.
+
+**Smaller fixes:**
+- On non-Gmail accounts the Archive confirmation no longer says "All mail".
+- Sending on non-Gmail accounts no longer waits about 3 extra seconds.
+- Mark unread no longer gets undone if you tap it while the email is still loading.
+- One-click unsubscribe can no longer contact devices on your home network.
+- Sent emails now carry an ID ending in your own domain instead of "localhost", which spam filters dislike.
+
+**How I checked:** I ran a test mail server here, set up like the awkward providers. The old code failed Archive and Delete on it; the new code passed all 15 checks, including keeping a sent copy only once. Provider detection passed 22 checks.
+
+Say **Build** for a signed APK.
+
+---
+
+### You · 2026-12-09 18:46 UTC
+
+Build
+
+---
+
+### Claude · 2026-12-09 18:46 UTC
+
+Building the signed APK. First, the version number from the GitHub build run for the last push:
+
+---
+
+### Claude · 2026-12-09 18:47 UTC
+
+Run 44 is building the latest push. Run 43 (the previous push, which added the other providers) shows as failed on GitHub, so I'll check why before building:
+
+---
+
+### Claude · 2026-12-09 18:48 UTC
+
+Signed with the Mail key (it matches the one registered with Google), version 1.44, and the key file is removed from the project. Sending it:

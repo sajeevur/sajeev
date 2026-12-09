@@ -1,8 +1,8 @@
-# Mail app — detailed log, part 3 of 3
+# Mail app — detailed log, part 3 of 4
 
 Every message and every step of the work (commands and their output, files written, files sent), oldest first. Click a 🔧 line to open it. Long outputs are shortened; passwords and the email address are redacted. [Back to the chat](../CHAT.md)
 
-[Part 1](details-01.md) · [Part 2](details-02.md) · **Part 3**
+[Part 1](details-01.md) · [Part 2](details-02.md) · **Part 3** · [Part 4](details-04.md)
 
 ---
 
@@ -8918,8 +8918,66 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8"; for i in 1 2 3 4; do git push -q -u origin ccr-0ad41868-k71xph && break; sleep $((2**i)); done; git log --oneline -3; git status --short | head
 ```
 
+Output:
+
+```
+326 messages, 450 steps, 3 detail parts
+1b23fa4 Mail: update chat log
+311593a Mail: fix bugs found in a full review
+aebf6d9 Mail: update chat log
+```
+
+</details>
+<details><summary>🔧 Stop the local test IMAP server</summary>
+
+```bash
+doveadm -c /tmp/claude-0/s/835631861002/scratchpad/dovecot/dovecot.conf stop 2>/dev/null; rm -rf /var/tmp/imaptest-home; pgrep -f dovecot >/dev/null && echo "still running" || echo "test server stopped"
+```
+
+Output:
+
+```
+test server stopped
+```
+
 </details>
 
 ---
 
-[Part 1](details-01.md) · [Part 2](details-02.md) · **Part 3**
+### Claude · 2026-12-09 18:46 UTC
+
+I went through all the app's code and fixed 15 bugs. Most were in the new non-Gmail support; a few were older. The changes are pushed and the app builds, but I haven't run it on a phone or tried a real Yahoo or iCloud account.
+
+**The serious ones:**
+1. **Freeze when switching accounts.** If the app was still connecting to a slow server, switching account could hang the app or trigger Android's "app not responding" message.
+2. **Archive and Delete failed on some mail servers.** Servers that lack certain features, or that only allow folders inside the Inbox, gave an error. Accounts with no Trash folder also couldn't delete, and that also made every Inbox refresh fail if you had blocked senders. Those accounts now get a Trash folder.
+3. **Signing out of your first account left its blocked senders behind.** The next account to sign in inherited them, so mail from those senders would be moved to Trash in that account. This affected only the first account; others were already cleared. Signing out now removes that account's blocked and locked lists too.
+4. **Wrong error message when adding an account.** A wrong password could say "Sign in with Google again", because the message was based on your current account instead of the one you were adding.
+
+**Sign-in screen:**
+- It now checks the outgoing (sending) server too. If only that fails, you see "Sending won't work yet", with **Sign in anyway** so you can still read and clean up mail.
+- When you sign in again, your own server settings are kept and the email box opens by itself.
+- The server settings box no longer pops open and closed while you type the address.
+- Signing in, and sending an email, no longer wait behind a long refresh.
+
+**Providers:**
+- Country addresses like yahoo.fr, yahoo.co.in and hotmail.co.uk are now recognised.
+- Outlook/Hotmail, Proton and Tuta addresses get an explanation that they can't be added.
+- iCloud, Zoho, GMX and Yandex now show the right password instructions (GMX, for example, needs IMAP turned on and uses your normal password).
+- I corrected GMX's outgoing server name.
+
+**Smaller fixes:**
+- On non-Gmail accounts the Archive confirmation no longer says "All mail".
+- Sending on non-Gmail accounts no longer waits about 3 extra seconds.
+- Mark unread no longer gets undone if you tap it while the email is still loading.
+- One-click unsubscribe can no longer contact devices on your home network.
+- Sent emails now carry an ID ending in your own domain instead of "localhost", which spam filters dislike.
+
+**How I checked:** I ran a test mail server here, set up like the awkward providers. The old code failed Archive and Delete on it; the new code passed all 15 checks, including keeping a sent copy only once. Provider detection passed 22 checks.
+
+Say **Build** for a signed APK.
+
+
+---
+
+[Part 1](details-01.md) · [Part 2](details-02.md) · **Part 3** · [Part 4](details-04.md)

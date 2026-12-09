@@ -1,8 +1,8 @@
-# Mail app — detailed log, part 1 of 3
+# Mail app — detailed log, part 1 of 4
 
 Every message and every step of the work (commands and their output, files written, files sent), oldest first. Click a 🔧 line to open it. Long outputs are shortened; passwords and the email address are redacted. [Back to the chat](../CHAT.md)
 
-**Part 1** · [Part 2](details-02.md) · [Part 3](details-03.md)
+**Part 1** · [Part 2](details-02.md) · [Part 3](details-03.md) · [Part 4](details-04.md)
 
 ---
 
@@ -8145,4 +8145,4 @@ The build also includes everything I'd been holding back:
 
 ---
 
-**Part 1** · [Part 2](details-02.md) · [Part 3](details-03.md)
+**Part 1** · [Part 2](details-02.md) · [Part 3](details-03.md) · [Part 4](details-04.md)
