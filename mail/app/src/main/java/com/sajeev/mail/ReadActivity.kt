@@ -84,7 +84,10 @@ class ReadActivity : BaseActivity() {
         }
         root.addView(web, lp(h = 0, weight = 1f))
 
-        bg({ Imap.body(this, folder, uid) }, { e -> progress.visibility = View.GONE; meta.text = "⚠ ${Imap.explain(e)}" }) { b ->
+        bg({ Imap.body(this, folder, uid) }, { e ->
+            progress.visibility = View.GONE
+            if (e is GoogleAuth.NeedsConsent) askGoogle(e) { recreate() } else meta.text = "⚠ ${Imap.explain(e)}"
+        }) { b ->
             progress.visibility = View.GONE
             if (b.to.isNotEmpty()) meta.text = "${meta.text} · to ${b.to}"
             if (b.attachments.isNotEmpty()) top.addView(text("📎 " + b.attachments.joinToString(", ") +

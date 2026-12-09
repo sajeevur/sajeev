@@ -41,4 +41,6 @@ dependencies {
     // JavaMail for Android: IMAP (read / move / delete) and SMTP (mailto unsubscribe).
     implementation("com.sun.mail:android-mail:1.6.7")
     implementation("com.sun.mail:android-activation:1.6.7")
+    // Google sign-in (account picker + "Allow" screen) for Gmail access without a password.
+    implementation("com.google.android.gms:play-services-auth:21.3.0")
 }

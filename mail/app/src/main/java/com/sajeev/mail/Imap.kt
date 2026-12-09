@@ -19,7 +19,8 @@ object Imap {
     private var storeUser: String? = null
     private val special = HashMap<String, String>()
 
-    private fun props() = Properties().apply {
+    private fun props(oauth: Boolean = false) = Properties().apply {
+        if (oauth) { put("mail.imaps.auth.mechanisms", "XOAUTH2"); put("mail.smtps.auth.mechanisms", "XOAUTH2") }
         put("mail.imaps.host", "imap.gmail.com"); put("mail.imaps.port", "993")
         put("mail.imaps.connectiontimeout", "20000"); put("mail.imaps.timeout", "120000")
         put("mail.imaps.ssl.checkserveridentity", "true")
@@ -28,17 +29,31 @@ object Imap {
         put("mail.smtps.ssl.checkserveridentity", "true")
     }
 
-    /** Signs in once to check the address and app password. */
-    fun test(email: String, pass: String) {
-        Session.getInstance(props()).getStore("imaps").apply { connect("imap.gmail.com", email, pass); close() }
+    /** Signs in once to check the address and app password (or Google access token). */
+    fun test(email: String, pass: String, oauth: Boolean = false) {
+        Session.getInstance(props(oauth)).getStore("imaps").apply { connect("imap.gmail.com", email, pass); close() }
+    }
+
+    /** Opens an authenticated store or transport: with a Google token (retrying once with a new one) or the app password. */
+    private fun <T : Service> login(c: Context, host: String, make: (Session) -> T): T {
+        val email = Account.email(c) ?: throw MessagingException("Not signed in")
+        if (!Account.google(c)) {
+            val pass = Account.password(c) ?: throw MessagingException("Not signed in")
+            return make(Session.getInstance(props())).also { it.connect(host, email, pass) }
+        }
+        val token = GoogleAuth.token(c)
+        try {
+            return make(Session.getInstance(props(true))).also { it.connect(host, email, token) }
+        } catch (e: AuthenticationFailedException) {
+            GoogleAuth.invalidate(c, token)
+            return make(Session.getInstance(props(true))).also { it.connect(host, email, GoogleAuth.token(c)) }
+        }
     }
 
     @Synchronized private fun store(c: Context): Store {
         val email = Account.email(c) ?: throw MessagingException("Not signed in")
-        val pass = Account.password(c) ?: throw MessagingException("Not signed in")
         store?.let { if (it.isConnected && storeUser == email) return it; runCatching { it.close() } }
-        val s = Session.getInstance(props()).getStore("imaps")
-        s.connect("imap.gmail.com", email, pass)
+        val s = login(c, "imap.gmail.com") { it.getStore("imaps") }
         store = s; storeUser = email; special.clear()
         return s
     }
@@ -62,7 +77,8 @@ object Imap {
     /** Runs [block] on the open folder; reconnects once if the connection had dropped. */
     private fun <T> withFolder(c: Context, key: String, mode: Int, block: (IMAPFolder) -> T): T {
         val f = try { folder(c, key).also { it.open(mode) } } catch (e: Exception) {
-            if (e is AuthenticationFailedException) throw e
+            if (e is AuthenticationFailedException || e is GoogleAuth.NeedsConsent ||
+                e is com.google.android.gms.common.api.ApiException) throw e
             disconnect(); folder(c, key).also { it.open(mode) }
         }
         try { return block(f) } finally { runCatching { if (f.isOpen) f.close(false) } }
@@ -268,23 +284,26 @@ object Imap {
     }
 
     private fun sendMailto(c: Context, mailto: String) {
-        val email = Account.email(c)!!; val pass = Account.password(c)!!
+        val email = Account.email(c)!!
         val rest = mailto.substring(7)
         val to = URLDecoder.decode(rest.substringBefore('?'), "UTF-8")
         val q = rest.substringAfter('?', "").split('&').filter { '=' in it }
             .associate { it.substringBefore('=').lowercase() to URLDecoder.decode(it.substringAfter('='), "UTF-8") }
-        val session = Session.getInstance(props())
-        val msg = MimeMessage(session).apply {
+        val msg = MimeMessage(Session.getInstance(props())).apply {
             setFrom(InternetAddress(email))
             setRecipients(Message.RecipientType.TO, InternetAddress.parse(to))
             subject = q["subject"]?.ifBlank { null } ?: "unsubscribe"
             setText(q["body"]?.ifBlank { null } ?: "unsubscribe")
         }
-        session.getTransport("smtps").use { t -> t.connect("smtp.gmail.com", email, pass); t.sendMessage(msg, msg.allRecipients) }
+        login(c, "smtp.gmail.com") { it.getTransport("smtps") }.use { t -> t.sendMessage(msg, msg.allRecipients) }
     }
 
     /** Short human message for an exception. */
     fun explain(e: Throwable): String = when {
+        e is com.google.android.gms.common.api.ApiException -> GoogleAuth.explain(e)
+        e is GoogleAuth.NeedsConsent -> "Google needs you to allow access again."
+        e is AuthenticationFailedException && Account.googleMode ->
+            "Gmail refused the Google sign-in. Sign out and sign in with Google again."
         e is AuthenticationFailedException ->
             "Gmail refused the sign-in. Check the address and app password (and that IMAP is on in Gmail settings)."
         e is java.net.UnknownHostException || e.cause is java.net.UnknownHostException -> "No internet connection."

@@ -10,7 +10,7 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/** The Gmail address and app password. The password is encrypted with a key kept in the Android Keystore. */
+/** The Gmail address, and either Google sign-in or an app password. The password is encrypted with a key kept in the Android Keystore. */
 object Account {
     private const val ALIAS = "mail_account_key"
     private fun prefs(c: Context) = c.getSharedPreferences("account", Context.MODE_PRIVATE)
@@ -20,10 +20,19 @@ object Account {
         val enc = prefs(c).getString("pass", null) ?: return null
         return try { decrypt(enc) } catch (e: Exception) { null }
     }
-    fun signedIn(c: Context) = email(c) != null && password(c) != null
+    /** Signed in with Google (token) rather than an app password. */
+    fun google(c: Context) = (prefs(c).getString("mode", "password") == "google").also { googleMode = it }
+    /** Last known value of [google], for places without a Context (error messages). */
+    @Volatile var googleMode = false
+    fun signedIn(c: Context) = email(c) != null && (google(c) || password(c) != null)
 
     fun save(c: Context, email: String, pass: String) {
-        prefs(c).edit().putString("email", email).putString("pass", encrypt(pass)).apply()
+        prefs(c).edit().putString("email", email).putString("mode", "password").putString("pass", encrypt(pass)).apply()
+        googleMode = false
+    }
+    fun saveGoogle(c: Context, email: String) {
+        prefs(c).edit().putString("email", email).putString("mode", "google").remove("pass").apply()
+        googleMode = true
     }
     fun clear(c: Context) { prefs(c).edit().clear().apply() }
 

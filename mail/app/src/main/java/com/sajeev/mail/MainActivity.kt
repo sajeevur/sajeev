@@ -218,6 +218,7 @@ class MainActivity : BaseActivity() {
             Imap.sync(this, f) { msg -> main.post { if (!isDestroyed && folder == f) { syncMsg = msg; status.text = msg } } }
         }, { e ->
             syncing = false; syncMsg = null; refresh()
+            if (e is GoogleAuth.NeedsConsent) { askGoogle(e) { sync(force = true) }; return@bg }
             status.text = "⚠ ${Imap.explain(e)}"
             if (e is javax.mail.AuthenticationFailedException) {
                 AlertDialog.Builder(this).setTitle("Sign-in failed").setMessage(Imap.explain(e))

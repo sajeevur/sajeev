@@ -114,7 +114,13 @@ open class BaseActivity : Activity() {
             val r = runCatching(work)
             main.post {
                 if (isDestroyed) return@post
-                r.onSuccess(done).onFailure { e -> if (fail != null) fail(e) else toast(Imap.explain(e)) }
+                r.onSuccess(done).onFailure { e ->
+                    when {
+                        fail != null -> fail(e)
+                        e is GoogleAuth.NeedsConsent -> askGoogle(e)
+                        else -> toast(Imap.explain(e))
+                    }
+                }
             }
         }
     }
@@ -122,7 +128,34 @@ open class BaseActivity : Activity() {
     /** A small blocking progress dialog for actions (delete, archive…). */
     fun <T> busy(label: String, work: () -> T, done: (T) -> Unit) {
         val dlg = AlertDialog.Builder(this).setMessage(label).setCancelable(false).show()
-        bg(work, { e -> dlg.dismiss(); toast(Imap.explain(e)) }) { r -> dlg.dismiss(); done(r) }
+        bg(work, { e ->
+            dlg.dismiss()
+            if (e is GoogleAuth.NeedsConsent) askGoogle(e) { busy(label, work, done) } else toast(Imap.explain(e))
+        }) { r -> dlg.dismiss(); done(r) }
+    }
+
+    // ---- Google's account picker / Allow screen ----
+    private var pendingRetry: (() -> Unit)? = null
+
+    /** Shows Google's screen; when the user allows, [onGoogleAllowed] runs (default: [retry]). */
+    fun askGoogle(e: GoogleAuth.NeedsConsent, retry: (() -> Unit)? = null) {
+        pendingRetry = retry
+        try { startIntentSenderForResult(e.intent.intentSender, REQ_GOOGLE, null, 0, 0, 0) }
+        catch (x: Exception) { toast("Couldn't open Google sign-in: ${x.message}") }
+    }
+
+    @Deprecated("Activity API") override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
+        @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQ_GOOGLE) return
+        if (resultCode != RESULT_OK) { toast("Gmail access wasn't allowed."); return }
+        val r = try { com.google.android.gms.auth.api.identity.Identity.getAuthorizationClient(this).getAuthorizationResultFromIntent(data) }
+            catch (x: com.google.android.gms.common.api.ApiException) { toast(GoogleAuth.explain(x)); return }
+        onGoogleAllowed(r)
+    }
+
+    open fun onGoogleAllowed(r: com.google.android.gms.auth.api.identity.AuthorizationResult) {
+        val retry = pendingRetry; pendingRetry = null
+        if (retry != null) retry() else toast("Access allowed. Try again.")
     }
 
     fun avatarColor(key: String): Int {
@@ -135,6 +168,7 @@ open class BaseActivity : Activity() {
         /** One worker thread: IMAP calls run in order and share one connection. */
         val worker = Executors.newSingleThreadExecutor()
         val main = Handler(Looper.getMainLooper())
+        const val REQ_GOOGLE = 41
 
         fun fmtDate(t: Long): String {
             if (t <= 0) return ""
