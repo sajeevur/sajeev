@@ -2954,3 +2954,28 @@ Tell me which of these you'd like, and say "Build" for a signed APK with the tab
 ### You · 2026-12-09 18:02 UTC
 
 Build
+
+---
+
+### Claude · 2026-12-09 18:03 UTC
+
+Here's Mail 1.40. It's signed with your usual key, so it installs over 1.39 without uninstalling. I haven't run it on a phone.
+
+**New in this build:**
+- **Swipe between tabs:** on the email list, swipe left for the next tab (Inbox → Sent → Spam → All mail) and right to go back.
+
+The chat log on GitHub is updated.
+
+If you'd like any of the earlier suggestions, tell me which: swipe a sender row to Delete or Archive, swipe between emails in an opened email, an Undo bar after deleting, or unread counts on the tabs.
+
+---
+
+### You · 2026-12-09 18:11 UTC
+
+Swiping is not smooth... Some times many times i have to swip to move to another tab
+
+---
+
+### Claude · 2026-12-09 18:12 UTC
+
+The cause: the swipe only counted when your finger moved fast, almost perfectly sideways and over a long distance. A thumb swipe usually curves, so many swipes were ignored. I'll change it so the list follows your finger and switches tab once you've dragged far enough, like swiping between photos.

@@ -5351,6 +5351,154 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && for i in 1 2 3 4; do git push -q -u origin ccr-0ad41868-k71xph && break; sleep $((2**i)); done; git log --oneline -1
 ```
 
+Output:
+
+```
+289 messages, 373 steps, 3 detail parts
+f9fe6a7 Mail: update chat log
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-09 18:03 UTC
+
+Here's Mail 1.40. It's signed with your usual key, so it installs over 1.39 without uninstalling. I haven't run it on a phone.
+
+**New in this build:**
+- **Swipe between tabs:** on the email list, swipe left for the next tab (Inbox → Sent → Spam → All mail) and right to go back.
+
+The chat log on GitHub is updated.
+
+If you'd like any of the earlier suggestions, tell me which: swipe a sender row to Delete or Archive, swipe between emails in an opened email, an Undo bar after deleting, or unread counts on the tabs.
+
+
+---
+
+### You · 2026-12-09 18:11 UTC
+
+Swiping is not smooth... Some times many times i have to swip to move to another tab
+
+
+---
+
+### Claude · 2026-12-09 18:12 UTC
+
+The cause: the swipe only counted when your finger moved fast, almost perfectly sideways and over a long distance. A thumb swipe usually curves, so many swipes were ignored. I'll change it so the list follows your finger and switches tab once you've dragged far enough, like swiping between photos.
+
+<details><summary>🔧 Finger-following tab swipe; compile</summary>
+
+```bash
+cd /home/user/sajeev/mail/app/src/main/java/com/sajeev/mail && python3 - <<'EOF'
+p='MainActivity.kt'; s=open(p).read()
+a=s[s.index('    // ---- swipe left / right on the list to move between tabs ----'):s.index('    private fun chip(label: String, on: Boolean, onClick: () -> Unit)')]
+b='''    // ---- swipe left / right on the list to move between tabs ----
+    // The list follows your finger as soon as the movement is mostly sideways; let go past a quarter of the
+    // screen (or with a quick flick) and the next tab slides in, otherwise it springs back. Mostly-up/down
+    // movement is left to the list (scrolling, pull to refresh).
+    private lateinit var listArea: FrameLayout
+    private var tracking = false
+    private var dragging = false
+    private var downX = 0f
+    private var downY = 0f
+    private var velocity: android.view.VelocityTracker? = null
+    private val slop by lazy { android.view.ViewConfiguration.get(this).scaledTouchSlop }
+
+    private fun neighbour(dx: Float): String? {
+        val keys = Mailbox.FOLDERS.map { it.first }
+        return keys.getOrNull(keys.indexOf(folder) + if (dx < 0) 1 else -1)
+    }
+
+    /** Passes a cancel to the list (it stops treating the touch as a tap / scroll). */
+    private fun cancelChildren(ev: android.view.MotionEvent) {
+        val c = android.view.MotionEvent.obtain(ev); c.action = android.view.MotionEvent.ACTION_CANCEL
+        super.dispatchTouchEvent(c); c.recycle()
+    }
+
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        if (!::listArea.isInitialized) return super.dispatchTouchEvent(ev)
+        when (ev.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> {
+                val r = android.graphics.Rect(); listArea.getGlobalVisibleRect(r)
+                tracking = selected.isEmpty() && r.contains(ev.rawX.toInt(), ev.rawY.toInt())
+                dragging = false; downX = ev.rawX; downY = ev.rawY
+                listArea.animate().cancel()
+                velocity?.recycle(); velocity = if (tracking) android.view.VelocityTracker.obtain() else null
+            }
+            android.view.MotionEvent.ACTION_POINTER_DOWN -> if (!dragging) tracking = false
+        }
+        if (!tracking) return super.dispatchTouchEvent(ev)
+        velocity?.addMovement(ev)
+        val dx = ev.rawX - downX; val dy = ev.rawY - downY
+        when (ev.actionMasked) {
+            android.view.MotionEvent.ACTION_MOVE -> {
+                if (!dragging) {
+                    if (Math.abs(dy) > slop * 1.5f && Math.abs(dy) > Math.abs(dx)) { tracking = false; return super.dispatchTouchEvent(ev) }
+                    if (Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy) * 1.2f) { dragging = true; cancelChildren(ev) }
+                    else return super.dispatchTouchEvent(ev)
+                }
+                // Follows the finger; at the first / last tab it only gives a little (there's nothing further).
+                listArea.translationX = if (neighbour(dx) == null) dx * 0.25f else dx
+                listArea.alpha = 1f - (Math.abs(listArea.translationX) / listArea.width.coerceAtLeast(1)) * 0.5f
+                cancelChildren(ev)
+                return true
+            }
+            android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                tracking = false
+                if (!dragging) return super.dispatchTouchEvent(ev)
+                dragging = false
+                velocity?.computeCurrentVelocity(1000); val vx = velocity?.xVelocity ?: 0f
+                velocity?.recycle(); velocity = null
+                cancelChildren(ev)
+                val w = listArea.width.toFloat()
+                val next = neighbour(dx)
+                val flick = Math.abs(vx) > px(600) && Math.signum(vx) == Math.signum(dx)
+                if (ev.actionMasked == android.view.MotionEvent.ACTION_UP && next != null && (Math.abs(dx) > w * 0.25f || flick)) {
+                    val dir = if (dx < 0) -1f else 1f
+                    listArea.animate().translationX(dir * w).alpha(0.3f).setDuration(140).withEndAction {
+                        openFolder(next)
+                        listArea.translationX = -dir * w * 0.35f
+                        listArea.animate().translationX(0f).alpha(1f).setDuration(180).start()
+                    }.start()
+                } else listArea.animate().translationX(0f).alpha(1f).setDuration(180).start()
+                return true
+            }
+        }
+        if (dragging) { cancelChildren(ev); return true }
+        return super.dispatchTouchEvent(ev)
+    }
+
+'''
+s=s.replace(a,b)
+open(p,'w').write(s)
+EOF
+cd /home/user/sajeev/mail && timeout 600 gradle :app:assembleRelease -q --console=plain -Pkotlin.compiler.execution.strategy=in-process 2>&1 | grep -v 'Picked up\|^w:' | head
+```
+
+Output:
+
+```
+(Bash completed with no output)
+```
+
+</details>
+<details><summary>🔧 Commit, update chat log, push</summary>
+
+```bash
+cd /home/user/sajeev && git add mail/app && git commit -q -m "Mail: smoother tab swipe that follows the finger
+
+The list now moves with your finger once the movement is mostly sideways and
+switches tab past a quarter of the screen or on a quick flick; otherwise it
+springs back. Curved thumb swipes count; vertical scrolling is untouched.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && python3 /tmp/claude-0/s/835631861002/scratchpad/tools/chat2md.py /root/.claude/projects/-home-user-sajeev/f9980611-3be7-5afc-bf66-a85d6ba6f286.jsonl mail/CHAT.md && ! grep -rqF -f /tmp/claude-0/s/835631861002/scratchpad/tools/secrets.nonempty mail/CHAT.md mail/chat && git add mail/CHAT.md mail/chat && git commit -q -m "Mail: update chat log
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && for i in 1 2 3 4; do git push -q -u origin ccr-0ad41868-k71xph && break; sleep $((2**i)); done; git log --oneline -2
+```
+
 </details>
 
 ---
