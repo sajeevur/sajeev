@@ -375,6 +375,7 @@ class MainActivity : BaseActivity() {
                 }
                 p.secondary("Cancel").show()
             }
+            .item("About", R.drawable.ic_info, sub = "Version ${version()}") { about() }
             .item("Sign out", R.drawable.ic_logout, color = cRed, sub = Account.email(this)) {
                 confirm("Sign out?", "Removes your sign-in and cached emails from this phone.", "Sign out") {
                     worker.execute { Imap.disconnect() }
@@ -383,6 +384,17 @@ class MainActivity : BaseActivity() {
                 }
             }
             .secondary("Close").show()
+    }
+
+    private fun version(): String = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "?"
+
+    private fun about() {
+        popup(R.drawable.ic_mail, "Mail", "Version ${version()}\n\nGmail, grouped by sender. Clean up in bulk: delete, archive, unsubscribe, block.\n\n" +
+            "No ads, no tracking. Emails come straight from Gmail and are kept only on this phone.")
+            .item("Source code", R.drawable.ic_link, sub = "github.com/sajeevur/sajeev") {
+                runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/sajeevur/sajeev/tree/ccr-0ad41868-k71xph/mail"))) }
+            }
+            .primary("Close").show()
     }
 
     private fun field(value: String, hint: String, multi: Boolean) = EditText(this).apply {
