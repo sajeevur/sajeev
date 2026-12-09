@@ -2623,3 +2623,57 @@ Say "Build" for a signed APK.
 ### You · 2026-12-09 17:13 UTC
 
 From and to also should be clearly visible and exact /proper mail id should be displayed ...
+
+---
+
+### Claude · 2026-12-09 17:15 UTC
+
+From, To and Cc on an opened email are now bigger and easier to read, and the addresses show exactly as written in the email. It compiles and is pushed; I haven't seen it on a phone.
+
+- **One person per line:** the name in bold, with the full email address underneath. Addresses are never cut short; a long one wraps onto the next line.
+- **Exact address:** taken straight from the email itself, with its original letters, rather than the lowercase copy the list uses.
+- **Your own address** shows as "You".
+- **Easier to read:** the text is larger than before, inside a light box with a thin line between From, To and Cc.
+- **Reply-To in red:** shown only when replies would go to a different address than the sender's. Fake emails often do this, so it's worth noticing.
+- **Long recipient lists:** show the first 3 people and "+ N more"; tap it to see everyone.
+- **Tap a person** to copy their address or write to them, as before.
+
+Say "Build" for a signed APK, which will also include the readable email text size from the previous change.
+
+---
+
+### You · 2026-12-09 17:15 UTC
+
+What about mail id?
+From and to.. check my screenshot..
+
+---
+
+### Claude · 2026-12-09 17:15 UTC
+
+Yes, that's what my last change does. The copy on your phone doesn't have it yet, because I haven't sent a build with it.
+
+Here's how the email in your screenshot will look with it:
+
+```
+From    Google
+        google-noreply@google.com
+
+To      You
+        [your Gmail]
+```
+
+- **The name** ("Google", or "You" for your own address) is in bold.
+- **The full email address** sits on its own line underneath, exactly as it's written in the email. It's never shortened, and a long address wraps onto the next line instead of being cut off.
+- **The text is bigger** than in your screenshot, inside a light box, with a thin line between From and To.
+- **Before**, From was squeezed onto one line as "Google <google-noreply@google.com>", in the same blue as links.
+
+The grey strip with [your Gmail] above "Hello Sajeev" is part of Google's email itself, not the app's From/To.
+
+Say "Build" and I'll send the APK with this, plus the bigger email text from the previous change.
+
+---
+
+### You · 2026-12-09 17:18 UTC
+
+Build

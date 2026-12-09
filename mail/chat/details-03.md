@@ -3789,6 +3789,115 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && for i in 1 2 3 4; do git push -q -u origin ccr-0ad41868-k71xph && break; sleep $((2**i)); done; git log --oneline -2
 ```
 
+Output:
+
+```
+259 messages, 330 steps, 3 detail parts
+cba8d81 Mail: update chat log
+9b553b2 Mail: clearer From / To / Cc in the reader
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-09 17:15 UTC
+
+From, To and Cc on an opened email are now bigger and easier to read, and the addresses show exactly as written in the email. It compiles and is pushed; I haven't seen it on a phone.
+
+- **One person per line:** the name in bold, with the full email address underneath. Addresses are never cut short; a long one wraps onto the next line.
+- **Exact address:** taken straight from the email itself, with its original letters, rather than the lowercase copy the list uses.
+- **Your own address** shows as "You".
+- **Easier to read:** the text is larger than before, inside a light box with a thin line between From, To and Cc.
+- **Reply-To in red:** shown only when replies would go to a different address than the sender's. Fake emails often do this, so it's worth noticing.
+- **Long recipient lists:** show the first 3 people and "+ N more"; tap it to see everyone.
+- **Tap a person** to copy their address or write to them, as before.
+
+Say "Build" for a signed APK, which will also include the readable email text size from the previous change.
+
+
+---
+
+### You · 2026-12-09 17:15 UTC
+
+What about mail id?
+From and to.. check my screenshot..
+
+
+---
+
+### Claude · 2026-12-09 17:15 UTC
+
+Yes, that's what my last change does. The copy on your phone doesn't have it yet, because I haven't sent a build with it.
+
+Here's how the email in your screenshot will look with it:
+
+```
+From    Google
+        google-noreply@google.com
+
+To      You
+        [your Gmail]
+```
+
+- **The name** ("Google", or "You" for your own address) is in bold.
+- **The full email address** sits on its own line underneath, exactly as it's written in the email. It's never shortened, and a long address wraps onto the next line instead of being cut off.
+- **The text is bigger** than in your screenshot, inside a light box, with a thin line between From and To.
+- **Before**, From was squeezed onto one line as "Google <google-noreply@google.com>", in the same blue as links.
+
+The grey strip with [your Gmail] above "Hello Sajeev" is part of Google's email itself, not the app's From/To.
+
+Say "Build" and I'll send the APK with this, plus the bigger email text from the previous change.
+
+
+---
+
+### You · 2026-12-09 17:18 UTC
+
+Build
+
+<details><summary>🔧 Get latest CI run number</summary>
+
+```bash
+git status --short | head -3; gh api "repos/sajeevur/sajeev/actions/workflows/mail.yml/runs?per_page=2" --jq '.workflow_runs[] | "\(.run_number) \(.head_sha[0:7]) \(.status)"'
+```
+
+Output:
+
+```
+33 cba8d81 completed
+32 4dbf096 completed
+```
+
+</details>
+<details><summary>🔧 Build signed release APK</summary>
+
+```bash
+cd /home/user/sajeev/mail && S=/tmp/claude-0/s/835631861002/scratchpad && cp $S/key/mail.keystore app/release.keystore && MAIL_SIGNING_PASSWORD=$(cat $S/key/password.txt) GITHUB_RUN_NUMBER=33 timeout 900 gradle clean :app:assembleRelease -q --console=plain -Pkotlin.compiler.execution.strategy=in-process 2>&1 | grep -v '^w:\|Picked up' | head; rm -f app/release.keystore; $S/sdk/build-tools/34.0.0/apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk | grep SHA-1; $S/sdk/build-tools/34.0.0/aapt dump badging app/build/outputs/apk/release/app-release.apk | head -1 | cut -c1-90; cp app/build/outputs/apk/release/app-release.apk $S/out/Mail.apk; git -C .. status --short | head -3
+```
+
+Output:
+
+```
+Signer #1 certificate SHA-1 digest: 65c33625fa4dd7e91cba5d398b13e1ca1e2d6300
+package: name='com.sajeev.mail' versionCode='133' versionName='1.33' platformBuildVersionN
+```
+
+</details>
+<details><summary>🔧 Sent you: Mail.apk</summary>
+
+Mail 1.33: signed with your key, installs over 1.31
+
+</details>
+<details><summary>🔧 Update chat log and push</summary>
+
+```bash
+cd /home/user/sajeev && python3 /tmp/claude-0/s/835631861002/scratchpad/tools/chat2md.py /root/.claude/projects/-home-user-sajeev/f9980611-3be7-5afc-bf66-a85d6ba6f286.jsonl mail/CHAT.md && ! grep -rqF -f /tmp/claude-0/s/835631861002/scratchpad/tools/secrets.nonempty mail/CHAT.md mail/chat && git add mail/CHAT.md mail/chat && git commit -q -m "Mail: update chat log
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && for i in 1 2 3 4; do git push -q -u origin ccr-0ad41868-k71xph && break; sleep $((2**i)); done; git log --oneline -1
+```
+
 </details>
 
 ---
