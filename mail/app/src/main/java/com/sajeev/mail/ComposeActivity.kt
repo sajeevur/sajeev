@@ -467,7 +467,7 @@ class ComposeActivity : BaseActivity() {
     }
 
     private class TooBig : Exception()
-    private fun tooBig() = showError("Attachments are too big. Gmail takes up to 25 MB in total. Remove some and try again.")
+    private fun tooBig() = showError("Attachments are too big. Most email services take up to 25 MB in total. Remove some and try again.")
 
     /** Everything you typed, to tell whether anything changed. */
     private fun state(): String {

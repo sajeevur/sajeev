@@ -201,7 +201,7 @@ class MainActivity : BaseActivity() {
 
     private fun buildTabs() {
         tabs.removeAllViews()
-        for ((k, label) in Mailbox.FOLDERS) {
+        for ((k, label) in Mailbox.folders(this)) {
             val on = k == folder
             tabs.addView(text(label, 14f, if (on) cAccent else cSub, true).apply {
                 gravity = Gravity.CENTER; setPadding(px(8), px(8), px(8), px(8))
@@ -230,7 +230,7 @@ class MainActivity : BaseActivity() {
     private val slop by lazy { android.view.ViewConfiguration.get(this).scaledTouchSlop }
 
     private fun neighbour(dx: Float): String? {
-        val keys = Mailbox.FOLDERS.map { it.first }
+        val keys = Mailbox.folders(this).map { it.first }
         return keys.getOrNull(keys.indexOf(folder) + if (dx < 0) 1 else -1)
     }
 
@@ -461,7 +461,7 @@ class MainActivity : BaseActivity() {
         if (!quiet) {
             refresh()
             // Pull-to-refresh already shows its own spinner; otherwise the animated popup.
-            if (!swipe.isRefreshing) loader.show(if (firstLoad) "Connecting to Gmail" else if (now) "Refreshing" else "Checking for new mail",
+            if (!swipe.isRefreshing) loader.show(if (firstLoad) "Connecting to ${Account.label}" else if (now) "Refreshing" else "Checking for new mail",
                 if (firstLoad) "The first time can take a minute for a big mailbox." else if (now) "Checking for new mail" else "",
                 delayMs = if (now) 0 else 600)
         }
@@ -540,7 +540,7 @@ class MainActivity : BaseActivity() {
                 }
                 p.secondary("Cancel").show()
             }
-            .item("Accounts", R.drawable.ic_person_add, sub = Accounts.emails(this).size.let { if (it == 1) "Add another Gmail account" else "$it accounts" }) { accounts() }
+            .item("Accounts", R.drawable.ic_person_add, sub = Accounts.emails(this).size.let { if (it == 1) "Add another email account" else "$it accounts" }) { accounts() }
             .item("About", R.drawable.ic_info, sub = "Version ${version()}") { about() }
             .item("Sign out", R.drawable.ic_logout, color = cRed, sub = Account.email(this)) { signOut() }
             .secondary("Close").show()
@@ -551,7 +551,7 @@ class MainActivity : BaseActivity() {
     private fun accounts() {
         val me = Accounts.active(this)
         val list = Accounts.emails(this)
-        val p = popup(R.drawable.ic_mail, "Accounts", if (list.size == 1) "Add another Gmail account and switch between them here." else "Tap one to switch to it.")
+        val p = popup(R.drawable.ic_mail, "Accounts", if (list.size == 1) "Add another email account and switch between them here." else "Tap one to switch to it.")
         for ((id, addr) in list) p.item(addr, R.drawable.ic_mail, sub = if (id == me) "Using now" else null, checked = id == me) {
             if (id != me) switchAccount(id)
         }
@@ -610,7 +610,7 @@ class MainActivity : BaseActivity() {
         val ids = Mailbox.locked(this)
         if (ids.isEmpty()) { toast("No locked emails. Open an email and use ⋮ → Lock."); return }
         val found = LinkedHashMap<String, Pair<String, Mail>>()
-        for (f in listOf("inbox", "sent", "all", "spam")) for (m in Mailbox.cache(this, f).mails.values)
+        for (f in Mailbox.folders(this).map { it.first }) for (m in Mailbox.cache(this, f).mails.values)
             if (m.msgId in ids && m.msgId !in found) found[m.msgId] = f to m
         val p = popup(R.drawable.ic_lock, "Locked emails")
         for ((f, m) in found.values.sortedByDescending { it.second.date }) {

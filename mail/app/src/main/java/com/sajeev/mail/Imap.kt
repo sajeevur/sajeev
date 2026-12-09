@@ -13,47 +13,57 @@ import javax.mail.search.FromStringTerm
 import javax.mail.search.OrTerm
 import javax.mail.search.SearchTerm
 
-/** Talks to Gmail over IMAP / SMTP for the active account (Google sign-in or app password). Call only from a background thread. */
+/** Talks to the mail server (Gmail or another provider) over IMAP / SMTP for the active account (Google sign-in or app password). Call only from a background thread. */
 object Imap {
     private var store: Store? = null
     private var storeUser: String? = null
     private val special = HashMap<String, String>()
 
-    private fun props(oauth: Boolean = false) = Properties().apply {
-        if (oauth) { put("mail.imaps.auth.mechanisms", "XOAUTH2"); put("mail.smtps.auth.mechanisms", "XOAUTH2") }
-        put("mail.imaps.host", "imap.gmail.com"); put("mail.imaps.port", "993")
+    /** Connection settings for [s]: IMAP over SSL; SMTP over SSL (port 465) or STARTTLS (port 587). */
+    private fun props(s: Server = Providers.GMAIL, oauth: Boolean = false) = Properties().apply {
+        if (oauth) for (p in listOf("imaps", "smtps", "smtp")) put("mail.$p.auth.mechanisms", "XOAUTH2")
+        put("mail.imaps.host", s.imapHost); put("mail.imaps.port", s.imapPort.toString())
         put("mail.imaps.connectiontimeout", "20000"); put("mail.imaps.timeout", "120000")
         put("mail.imaps.ssl.checkserveridentity", "true")
-        put("mail.smtps.host", "smtp.gmail.com"); put("mail.smtps.port", "465"); put("mail.smtps.auth", "true")
-        put("mail.smtps.connectiontimeout", "20000"); put("mail.smtps.timeout", "60000")
-        put("mail.smtps.ssl.checkserveridentity", "true")
+        for (p in listOf("smtps", "smtp")) {
+            put("mail.$p.host", s.smtpHost); put("mail.$p.port", s.smtpPort.toString()); put("mail.$p.auth", "true")
+            put("mail.$p.connectiontimeout", "20000"); put("mail.$p.timeout", "60000")
+            put("mail.$p.ssl.checkserveridentity", "true")
+        }
+        put("mail.smtp.starttls.enable", "true"); put("mail.smtp.starttls.required", "true")
+    }
+    private fun smtpProtocol(s: Server) = if (s.smtpPort == 587) "smtp" else "smtps"
+
+    /** Signs in once to check the address and password (or Google access token) on [server]. */
+    fun test(email: String, pass: String, oauth: Boolean = false, server: Server = Providers.GMAIL) {
+        Session.getInstance(props(server, oauth)).getStore("imaps").apply { connect(server.imapHost, server.imapPort, email, pass); close() }
     }
 
-    /** Signs in once to check the address and app password (or Google access token). */
-    fun test(email: String, pass: String, oauth: Boolean = false) {
-        Session.getInstance(props(oauth)).getStore("imaps").apply { connect("imap.gmail.com", email, pass); close() }
-    }
-
-    /** Opens an authenticated store or transport: with a Google token (retrying once with a new one) or the app password. */
-    private fun <T : Service> login(c: Context, host: String, make: (Session) -> T): T {
+    /**
+     * Opens an authenticated IMAP store ([imap]) or SMTP transport on the account's servers: with a Google token
+     * (retrying once with a new one) or the account's password.
+     */
+    private fun <T : Service> login(c: Context, imap: Boolean, make: (Session, Server) -> T): T {
         val email = Account.email(c) ?: throw MessagingException("Not signed in")
+        val s = Account.server(c)
+        val host = if (imap) s.imapHost else s.smtpHost; val port = if (imap) s.imapPort else s.smtpPort
         if (!Account.google(c)) {
             val pass = Account.password(c) ?: throw MessagingException("Not signed in")
-            return make(Session.getInstance(props())).also { it.connect(host, email, pass) }
+            return make(Session.getInstance(props(s)), s).also { it.connect(host, port, email, pass) }
         }
         val token = GoogleAuth.token(c)
         try {
-            return make(Session.getInstance(props(true))).also { it.connect(host, email, token) }
+            return make(Session.getInstance(props(s, true)), s).also { it.connect(host, port, email, token) }
         } catch (e: AuthenticationFailedException) {
             GoogleAuth.invalidate(c, token)
-            return make(Session.getInstance(props(true))).also { it.connect(host, email, GoogleAuth.token(c)) }
+            return make(Session.getInstance(props(s, true)), s).also { it.connect(host, port, email, GoogleAuth.token(c)) }
         }
     }
 
     @Synchronized private fun store(c: Context): Store {
         val email = Account.email(c) ?: throw MessagingException("Not signed in")
         store?.let { if (it.isConnected && storeUser == email) return it; runCatching { it.close() } }
-        val s = login(c, "imap.gmail.com") { it.getStore("imaps") }
+        val s = login(c, true) { ss, _ -> ss.getStore("imaps") }
         store = s; storeUser = email; special.clear()
         return s
     }
@@ -62,17 +72,19 @@ object Imap {
 
     /** Real folder name for inbox / spam / all / trash (Gmail names them per language, so look up by IMAP attribute). */
     private val knownNames = mapOf(
-        "trash" to listOf("[Gmail]/Trash", "[Gmail]/Bin", "[Google Mail]/Trash", "[Google Mail]/Bin"),
-        "spam" to listOf("[Gmail]/Spam", "[Google Mail]/Spam"),
+        "trash" to listOf("[Gmail]/Trash", "[Gmail]/Bin", "[Google Mail]/Trash", "[Google Mail]/Bin",
+            "Trash", "Deleted Messages", "Deleted Items", "Deleted", "Bin", "INBOX.Trash"),
+        "spam" to listOf("[Gmail]/Spam", "[Google Mail]/Spam", "Spam", "Junk", "Bulk Mail", "Junk E-mail", "Junk Email", "INBOX.Spam", "INBOX.Junk"),
         "all" to listOf("[Gmail]/All Mail", "[Google Mail]/All Mail"),
-        "sent" to listOf("[Gmail]/Sent Mail", "[Google Mail]/Sent Mail"),
+        "sent" to listOf("[Gmail]/Sent Mail", "[Google Mail]/Sent Mail", "Sent", "Sent Messages", "Sent Items", "Sent Mail", "INBOX.Sent"),
+        "archive" to listOf("Archive", "Archives", "INBOX.Archive"),
     )
 
     /** Real folder name, found by IMAP attribute or by Gmail's usual names; null if Gmail doesn't show it over IMAP. */
     @Synchronized private fun findFolder(s: Store, key: String): String? {
         if (key == "inbox") return "INBOX"
         special[key]?.let { return it }
-        val attr = when (key) { "spam" -> "\\Junk"; "all" -> "\\All"; "trash" -> "\\Trash"; "sent" -> "\\Sent"; else -> return null }
+        val attr = when (key) { "spam" -> "\\Junk"; "all" -> "\\All"; "trash" -> "\\Trash"; "sent" -> "\\Sent"; "archive" -> "\\Archive"; else -> return null }
         val all = s.defaultFolder.list("*").mapNotNull { it as? IMAPFolder }
         val hit = all.firstOrNull { f -> runCatching { f.attributes }.getOrNull()?.any { it.equals(attr, true) } == true }
             ?: all.firstOrNull { f -> knownNames[key].orEmpty().any { it.equals(f.fullName, true) } }
@@ -80,7 +92,8 @@ object Imap {
     }
 
     private fun folderName(s: Store, key: String): String = findFolder(s, key) ?: run {
-        val label = when (key) { "spam" -> "Spam"; "sent" -> "Sent Mail"; "trash" -> "Trash"; else -> "All Mail" }
+        val label = when (key) { "spam" -> "Spam"; "sent" -> "Sent Mail"; "trash" -> "Trash"; "archive" -> "Archive"; else -> "All Mail" }
+        if (Account.label != "Gmail") throw MessagingException("Couldn't find the $label folder in this account.")
         throw MessagingException("Gmail is hiding $label from this app. In Gmail on the web: Settings → " +
             "See all settings → Labels → tick \"Show in IMAP\" for $label.")
     }
@@ -323,12 +336,21 @@ object Imap {
                     m = m.filter { it !in keep }.toTypedArray()
                     if (m.isEmpty()) continue
                 }
-                if (trash != null) f.moveMessages(m, f.store.getFolder(trash))
-                else gmailTrash(f, m.map { f.getUID(it) })   // Trash hidden from IMAP: label the emails \Trash instead
+                if (trash != null) move(f, m, f.store.getFolder(trash))
+                else if (Account.gmail(c)) gmailTrash(f, m.map { f.getUID(it) })   // Trash hidden from IMAP: label the emails \Trash instead
+                else throw MessagingException("Couldn't find the Trash folder in this account, so nothing was deleted.")
             }
         }
         Mailbox.remove(c, key, uids.filter { it !in kept })
         return kept.size
+    }
+
+    /** Moves emails to [to]: with IMAP MOVE where the server has it, else copy, mark deleted and expunge. */
+    private fun move(f: IMAPFolder, m: Array<Message>, to: Folder) {
+        if ((f.store as com.sun.mail.imap.IMAPStore).hasCapability("MOVE")) { f.moveMessages(m, to); return }
+        f.copyMessages(m, to)
+        f.setFlags(m, Flags(Flags.Flag.DELETED), true)
+        f.expunge(m)
     }
 
     /** Gmail's own way to bin emails (works even when Trash isn't shown in IMAP): add the \Trash label. */
@@ -342,11 +364,19 @@ object Imap {
         })
     }
 
-    /** Removes from Inbox; the email stays in All mail (Gmail's archive). */
+    /**
+     * Takes emails out of the Inbox. Gmail: they stay in All mail. Others: they move to the Archive folder
+     * (made if the account has none).
+     */
     fun archive(c: Context, uids: Collection<Long>) {
+        val gmail = Account.gmail(c)
+        val target = if (gmail) null else store(c).let { s ->
+            findFolder(s, "archive") ?: "Archive".also { n -> s.getFolder(n).let { if (!it.exists()) it.create(Folder.HOLDS_MESSAGES) } }
+        }
         withFolder(c, "inbox", Folder.READ_WRITE) { f ->
             for (chunk in uids.toList().chunked(500)) {
                 val m = messages(f, chunk); if (m.isEmpty()) continue
+                if (target != null) { move(f, m, f.store.getFolder(target)); continue }
                 f.setFlags(m, Flags(Flags.Flag.DELETED), true)
                 f.expunge(m)
             }
@@ -358,7 +388,7 @@ object Imap {
     fun notSpam(c: Context, uids: Collection<Long>) {
         withFolder(c, "spam", Folder.READ_WRITE) { f ->
             val inbox = f.store.getFolder("INBOX")
-            for (chunk in uids.toList().chunked(500)) { val m = messages(f, chunk); if (m.isNotEmpty()) f.moveMessages(m, inbox) }
+            for (chunk in uids.toList().chunked(500)) { val m = messages(f, chunk); if (m.isNotEmpty()) move(f, m, inbox) }
         }
         Mailbox.remove(c, "spam", uids)
     }
@@ -523,7 +553,21 @@ object Imap {
                 })
             })
         }
-        login(c, "smtp.gmail.com") { it.getTransport("smtps") }.use { t -> t.sendMessage(msg, msg.allRecipients) }
+        login(c, false) { ss, s -> ss.getTransport(smtpProtocol(s)) }.use { t -> t.sendMessage(msg, msg.allRecipients) }
+        // Gmail files sent mail in Sent by itself; many others don't, so put a copy there unless it's already there.
+        if (!Account.gmail(c)) runCatching { saveToSent(c, msg) }
+    }
+
+    /** Adds a just-sent email to the Sent folder, unless the provider already filed it there. */
+    private fun saveToSent(c: Context, msg: MimeMessage) {
+        val id = msg.messageID ?: return
+        Thread.sleep(3000)   // give the provider time to file its own copy first
+        withFolder(c, "sent", Folder.READ_WRITE) { f ->
+            if (f.search(javax.mail.search.HeaderTerm("Message-ID", id)).isEmpty()) {
+                msg.setFlag(Flags.Flag.SEEN, true)
+                f.appendMessages(arrayOf(msg))
+            }
+        }
     }
 
     /** Your address, with your name (Settings → Your name) when set. */
@@ -604,7 +648,7 @@ object Imap {
             setSubject(subj, "UTF-8")
             setText(body, "UTF-8")
         }
-        login(c, "smtp.gmail.com") { it.getTransport("smtps") }.use { t -> t.sendMessage(msg, arrayOf(to)) }
+        login(c, false) { ss, s -> ss.getTransport(smtpProtocol(s)) }.use { t -> t.sendMessage(msg, arrayOf(to)) }
     }
 
     /** Short human message for an exception. */
@@ -618,13 +662,14 @@ object Imap {
             e is AuthenticationFailedException && Account.googleMode ->
                 "Gmail refused the Google sign-in. Sign in with Google again (your emails stay on the phone)."
             e is AuthenticationFailedException ->
-                "Gmail refused the sign-in. Check the address and app password, and that IMAP is on in Gmail settings."
+                if (Account.label == "Gmail") "Gmail refused the sign-in. Check the address and app password, and that IMAP is on in Gmail settings."
+                else "${Account.label} refused the sign-in. Check the address and the app password (make one in your account's security settings), and that IMAP access is on."
             has(java.net.UnknownHostException::class.java) -> "No internet connection. Check Wi-Fi or mobile data and try again."
             has(java.net.SocketTimeoutException::class.java) || has(java.net.ConnectException::class.java) ->
-                "Gmail didn't respond. Check your connection and try again."
+                "${Account.label} didn't respond. Check your connection and try again."
             has(javax.net.ssl.SSLException::class.java) ->
-                "Couldn't make a secure connection to Gmail. Check the phone's date and time, or try another network."
-            e is FolderClosedException || e is StoreClosedException -> "The connection to Gmail dropped. Try again."
+                "Couldn't make a secure connection to ${Account.label}. Check the phone's date and time, or try another network."
+            e is FolderClosedException || e is StoreClosedException -> "The connection to ${Account.label} dropped. Try again."
             e is OutOfMemoryError -> "Not enough memory for this. Try a smaller attachment."
             else -> e.message?.takeIf { it.isNotBlank() } ?: "Something went wrong (${e.javaClass.simpleName})."
         }

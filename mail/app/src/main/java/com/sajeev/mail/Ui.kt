@@ -402,7 +402,7 @@ open class BaseActivity : Activity() {
             return
         }
         if (requestCode != REQ_GOOGLE) return
-        if (resultCode != RESULT_OK) { if (this !is LoginActivity) toast("Gmail access wasn't allowed."); return }
+        if (resultCode != RESULT_OK) { if (this !is LoginActivity) toast("Google access wasn't allowed."); return }
         val r = try { com.google.android.gms.auth.api.identity.Identity.getAuthorizationClient(this).getAuthorizationResultFromIntent(data) }
             catch (x: com.google.android.gms.common.api.ApiException) { toast(GoogleAuth.explain(x)); return }
         onGoogleAllowed(r)

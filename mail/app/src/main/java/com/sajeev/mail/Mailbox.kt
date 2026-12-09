@@ -24,6 +24,8 @@ class Group(val key: String, val label: String, val sub: String, val mails: List
 object Mailbox {
     /** Folders shown as tabs. In Sent, emails are grouped by the person you sent them to. */
     val FOLDERS = listOf("inbox" to "Inbox", "sent" to "Sent", "spam" to "Spam", "all" to "All mail")
+    /** The tabs for the active account: "All mail" is Gmail's; other providers have no such folder. */
+    fun folders(c: Context) = if (Account.gmail(c)) FOLDERS else FOLDERS.filter { it.first != "all" }
 
     class Cache(
         var uidValidity: Long, @Volatile var mails: Map<Long, Mail>, var updated: Long,
