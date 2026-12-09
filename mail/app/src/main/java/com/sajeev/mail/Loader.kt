@@ -69,7 +69,8 @@ class Loader(private val a: BaseActivity, parent: FrameLayout) {
         baseTitle = message.trimEnd('…', '.', ' ')
         title.text = dotted(3)
         detail.text = sub
-        if (!showing) { card.removeCallbacks(showLater); card.postDelayed(showLater, delayMs) }
+        card.removeCallbacks(hideNow)
+        if (!showing) { card.removeCallbacks(showLater); if (delayMs <= 0) reveal() else card.postDelayed(showLater, delayMs) }
     }
 
     /** Updates the small line under the title (e.g. "Downloading 300 of 1,000 emails"). */
@@ -84,9 +85,13 @@ class Loader(private val a: BaseActivity, parent: FrameLayout) {
         return s
     }
 
+    private var shownAt = 0L
+    private val hideNow = Runnable { hide() }
+
     private fun reveal() {
         if (showing) return
         showing = true
+        shownAt = System.currentTimeMillis()
         // Stop a fade-out still running from the last hide() (its end would hide the card again).
         card.animate().setListener(null); card.animate().cancel(); bob?.cancel(); dots?.cancel()
         card.visibility = View.VISIBLE
@@ -107,6 +112,9 @@ class Loader(private val a: BaseActivity, parent: FrameLayout) {
     fun hide() {
         card.removeCallbacks(showLater)
         if (!showing) return
+        // Stay up at least a moment once shown, so a quick refresh is still seen (not a flash).
+        val left = 900 - (System.currentTimeMillis() - shownAt)
+        if (left > 0) { card.removeCallbacks(hideNow); card.postDelayed(hideNow, left); return }
         showing = false
         card.animate().alpha(0f).scaleX(0.9f).scaleY(0.9f).setDuration(180).setListener(object : AnimatorListenerAdapter() {
             override fun onAnimationEnd(animation: Animator) {

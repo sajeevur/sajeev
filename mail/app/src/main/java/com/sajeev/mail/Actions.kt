@@ -5,6 +5,17 @@ import android.net.Uri
 
 /** Bulk actions on whole senders / domains, shared by the main list and the sender screen. */
 
+/** Lock / unlock a whole sender or domain (protects every email from them from deleting). */
+fun BaseActivity.lockGroup(key: String, label: String, byDomain: Boolean, then: () -> Unit) {
+    val set = Mailbox.lockedSenders(this)
+    val who = if (byDomain) "everyone at $label" else "“$label”"
+    if (key in set) confirm("Unlock $who?", "Their emails can be deleted again.", "Unlock") {
+        Mailbox.setSenderLocked(this, key, false); toast("Unlocked $label"); then()
+    }
+    else popup(R.drawable.ic_lock, "Lock $who?", "Their emails can't be deleted, not even with Delete all or Block.")
+        .secondary("Cancel").primary("Lock") { Mailbox.setSenderLocked(this, key, true); toast("Locked $label"); then() }.show()
+}
+
 private fun BaseActivity.who(groups: List<Group>) =
     if (groups.size == 1) "“${groups[0].label}”" else BaseActivity.plural(groups.size, "sender")
 
@@ -17,7 +28,18 @@ private fun BaseActivity.cachedCount(groups: List<Group>) = groups.sumOf { it.co
 private fun BaseActivity.scanNote() =
     if (Mailbox.scanLimit(this) > 0) " Older ones are included too." else ""
 
+/** Locked senders / domains can't be deleted or blocked: say so instead of asking. */
+private fun BaseActivity.allLocked(groups: List<Group>, what: String): Boolean {
+    val set = Mailbox.lockedSenders(this)
+    val locked = groups.filter { Mailbox.groupLocked(set, it.key) }
+    if (locked.isEmpty() || (what == "delete" && locked.size < groups.size)) return false
+    showError(if (locked.size == 1) "${who(locked)} is locked. Unlock it first to $what." else
+        "${BaseActivity.plural(locked.size, "sender")} are locked. Unlock them first to $what.")
+    return true
+}
+
 fun BaseActivity.deleteGroups(folder: String, groups: List<Group>, byDomain: Boolean, then: () -> Unit) {
+    if (allLocked(groups, "delete")) return
     confirm("Delete all from ${who(groups)}?",
         "${BaseActivity.plural(cachedCount(groups), "email")} go to Trash.${scanNote()}",
         "Delete") {
@@ -54,6 +76,7 @@ fun BaseActivity.readGroups(folder: String, groups: List<Group>, then: () -> Uni
 }
 
 fun BaseActivity.blockGroups(folder: String, groups: List<Group>, byDomain: Boolean, then: () -> Unit) {
+    if (allLocked(groups, "block")) return
     val what = if (byDomain) "everyone at ${who(groups)}" else who(groups)
     confirm("Block $what?",
         "Their emails go to Trash now, and new ones will too. Unblock any time in Settings.", "Block") {

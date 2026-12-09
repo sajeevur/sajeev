@@ -164,6 +164,8 @@ open class BaseActivity : Activity() {
             ok == "Archive" -> R.drawable.ic_archive to false
             ok == "Unsubscribe" -> R.drawable.ic_unsub to false
             ok == "Unblock" -> R.drawable.ic_block to false
+            ok == "Unlock" -> R.drawable.ic_lock_open to false
+            ok == "Lock" -> R.drawable.ic_lock to false
             ok == "Send" -> R.drawable.ic_send to false
             else -> R.drawable.ic_help to false
         }
@@ -182,7 +184,7 @@ open class BaseActivity : Activity() {
         val msg = s.removePrefix("⚠").trim()
         val bad = s.startsWith("⚠") || Regex("(?i)couldn'?t|can'?t|didn'?t|failed|refused|error|no internet|not found|check this|isn'?t|wasn'?t|denied|invalid|dropped|too big|not enough|hiding|went wrong|no app on").containsMatchIn(s)
         if (bad) { showError(msg); return }
-        val good = Regex("(?i)^(moved|sent|archived|marked|blocked|unblocked|unsubscribed|deleted|saved|copied|images load|access allowed|\\d)").containsMatchIn(s)
+        val good = Regex("(?i)^(moved|sent|archived|marked|blocked|unblocked|locked|unlocked|unsubscribed|deleted|saved|copied|images load|access allowed|\\d)").containsMatchIn(s)
         if (isFinishing || isDestroyed) { pendingNote = msg; return }
         note?.dismiss()
         val (title, body) = split(msg)

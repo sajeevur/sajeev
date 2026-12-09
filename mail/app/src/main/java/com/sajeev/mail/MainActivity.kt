@@ -52,7 +52,10 @@ class MainActivity : BaseActivity() {
         byDomain = Mailbox.byDomain(this); sort = NEWEST   // newest emails on top, always
 
         subTitle = headerTitle("Mail", Account.email(this)).second
-        header.addView(headerIcon(R.drawable.ic_refresh) { if (!syncing) sync(force = true) })
+        // ⟳ always shows the refreshing popup straight away (even if a refresh is already running).
+        header.addView(headerIcon(R.drawable.ic_refresh) {
+            if (syncing) loader.show("Refreshing", "Checking for new mail", delayMs = 0) else sync(force = true, now = true)
+        })
         header.addView(headerIcon(R.drawable.ic_settings) { settings() })
 
         // ---- folder tabs ----
@@ -240,6 +243,7 @@ class MainActivity : BaseActivity() {
     private var groupedFrom: Any? = null
     private var groupedBy = ""
     private var grouped = listOf<Group>()
+    private var lockedSenders = emptySet<String>()
 
     private fun refresh() {
         val cache = Mailbox.cache(this, folder)
@@ -248,6 +252,7 @@ class MainActivity : BaseActivity() {
             grouped = Mailbox.groups(mailsNow.values, byDomain); groupedFrom = mailsNow; groupedBy = "$folder|$byDomain"
         }
         var groups = grouped
+        lockedSenders = Mailbox.lockedSenders(this)
         if (query.isNotEmpty()) groups = groups.filter { g ->
             g.key.contains(query) || g.label.lowercase().contains(query) || g.sub.lowercase().contains(query) ||
                 g.mails.any { it.subject.lowercase().contains(query) || it.name.lowercase().contains(query) }
@@ -314,15 +319,16 @@ class MainActivity : BaseActivity() {
         } else null)
     }
 
-    private fun sync(force: Boolean = false) {
+    private fun sync(force: Boolean = false, now: Boolean = false) {
         if (syncing) return
         syncing = true
         val f = folder
         val firstLoad = Mailbox.cache(this, f).mails.isEmpty()
         refresh()
         // Pull-to-refresh already shows its own spinner; otherwise the animated popup.
-        if (!swipe.isRefreshing) loader.show(if (firstLoad) "Connecting to Gmail" else "Checking for new mail",
-            if (firstLoad) "The first time can take a minute for a big mailbox." else "")
+        if (!swipe.isRefreshing) loader.show(if (firstLoad) "Connecting to Gmail" else if (now) "Refreshing" else "Checking for new mail",
+            if (firstLoad) "The first time can take a minute for a big mailbox." else if (now) "Checking for new mail" else "",
+            delayMs = if (now) 0 else 600)
         bg({
             Imap.sync(this, f) { msg -> main.post { if (!isDestroyed && folder == f) loader.progress(msg.trimEnd('…')) } }
         }, { e ->
@@ -365,6 +371,7 @@ class MainActivity : BaseActivity() {
                 p.secondary("Cancel").show()
             }
             .item("Blocked senders", R.drawable.ic_block, sub = if (blocked.isEmpty()) "None" else plural(blocked.size, "sender")) { blockedList() }
+            .item("Locked senders", R.drawable.ic_lock, sub = Mailbox.lockedSenders(this).let { if (it.isEmpty()) "None" else plural(it.size, "sender") }) { lockedList() }
             .item("Your name", R.drawable.ic_edit, sub = Account.name(this).ifBlank { "Not set" }) { editName() }
             .item("Signature", R.drawable.ic_text_size, sub = Account.signature(this).lines().firstOrNull()?.ifBlank { null } ?: "None") { editSignature() }
             .item("Load images automatically", R.drawable.ic_image, sub = Mailbox.IMAGE_MODES[Mailbox.imageMode(this)].first) {
@@ -416,6 +423,18 @@ class MainActivity : BaseActivity() {
         f.requestFocus()
     }
 
+    private fun lockedList() {
+        val b = Mailbox.lockedSenders(this).sorted()
+        if (b.isEmpty()) { toast("No locked senders. Open a sender and tap the lock at the top."); return }
+        val p = popup(R.drawable.ic_lock, "Locked senders", "Tap one to unlock it.")
+        for (k in b) p.item(if ('@' in k) k else "Everyone at $k", R.drawable.ic_lock) {
+            confirm("Unlock $k?", "Their emails can be deleted again.", "Unlock") {
+                Mailbox.setSenderLocked(this, k, false); toast("Unlocked $k"); refresh()
+            }
+        }
+        p.secondary("Close").show()
+    }
+
     private fun blockedList() {
         val b = Mailbox.blocked(this).sorted()
         if (b.isEmpty()) { toast("No blocked senders. Select a sender and tap Block."); return }
@@ -432,7 +451,7 @@ class MainActivity : BaseActivity() {
 
     private inner class Holder(
         val avatar: TextView, val name: TextView, val date: TextView, val sub: TextView,
-        val subject: TextView, val count: TextView, val unread: TextView,
+        val subject: TextView, val count: TextView, val unread: TextView, val lock: ImageView,
     )
 
     private inner class GroupAdapter : BaseAdapter() {
@@ -452,6 +471,7 @@ class MainActivity : BaseActivity() {
             h.name.text = g.label
             h.name.typeface = if (g.unread > 0) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
             h.date.text = fmtDate(g.latest.date)
+            h.lock.visibility = if (Mailbox.groupLocked(lockedSenders, g.key)) View.VISIBLE else View.GONE
             h.sub.text = g.sub
             h.subject.text = g.latest.subject.ifBlank { "(no subject)" }
             h.subject.setTextColor(if (g.unread > 0) cText else cSub)
@@ -473,7 +493,8 @@ class MainActivity : BaseActivity() {
             val line1 = LinearLayout(this@MainActivity).apply { gravity = Gravity.CENTER_VERTICAL }
             val name = text("", 15.5f, cText, lines = 1)
             val date = text("", 12f, cSub)
-            line1.addView(name, lp(0, -2, 1f, r = 8)); line1.addView(date)
+            val lock = icon(R.drawable.ic_lock, cAccent, 15)
+            line1.addView(name, lp(0, -2, 1f, r = 6)); line1.addView(lock, LinearLayout.LayoutParams(px(15), px(15)).apply { rightMargin = px(8) }); line1.addView(date)
             val sub = text("", 12.5f, cSub, lines = 1)
             val subject = text("", 13.5f, cSub, lines = 1)
             mid.addView(line1); mid.addView(sub); mid.addView(subject)
@@ -485,7 +506,7 @@ class MainActivity : BaseActivity() {
             val unread = text("", 11f, cAccent, true).apply { gravity = Gravity.CENTER; setPadding(0, px(3), 0, 0) }
             right.addView(count); right.addView(unread)
             row.addView(right, lp(-2, -2, l = 10))
-            row.tag = Holder(avatar, name, date, sub, subject, count, unread)
+            row.tag = Holder(avatar, name, date, sub, subject, count, unread, lock)
             return row
         }
     }

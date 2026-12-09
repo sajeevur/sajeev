@@ -172,6 +172,16 @@ object Mailbox {
         settings(c).edit().putStringSet("locked", if (on) locked(c) + msgId else locked(c) - msgId).apply()
     }
 
+    /** Locked senders / domains ("someone@x.com" or "x.com"): none of their emails is ever deleted by this app. */
+    fun lockedSenders(c: Context): Set<String> = settings(c).getStringSet("lockedSenders", emptySet())!!.toSet()
+    fun setSenderLocked(c: Context, key: String, on: Boolean) {
+        settings(c).edit().putStringSet("lockedSenders", if (on) lockedSenders(c) + key else lockedSenders(c) - key).apply()
+    }
+    fun isSenderLocked(set: Set<String>, addr: String) =
+        set.isNotEmpty() && (addr in set || domain(addr) in set || addr.substringAfterLast('@') in set)
+    /** A group (sender address or domain key) is locked by its own entry, or a sender by its domain's. */
+    fun groupLocked(set: Set<String>, key: String) = key in set || ('@' in key && isSenderLocked(set, key))
+
     /** Blocked entries: "someone@x.com" for a sender, "x.com" for a whole domain. */
     fun blocked(c: Context): Set<String> = settings(c).getStringSet("blocked", emptySet())!!.toSet()
     fun block(c: Context, keys: Collection<String>) {

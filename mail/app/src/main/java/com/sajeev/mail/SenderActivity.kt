@@ -32,7 +32,14 @@ class SenderActivity : BaseActivity() {
 
         header.addView(headerIcon(R.drawable.ic_back) { finish() })
         title = headerTitle("", key).first
-        header.addView(headerIcon(R.drawable.ic_refresh) { if (!swipe.isRefreshing) { swipe.isRefreshing = true; refreshSender() } })
+        // Lock: protect every email from this sender / domain from deleting.
+        lockIcon = headerIcon(R.drawable.ic_lock_open) { group?.let { g -> lockGroup(key, g.label, byDomain) { load() } } }
+        header.addView(lockIcon)
+        // ⟳ shows the refreshing popup straight away.
+        header.addView(headerIcon(R.drawable.ic_refresh) {
+            loader.show("Refreshing", "Checking for new mail", delayMs = 0)
+            if (!refreshing) refreshSender()
+        })
 
         val top = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setBackgroundColor(cCard); setPadding(px(16), px(12), px(16), px(12))
@@ -60,7 +67,10 @@ class SenderActivity : BaseActivity() {
             setColorSchemeColors(cAccent); setProgressBackgroundColorSchemeColor(cCard)
             setOnRefreshListener { refreshSender() }
         }
-        root.addView(swipe, lp(h = 0, weight = 1f))
+        val area = FrameLayout(this)
+        area.addView(swipe)
+        loader = Loader(this, area)
+        root.addView(area, lp(h = 0, weight = 1f))
         // Fetch this sender's emails by itself only on the first visit, or if that was over 10 minutes ago.
         if (Mailbox.scanLimit(this) > 0 && System.currentTimeMillis() - Mailbox.senderFetched(this, folder, key) > Mailbox.STALE_MS) {
             swipe.isRefreshing = true; refreshSender()
@@ -68,16 +78,21 @@ class SenderActivity : BaseActivity() {
     }
 
     private lateinit var swipe: androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+    private lateinit var loader: Loader
+    private lateinit var lockIcon: ImageView
+    private var refreshing = false
 
     private fun refreshSender() {
+        if (refreshing) return
+        refreshing = true
         bg({
             val r = Imap.sync(this, folder) { }
             r.added to Imap.fetchSender(this, folder, key, byDomain)
         }, { e ->
-            swipe.isRefreshing = false
+            refreshing = false; swipe.isRefreshing = false; loader.hide()
             if (e is GoogleAuth.NeedsConsent) askGoogle(e) { refreshSender() } else toast(Imap.explain(e))
         }) { (newMail, older) ->
-            swipe.isRefreshing = false
+            refreshing = false; swipe.isRefreshing = false; loader.hide()
             Mailbox.setSenderFetched(this, folder, key)
             load()
             val bits = listOfNotNull(
@@ -96,18 +111,23 @@ class SenderActivity : BaseActivity() {
         if (g == null) { finish(); return }
         group = g; mails = g.mails
         title.text = g.label
-        // No summary text; only say so when this sender is blocked.
+        // No summary text; only say so when this sender is blocked or locked.
         val blocked = Mailbox.isBlocked(Mailbox.blocked(this), mails[0].addr)
-        info.text = if (blocked) "⛔ Blocked" else ""
-        (info.parent as View).visibility = if (blocked) View.VISIBLE else View.GONE
+        lockedSenders = Mailbox.lockedSenders(this)
+        val senderLocked = Mailbox.groupLocked(lockedSenders, key)
+        lockIcon.setImageResource(if (senderLocked) R.drawable.ic_lock else R.drawable.ic_lock_open)
+        lockIcon.contentDescription = if (senderLocked) "Unlock sender" else "Lock sender"
+        info.text = listOfNotNull(if (senderLocked) "🔒 Locked" else null, if (blocked) "⛔ Blocked" else null).joinToString("   ")
+        (info.parent as View).visibility = if (blocked || senderLocked) View.VISIBLE else View.GONE
         actions.removeAllViews()
         val gs = listOf(g)
         val after = { load() }
-        val acts = mutableListOf(Act(R.drawable.ic_delete, "Delete all", cRed) { deleteGroups(folder, gs, byDomain, after) })
+        val acts = mutableListOf<Act>()
+        if (!senderLocked) acts += Act(R.drawable.ic_delete, "Delete all", cRed) { deleteGroups(folder, gs, byDomain, after) }
         if (folder == "inbox") acts += Act(R.drawable.ic_archive, "Archive", cAccent) { archiveGroups(gs, byDomain, after) }
         if (folder == "spam") acts += Act(R.drawable.ic_inbox, "Not spam", cAccent) { notSpamGroups(gs, after) }
         if (mails.any { it.unsub.isNotEmpty() }) acts += Act(R.drawable.ic_unsub, "Unsub", cAccent) { unsubscribeGroups(folder, gs, byDomain, after) }
-        acts += Act(R.drawable.ic_block, "Block", cRed) { blockGroups(folder, gs, byDomain, after) }
+        if (!senderLocked) acts += Act(R.drawable.ic_block, "Block", cRed) { blockGroups(folder, gs, byDomain, after) }
         if (g.unread > 0) acts += Act(R.drawable.ic_done, "Read", cAccent) { readGroups(folder, gs, after) }
         val addrs = mails.map { it.addr }.distinct()
         if (addrs.size == 1) acts += Act(R.drawable.ic_mail, "Email", cAccent) { ComposeActivity.open(this, to = addrs[0]) }
@@ -116,11 +136,14 @@ class SenderActivity : BaseActivity() {
         adapter.notifyDataSetChanged()
     }
     private var lockedIds = emptySet<String>()
+    private var lockedSenders = emptySet<String>()
 
     private fun mailMenu(m: Mail) {
         val p = popup(R.drawable.ic_mail, m.subject.ifBlank { "(no subject)" }, fmtDate(m.date))
+        val bySender = Mailbox.isSenderLocked(lockedSenders, m.addr)
         val locked = Mailbox.isLocked(this, m.msgId)
-        if (locked) p.item("Locked", R.drawable.ic_lock, sub = "Unlock it to delete") {
+        if (bySender) p.item("Locked", R.drawable.ic_lock, sub = "The whole sender is locked (🔒 at the top)") { }
+        else if (locked) p.item("Locked", R.drawable.ic_lock, sub = "Unlock it to delete") {
             confirm("Unlock this email?", "It can be deleted again.", "Unlock") { Mailbox.setLocked(this, m.msgId, false); toast("Unlocked"); load() }
         }
         else p.item("Delete", R.drawable.ic_delete, color = cRed) {
@@ -128,7 +151,7 @@ class SenderActivity : BaseActivity() {
                 if (kept > 0) showError("This email is locked. Open it and use ⋮ → Unlock first.") else load()
             }
         }
-        if (!locked && m.msgId.isNotBlank()) p.item("Lock", R.drawable.ic_lock, sub = "Protect it from being deleted") {
+        if (!bySender && !locked && m.msgId.isNotBlank()) p.item("Lock", R.drawable.ic_lock, sub = "Protect it from being deleted") {
             Mailbox.setLocked(this, m.msgId, true); toast("Locked. This email won't be deleted."); load()
         }
         if (folder == "inbox") p.item("Archive", R.drawable.ic_archive) { busy("Archiving…", { Imap.archive(this, listOf(m.uid)) }) { load() } }
@@ -162,7 +185,7 @@ class SenderActivity : BaseActivity() {
             }
             (col.getChildAt(1) as TextView).text = if (m.name.isNotBlank()) "${m.name} · ${m.addr}" else m.addr
             (row.getChildAt(2) as TextView).text = fmtDate(m.date)
-            row.getChildAt(3).visibility = if (m.msgId in lockedIds) View.VISIBLE else View.GONE
+            row.getChildAt(3).visibility = if (m.msgId in lockedIds || Mailbox.isSenderLocked(lockedSenders, m.addr)) View.VISIBLE else View.GONE
             return row
         }
     }
