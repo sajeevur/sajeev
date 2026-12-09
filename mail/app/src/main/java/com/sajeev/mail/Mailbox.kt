@@ -103,10 +103,16 @@ object Mailbox {
         cache.mails = cache.mails + (uid to m.copy(msgId = id)); save(c, key)
     }
 
-    /** Everything cached for the active account (signing out of it). */
+    /**
+     * Everything kept for the active account (signing out of it): cached emails, and its own settings: blocked
+     * and locked lists, grouping, sort. The first account shares its settings file with the app-wide settings,
+     * so only its own keys go; otherwise the next account to sign in would inherit them (and Block would then
+     * bin that account's mail from those senders).
+     */
     @Synchronized fun clearAll(c: Context) {
         caches.clear()
         for (f in FOLDERS) file(c, f.first).delete()
+        settings(c).edit().apply { for (k in ACCOUNT_KEYS) remove(k) }.apply()
         fetchPrefs(c).edit().clear().apply()
         File(c.filesDir, "contacts_sent${Accounts.sfx(c)}.json").delete()
         File(c.cacheDir, "attachments").deleteRecursively()
@@ -149,6 +155,8 @@ object Mailbox {
 
     // ---- settings ----
 
+    /** Keys of [settings] that belong to one account. */
+    private val ACCOUNT_KEYS = listOf("byDomain", "sort2", "locked", "lockedSenders", "blocked")
     /** This account's settings (blocked / locked, grouping, sort). */
     private fun settings(c: Context) = c.getSharedPreferences("settings" + Accounts.sfx(c), Context.MODE_PRIVATE)
     /** Settings for the whole app (scan size, images). */

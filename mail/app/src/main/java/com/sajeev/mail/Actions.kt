@@ -52,7 +52,8 @@ fun BaseActivity.deleteGroups(folder: String, groups: List<Group>, byDomain: Boo
 
 fun BaseActivity.archiveGroups(groups: List<Group>, byDomain: Boolean, then: () -> Unit) {
     confirm("Archive all from ${who(groups)}?",
-        "${BaseActivity.plural(cachedCount(groups), "email")} leave the Inbox and stay in All mail.${scanNote()}", "Archive") {
+        "${BaseActivity.plural(cachedCount(groups), "email")} leave the Inbox and " +
+            (if (Account.gmail(this)) "stay in All mail." else "move to the Archive folder.") + scanNote(), "Archive") {
         busy("Archiving…", {
             val uids = Imap.uidsFor(this, "inbox", groups.map { it.key }, byDomain)
             Imap.archive(this, uids); uids.size

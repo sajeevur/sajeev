@@ -138,7 +138,7 @@ class ComposeActivity : BaseActivity() {
         initial = state()
         (if (to.text.isBlank()) to else body).requestFocus()
 
-        // Refresh "people you've written to" from Gmail's Sent folder now and then.
+        // Refresh "people you've written to" from the Sent folder now and then.
         if (Contacts.sentAge(this) > 6 * 3600_000L) bg({ Contacts.saveSent(this, Imap.sentContacts(this)) }, { }) { suggest.reload() }
     }
 
@@ -456,7 +456,7 @@ class ComposeActivity : BaseActivity() {
                     Imap.Attachment(f.name, contentResolver.getType(f.uri) ?: "application/octet-stream", bytes)
                 }
                 Imap.send(this, t, c, b, subj, text, html, inReplyTo, references, att)
-            }, { e -> if (e is TooBig) tooBig() else toast(Imap.explain(e)) }) {
+            }, { e -> if (e is TooBig) tooBig() else toast(Imap.explain(e)) }, pool = reader) {   // not behind a long refresh
                 sent = true
                 if (ownsDraft) Drafts.clear(this)
                 Mailbox.refreshSoon(applicationContext, "sent")   // the Sent tab shows it without a manual refresh

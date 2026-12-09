@@ -51,6 +51,8 @@ class ReadActivity : BaseActivity() {
         header.addView(headerIcon(R.drawable.ic_more) {
             val p = popup(null, "")
             p.item("Mark unread", R.drawable.ic_mail) {
+                // Only once loaded: loading marks it read, which would undo this.
+                if (body == null) { toast("Still loading the email…"); return@item }
                 busy("Updating…", { Imap.markRead(this, folder, listOf(uid), false) }) { toast("Marked as unread"); finish() }
             }
             p.item("Text size", R.drawable.ic_text_size, sub = Mailbox.TEXT_ZOOMS.first { it.first == Mailbox.textZoom(this) }.second) { textSize() }
@@ -378,7 +380,7 @@ class ReadActivity : BaseActivity() {
         }, pool = reader) { toast("Saved ${f.name} to Downloads") }
     }
 
-    /** Downloads the images on their own thread (not the Gmail worker), then shows the page with them. */
+    /** Downloads the images on their own thread (not the mail worker), then shows the page with them. */
     private fun loadImages(b: Imap.Body) {
         Thread {
             val page = runCatching { Images.inline(b.html, b.inline, remote = true) }.getOrNull()

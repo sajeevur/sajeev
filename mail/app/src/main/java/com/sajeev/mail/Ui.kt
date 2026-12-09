@@ -74,13 +74,15 @@ open class BaseActivity : Activity() {
 
     /** Every touch counts as using the app: automatic refreshes wait until you've been idle a while. */
     override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
-        lastTouch = System.currentTimeMillis()
+        touched()
         if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) resources.displayMetrics.let { dm ->
             if (dm.heightPixels > dm.widthPixels) Hand.touch(this, ev.rawX / dm.widthPixels, ev.rawY / dm.heightPixels)
         }
         return super.dispatchTouchEvent(ev)
     }
     fun idleFor() = System.currentTimeMillis() - lastTouch
+    /** Counts as using the screen (for touches a screen handles itself, e.g. a sideways swipe). */
+    fun touched() { lastTouch = System.currentTimeMillis() }
 
     /** Runs [block] once you haven't touched the screen for [ms] (checks every second; dropped if the screen closes). */
     fun whenIdle(ms: Long = 1500, block: () -> Unit) {

@@ -51,7 +51,7 @@ object Images {
      * Only public internet servers: an email must not be able to make the phone call into your home network
      * (router, printer…) or the phone itself.
      */
-    private fun publicHost(u: URL): Boolean = runCatching {
+    fun isPublic(u: URL): Boolean = runCatching {
         u.protocol.equals("https", true) || u.protocol.equals("http", true)
     }.getOrDefault(false) && runCatching {
         java.net.InetAddress.getAllByName(u.host).none {
@@ -66,7 +66,7 @@ object Images {
         lateinit var con: HttpURLConnection
         var hops = 0
         while (true) {
-            if (!publicHost(u)) return@runCatching null
+            if (!isPublic(u)) return@runCatching null
             con = u.openConnection() as HttpURLConnection
             con.connectTimeout = 8000; con.readTimeout = 12000; con.instanceFollowRedirects = false
             con.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) Mail")

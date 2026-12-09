@@ -108,8 +108,12 @@ class LoginActivity : BaseActivity() {
         pw.addView(signIn, lp(h = px(50)))
         pw.addView(editServers, lp(-2, -2, t = 8).apply { gravity = Gravity.CENTER_HORIZONTAL })
 
+        /** "host", plus ":port" when it isn't the usual one. */
+        fun hp(host: String, port: Int, usual: Int) = host + if (port != usual) ":$port" else ""
+        fun showServers(s: Server) { imapHost.setText(hp(s.imapHost, s.imapPort, 993)); smtpHost.setText(hp(s.smtpHost, s.smtpPort, 465)) }
+
         var shownDomain = ""
-        /** Updates the help under the address as it's typed. */
+        /** Updates the help under the address (run once typing pauses, so nothing flickers while you type). */
         fun describe() {
             val e = email.text.toString().trim()
             val d = Providers.domain(e)
@@ -118,24 +122,25 @@ class LoginActivity : BaseActivity() {
             getPass.visibility = View.GONE; editServers.visibility = View.GONE; signIn.isEnabled = true
             if (!ok) { servers.visibility = View.GONE; return }
             val known = Providers.known(e)
+            val unsupported = Providers.unsupported(e)
             if (d != shownDomain) {   // a new domain: start from its known (or guessed) servers
                 shownDomain = d
-                val s = known ?: Providers.guess(e)
-                imapHost.setText(s.imapHost + if (s.imapPort != 993) ":${s.imapPort}" else "")
-                smtpHost.setText(s.smtpHost + if (s.smtpPort != 465) ":${s.smtpPort}" else "")
-                servers.visibility = if (known == null && !Providers.isMicrosoft(e)) View.VISIBLE else View.GONE
+                showServers(known ?: Providers.guess(e))
+                servers.visibility = if (known == null && unsupported == null) View.VISIBLE else View.GONE
             }
             when {
-                Providers.isMicrosoft(e) -> {
+                unsupported != null -> {
                     info.setTextColor(cRed); servers.visibility = View.GONE; signIn.isEnabled = false
-                    info.text = "Outlook / Hotmail accounts can't be added. Microsoft only lets mail apps in through its own " +
-                        "sign-in, not with a password. You can forward your Outlook mail to a Gmail account and add that here."
+                    info.text = unsupported
                 }
                 known != null -> {
                     info.setTextColor(cSub)
-                    info.text = if (known.gmail) "Gmail: \"Continue with Google\" above is easiest. Or use a 16-letter app password " +
-                        "(needs 2-Step Verification on)." else "${known.name}: use an app password, made in your account's " +
-                        "security settings. Your normal password won't work."
+                    info.text = when {
+                        known.gmail -> "Gmail: \"Continue with Google\" above is easiest. Or use a 16-letter app password " +
+                            "(needs 2-Step Verification on)."
+                        known.hint != null -> known.hint
+                        else -> "${known.name}: use an app password, made in your account's security settings. Your normal password won't work."
+                    }
                     known.appPasswordUrl?.let { url ->
                         getPass.visibility = View.VISIBLE
                         getPass.setOnClickListener { runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } }
@@ -148,37 +153,47 @@ class LoginActivity : BaseActivity() {
                     servers.visibility = View.VISIBLE
                 }
             }
-            pass.hint = if (known != null) "App password" else "Password"
+            pass.hint = if (known?.appPassword == true) "App password" else "Password"
         }
+        val describeSoon = Runnable { describe() }
+        fun describeNow() { email.removeCallbacks(describeSoon); describe() }
         email.addTextChangedListener(object : android.text.TextWatcher {
-            override fun afterTextChanged(x: android.text.Editable?) = describe()
+            override fun afterTextChanged(x: android.text.Editable?) { email.removeCallbacks(describeSoon); email.postDelayed(describeSoon, 700) }
             override fun beforeTextChanged(x: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun onTextChanged(x: CharSequence?, a: Int, b: Int, c: Int) {}
         })
+        email.setOnFocusChangeListener { _, has -> if (!has) describeNow() }
         editServers.setOnClickListener { servers.visibility = View.VISIBLE; editServers.visibility = View.GONE }
+        // Signing in again: the address, and for a password account its own server settings, with the box open.
         if (!adding) Account.email(this)?.let { e ->
-            email.setText(e)
-            if (!Account.google(this)) Account.server(this).let { s ->   // signing in again: keep its servers
-                imapHost.setText(s.imapHost + if (s.imapPort != 993) ":${s.imapPort}" else "")
-                smtpHost.setText(s.smtpHost + if (s.smtpPort != 465) ":${s.smtpPort}" else "")
+            email.setText(e); describeNow()
+            if (!Account.google(this)) Account.server(this).let { s ->
+                pw.visibility = View.VISIBLE
+                showServers(s)
+                val usual = Providers.known(e) ?: Providers.guess(e)
+                if (hp(s.imapHost, s.imapPort, 0) != hp(usual.imapHost, usual.imapPort, 0) ||
+                    hp(s.smtpHost, s.smtpPort, 0) != hp(usual.smtpHost, usual.smtpPort, 0)) {
+                    servers.visibility = View.VISIBLE; editServers.visibility = View.GONE
+                }
             }
         }
 
-        /** "host" or "host:port"; null if it doesn't look like a server name. */
+        /** "host" or "host:port" (a leading "imaps://" or similar is ignored); null if it doesn't look like a server. */
         fun hostPort(t: String, port: Int): Pair<String, Int>? {
-            val v = t.trim().lowercase().removePrefix("imaps://").removePrefix("smtps://").removeSuffix("/")
+            val v = t.trim().lowercase().substringAfter("://").removeSuffix("/")
             val h = v.substringBefore(':'); val pn = v.substringAfter(':', "").let { if (it.isEmpty()) port else it.toIntOrNull() }
             return if (pn != null && pn in 1..65535 && Regex("[a-z0-9.-]+\\.[a-z]{2,}").matches(h)) h to pn else null
         }
 
         signIn.setOnClickListener {
+            describeNow()
             val e = email.text.toString().trim().lowercase()
             val known = Providers.known(e)
             // App passwords are shown in groups with spaces (or dashes for iCloud); a normal password is used as typed.
-            val p = if (known != null) pass.text.toString().replace(" ", "") else pass.text.toString()
+            val p = if (known?.appPassword == true) pass.text.toString().replace(" ", "") else pass.text.toString()
             fun err(s: String) { showError(s) }
             if ('@' !in e || '.' !in Providers.domain(e) || p.isEmpty()) { err("Enter your email address and password."); return@setOnClickListener }
-            if (Providers.isMicrosoft(e)) { describe(); return@setOnClickListener }
+            Providers.unsupported(e)?.let { err(it); return@setOnClickListener }
             // Gmail app passwords are exactly 16 letters. Anything else is probably the normal Google password:
             // refuse it here so it is never sent anywhere.
             if (known?.gmail == true && !Regex("[a-zA-Z]{16}").matches(p)) {
@@ -193,19 +208,29 @@ class LoginActivity : BaseActivity() {
                 if (i == null || o == null) { err("Check the server names, like imap.example.com and smtp.example.com."); return@setOnClickListener }
                 base.copy(imapHost = i.first, imapPort = i.second, smtpHost = o.first, smtpPort = o.second)
             }
+            val app = applicationContext
+            fun save() = switchAccount(Accounts.idFor(this, e), after = { Account.save(app, e, p, server) }, label = "Signing in")
             signIn.isEnabled = false; signIn.text = "Signing in…"
+            // Not on the mail worker: a long refresh of the current account mustn't keep this waiting.
             bg({ Imap.test(e, p, server = server) }, { x ->
                 signIn.isEnabled = true; signIn.text = "Sign in"
+                if (x is Imap.OutgoingFailed) {
+                    // Reading works; sending doesn't. Show the servers, and let mail be read and cleaned up anyway.
+                    servers.visibility = View.VISIBLE; editServers.visibility = View.GONE
+                    popup(R.drawable.ic_warning, "Sending won't work yet",
+                        "Reading mail works, but the outgoing server ${server.smtpHost} (port ${server.smtpPort}) didn't: " +
+                            Imap.explain(x.cause ?: x, server.name, google = false) +
+                            "\n\nCheck the outgoing server and port (465 or 587), or sign in anyway to read and clean up your mail.", cRed)
+                        .secondary("Check settings").primary("Sign in anyway") { save() }.show()
+                    return@bg
+                }
                 val noHost = generateSequence(x) { it.cause }.any { it is java.net.UnknownHostException }
                 err(if (noHost && servers.visibility == View.VISIBLE)
                     "Couldn't find the server ${server.imapHost}. Check the server settings (your provider's help pages list them) and your connection."
-                else Imap.explain(x).replace(Account.label, server.name).let {
-                    if (known == null && "refused the sign-in" in it) "${server.name} refused the sign-in. Check the password and the server settings, and that IMAP access is on in your email settings." else it
-                })
-            }) {
-                val app = applicationContext
-                switchAccount(Accounts.idFor(this, e), after = { Account.save(app, e, p, server) }, label = "Signing in")
-            }
+                else if (known == null && x is javax.mail.AuthenticationFailedException)
+                    "${server.name} refused the sign-in. Check the password and the server settings, and that IMAP access is on in your email settings."
+                else Imap.explain(x, server.name, google = false))
+            }, reader) { save() }
         }
     }
 
@@ -215,7 +240,7 @@ class LoginActivity : BaseActivity() {
     private fun googleError(e: Throwable) {
         googleBusy(false)
         val sha = GoogleAuth.appSha1(this)
-        showError(Imap.explain(e) + if (sha != GoogleAuth.EXPECTED_SHA1)
+        showError(Imap.explain(e, "Gmail", google = true) + if (sha != GoogleAuth.EXPECTED_SHA1)
             "\n\nThis copy isn't signed with the registered Mail key, so Google refuses it. Install a build made after the signing secrets were added on GitHub." else "")
     }
 
@@ -230,7 +255,7 @@ class LoginActivity : BaseActivity() {
         googleBusy(true)
         bg({ GoogleAuth.token(this, email) }, { e ->
             if (e is GoogleAuth.NeedsConsent) askGoogle(e) else googleError(e)
-        }) { token -> finishGoogle(token) }
+        }, reader) { token -> finishGoogle(token) }
     }
 
     /** Back from Google's account picker / Allow screen. */
@@ -265,7 +290,7 @@ class LoginActivity : BaseActivity() {
 
     private fun finishGoogle(token: String) {
         googleBusy(true)
-        bg({ val p = GoogleAuth.profile(token); Imap.test(p.first, token, oauth = true); p }, { googleError(it) }) { (e, name) ->
+        bg({ val p = GoogleAuth.profile(token); Imap.test(p.first, token, oauth = true); p }, { googleError(it) }, reader) { (e, name) ->
             val app = applicationContext
             switchAccount(Accounts.idFor(this, e), after = { Account.saveGoogle(app, e, name) }, label = "Signing in")
         }

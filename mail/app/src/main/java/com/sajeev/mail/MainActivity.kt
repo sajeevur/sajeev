@@ -241,6 +241,7 @@ class MainActivity : BaseActivity() {
     }
 
     override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        touched()   // a long sideways drag doesn't pass through BaseActivity, but is still using the screen
         if (!::listArea.isInitialized) return super.dispatchTouchEvent(ev)
         when (ev.actionMasked) {
             android.view.MotionEvent.ACTION_DOWN -> {
@@ -445,7 +446,9 @@ class MainActivity : BaseActivity() {
     /** A failed refresh, as a modal. Hidden-folder problems get a button to Gmail's label settings. */
     private fun showSyncError(err: String) {
         showError(err, if ("Show in IMAP" in err) "Open Gmail settings" to {
-            runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://mail.google.com/mail/u/0/#settings/labels"))) }
+            // authuser: the right account's settings when the browser is signed in to several.
+            val who = android.net.Uri.encode(Account.email(this) ?: "")
+            runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://mail.google.com/mail/?authuser=$who#settings/labels"))) }
             Unit
         } else null)
     }
@@ -564,7 +567,7 @@ class MainActivity : BaseActivity() {
     private fun signOut() {
         val addr = Account.email(this) ?: ""
         val others = Accounts.emails(this).size > 1
-        confirm("Sign out of $addr?", "Removes this account's sign-in and cached emails from this phone." +
+        confirm("Sign out of $addr?", "Removes this account's sign-in, cached emails and its blocked and locked lists from this phone." +
             if (others) " Your other accounts stay." else "", "Sign out") {
             val app = applicationContext; val id = Accounts.active(this)
             // Afterwards: the next account if there is one, else the sign-in screen.
