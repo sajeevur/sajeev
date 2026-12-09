@@ -250,14 +250,9 @@ class MainActivity : BaseActivity() {
         val err = syncError
         status.maxLines = if (err != null) Int.MAX_VALUE else 2
         status.setTextColor(if (err != null) cRed else cSub)
-        status.text = if (err != null) "⚠ $err" + (if ("Show in IMAP" in err) "\nTap here to open Gmail's Labels settings." else "")
-        else buildString {
-            append("${plural(mails, "email")} from ${plural(total, if (byDomain) "domain" else "sender")}")
-            if (query.isNotEmpty()) append(" · ${n(shown.size)} shown")
-            if (cache.updated > 0) append(" · updated ${fmtDate(cache.updated)}")
-            val lim = Mailbox.scanLimit(this@MainActivity)
-            if (lim > 0 && mails >= lim) append(" · newest ${n(lim)} scanned")
-        }
+        // Only problems are shown here; no summary line.
+        status.text = if (err != null) "⚠ $err" + (if ("Show in IMAP" in err) "\nTap here to open Gmail's Labels settings." else "") else ""
+        status.visibility = if (err != null) View.VISIBLE else View.GONE
 
         // selection bar
         if (selected.isEmpty()) { selBar.visibility = View.GONE; fab.visibility = View.VISIBLE; return }

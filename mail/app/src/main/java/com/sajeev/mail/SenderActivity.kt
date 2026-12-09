@@ -63,13 +63,13 @@ class SenderActivity : BaseActivity() {
         root.addView(swipe, lp(h = 0, weight = 1f))
         // Fetch this sender's emails by itself only on the first visit, or if that was over 10 minutes ago.
         if (Mailbox.scanLimit(this) > 0 && System.currentTimeMillis() - Mailbox.senderFetched(this, folder, key) > Mailbox.STALE_MS) {
-            swipe.isRefreshing = true; refreshSender(quiet = true)
+            swipe.isRefreshing = true; refreshSender()
         }
     }
 
     private lateinit var swipe: androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 
-    private fun refreshSender(quiet: Boolean = false) {
+    private fun refreshSender() {
         bg({
             val r = Imap.sync(this, folder) { }
             r.added to Imap.fetchSender(this, folder, key, byDomain)
@@ -80,10 +80,11 @@ class SenderActivity : BaseActivity() {
             swipe.isRefreshing = false
             Mailbox.setSenderFetched(this, folder, key)
             load()
-            if (!quiet || older > 0) toast(listOfNotNull(
+            val bits = listOfNotNull(
                 if (newMail > 0) plural(newMail, "new email") else null,
                 if (older > 0) "${plural(older, "older email")} from them loaded" else null,
-            ).ifEmpty { listOf("Up to date") }.joinToString(" · "))
+            )
+            if (bits.isNotEmpty()) toast(bits.joinToString(" · "))
         }
     }
 
@@ -95,12 +96,10 @@ class SenderActivity : BaseActivity() {
         if (g == null) { finish(); return }
         group = g; mails = g.mails
         title.text = g.label
-        val first = mails.last().date; val last = mails.first().date
-        info.text = "${plural(g.count, "email")}${if (g.unread > 0) " · ${n(g.unread)} unread" else ""} · " +
-            (if (fmtDate(first) == fmtDate(last)) fmtDate(last) else "${fmtDate(first)} – ${fmtDate(last)}") +
-            (if (byDomain) "\n${g.sub}" else "") +
-            (if (Mailbox.isBlocked(Mailbox.blocked(this), mails[0].addr)) "\n⛔ Blocked" else "") +
-            "\nPull down to refresh"
+        // No summary text; only say so when this sender is blocked.
+        val blocked = Mailbox.isBlocked(Mailbox.blocked(this), mails[0].addr)
+        info.text = if (blocked) "⛔ Blocked" else ""
+        (info.parent as View).visibility = if (blocked) View.VISIBLE else View.GONE
         actions.removeAllViews()
         val gs = listOf(g)
         val after = { load() }
