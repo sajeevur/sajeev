@@ -69,7 +69,7 @@ class Loader(private val a: BaseActivity, parent: FrameLayout) {
         baseTitle = message.trimEnd('…', '.', ' ')
         title.text = dotted(3)
         detail.text = sub
-        if (!showing && !card.isShown) { card.removeCallbacks(showLater); card.postDelayed(showLater, delayMs) }
+        if (!showing) { card.removeCallbacks(showLater); card.postDelayed(showLater, delayMs) }
     }
 
     /** Updates the small line under the title (e.g. "Downloading 300 of 1,000 emails"). */
@@ -87,6 +87,8 @@ class Loader(private val a: BaseActivity, parent: FrameLayout) {
     private fun reveal() {
         if (showing) return
         showing = true
+        // Stop a fade-out still running from the last hide() (its end would hide the card again).
+        card.animate().setListener(null); card.animate().cancel(); bob?.cancel(); dots?.cancel()
         card.visibility = View.VISIBLE
         card.alpha = 0f; card.scaleX = 0.85f; card.scaleY = 0.85f
         card.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(260).setInterpolator(OvershootInterpolator(1.4f))

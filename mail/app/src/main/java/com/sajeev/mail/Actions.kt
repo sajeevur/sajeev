@@ -76,6 +76,10 @@ fun BaseActivity.unsubscribeGroups(folder: String, groups: List<Group>, byDomain
         busy("Unsubscribing…", { targets.map { (g, m) -> g to Imap.unsubscribe(this, m) } }) { results ->
             val done = results.filter { it.second is Imap.Unsub.Done }.map { it.first }
             val pages = results.mapNotNull { (it.second as? Imap.Unsub.OpenPage)?.url }
+            if (done.isEmpty() && pages.isEmpty()) {
+                showError("Couldn't unsubscribe. The sender's unsubscribe link didn't work. Use Block instead.")
+                return@busy
+            }
             val msg = buildString {
                 if (done.isNotEmpty()) append("Unsubscribed from ${who(done)}.")
                 if (pages.isNotEmpty()) {
@@ -85,7 +89,7 @@ fun BaseActivity.unsubscribeGroups(folder: String, groups: List<Group>, byDomain
                 }
                 append("\n\nAlso delete the ${BaseActivity.plural(cachedCount(groups), "email")} you already have from them?")
             }
-            pages.firstOrNull()?.let { runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(it))) } }
+            pages.firstOrNull()?.let { runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(it)).addCategory(Intent.CATEGORY_BROWSABLE)) } }
             popup(if (done.isNotEmpty()) R.drawable.ic_check_circle else R.drawable.ic_unsub, "Unsubscribe", msg,
                 if (done.isNotEmpty()) cGreen else cAccent)
                 .secondary("Keep") { then() }

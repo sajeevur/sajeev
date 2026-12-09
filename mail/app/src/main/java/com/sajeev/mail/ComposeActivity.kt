@@ -22,11 +22,18 @@ class ComposeActivity : BaseActivity() {
     private lateinit var body: RichEditText
     private lateinit var rich: RichEditor
     private lateinit var attachRow: LinearLayout
-    private val files = ArrayList<Pair<Uri, String>>()
+    private class Att(val uri: Uri, val name: String, val size: Long)
+    private val files = ArrayList<Att>()
     private val suggest by lazy { ContactAdapter() }
     private lateinit var toolbarSlot: LinearLayout
     private var sent = false
-    private var startFiles = 0
+    private var discarded = false
+    /** The saved draft is this email (restored from it, or saved from here): clear it once sent / discarded. */
+    private var ownsDraft = false
+    private var initial = ""
+    private var titleText = "New email"
+    private var inReplyTo: String? = null
+    private var references: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -35,8 +42,16 @@ class ComposeActivity : BaseActivity() {
             toast("Sign in to Mail first, then share again.")
             startActivity(Intent(this, LoginActivity::class.java)); finish(); return
         }
+        // Only this app's own screens may prefill (another app could otherwise slip in files or reply headers).
+        val internal = intent.getStringExtra("k") == TOKEN
+        fun extra(n: String) = if (internal) intent.getStringExtra(n) else null
+        val draft = if (internal && intent.getBooleanExtra("blank", false)) Drafts.load(this) else null
+        titleText = draft?.title ?: extra("title") ?: "New email"
+        inReplyTo = draft?.inReplyTo ?: extra("inReplyTo")
+        references = draft?.references ?: extra("references")
+
         header.addView(headerIcon(R.drawable.ic_back) { leave() })
-        headerTitle(intent.getStringExtra("title") ?: "New email", null)
+        headerTitle(titleText, null)
         header.addView(headerIcon(R.drawable.ic_attach) { pickFile() })
         header.addView(headerIcon(R.drawable.ic_send) { send() })
 
@@ -62,7 +77,8 @@ class ComposeActivity : BaseActivity() {
             return r
         }
 
-        row("From", text(Account.email(this) ?: "", 15f, cText).apply { setPadding(0, px(14), 0, px(14)) })
+        val me = Account.email(this) ?: ""; val myName = Account.name(this)
+        row("From", text(if (myName.isBlank()) me else "$myName <$me>", 15f, cText, lines = 1).apply { setPadding(0, px(14), 0, px(14)) })
         to = addressField()
         cc = addressField()
         bcc = addressField()
@@ -92,19 +108,29 @@ class ComposeActivity : BaseActivity() {
         toolbarSlot.addView(View(this).apply { setBackgroundColor(cLine) }, lp(h = 1))
         toolbarSlot.addView(rich.toolbar())
 
-        // ---- prefill (reply / forward / write to a sender) ----
-        to.setText(intent.getStringExtra("to")?.let { if (it.isBlank()) "" else "$it, " } ?: "")
-        val ccPre = intent.getStringExtra("cc").orEmpty()
-        cc.setText(if (ccPre.isBlank()) "" else "$ccPre, ")
-        showCc(ccPre.isNotBlank()); if (ccPre.isNotBlank()) ccToggle.visibility = View.GONE
-        subject.setText(intent.getStringExtra("subject").orEmpty())
-        body.setText(intent.getStringExtra("body").orEmpty())
+        // ---- prefill: an unsent draft, or a reply / forward / email to a sender ----
+        fun addrs(s: String?) = s?.trim()?.trimEnd(',')?.let { if (it.isBlank()) "" else "$it, " } ?: ""
+        if (draft != null) {
+            ownsDraft = true
+            to.setText(addrs(draft.to)); cc.setText(addrs(draft.cc)); bcc.setText(addrs(draft.bcc))
+            subject.setText(draft.subject); body.setText(draft.body)
+            val note = if (draft.attachments > 0) "Draft restored. Add the attachments again." else "Draft restored"
+            main.post { toast(note) }
+        } else {
+            to.setText(addrs(extra("to"))); cc.setText(addrs(extra("cc")))
+            subject.setText(extra("subject").orEmpty())
+            val sig = Account.signature(this)
+            body.setText((if (sig.isBlank()) "" else "\n\n-- \n$sig") + extra("body").orEmpty())
+            // Forwarded attachments.
+            @Suppress("DEPRECATION")
+            if (internal) intent.getParcelableArrayListExtra<Uri>("attach")?.forEach { addFile(it, external = false) }
+            fromOtherApp(intent)
+        }
+        val moreFields = cc.text.isNotBlank() || bcc.text.isNotBlank()
+        showCc(moreFields); if (moreFields) ccToggle.visibility = View.GONE
         body.setSelection(0)
-        // Forwarded attachments.
-        @Suppress("DEPRECATION")
-        intent.getParcelableArrayListExtra<Uri>("attach")?.let { list -> for (u in list) files += u to fileName(u); showFiles() }
-        fromOtherApp(intent)
-        startFiles = files.size
+        showFiles()
+        initial = state()
         (if (to.text.isBlank()) to else body).requestFocus()
 
         // Refresh "people you've written to" from Gmail's Sent folder now and then.
@@ -296,24 +322,26 @@ class ComposeActivity : BaseActivity() {
             val clean = list.map { it.trim() }.filter { '@' in it }
             if (clean.isNotEmpty()) f.setText(f.text.toString().trimEnd(' ', ',').let { if (it.isEmpty()) "" else "$it, " } + clean.joinToString(", ") + ", ")
         }
-        fun showCcFields() { for (v in listOf(cc, bcc)) (v.parent as View).visibility = View.VISIBLE }
+        /** Shared text goes on top, above the signature. */
+        fun putText(t: CharSequence) {
+            val e = body.text
+            e.insert(0, if (e.isEmpty() || e.startsWith("\n")) t else "$t\n\n")
+        }
         when (i.action) {
             Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE -> {
                 i.getStringArrayExtra(Intent.EXTRA_EMAIL)?.let { addTo(to, it.toList()) }
-                i.getStringArrayExtra(Intent.EXTRA_CC)?.let { addTo(cc, it.toList()); showCcFields() }
-                i.getStringArrayExtra(Intent.EXTRA_BCC)?.let { addTo(bcc, it.toList()); showCcFields() }
+                i.getStringArrayExtra(Intent.EXTRA_CC)?.let { addTo(cc, it.toList()) }
+                i.getStringArrayExtra(Intent.EXTRA_BCC)?.let { addTo(bcc, it.toList()) }
                 i.getStringExtra(Intent.EXTRA_SUBJECT)?.let { if (subject.text.isBlank()) subject.setText(it) }
-                (i.getCharSequenceExtra(Intent.EXTRA_TEXT))?.let { t ->
-                    body.text.insert(0, if (body.text.isEmpty()) t else "$t\n\n")
-                }
+                i.getCharSequenceExtra(Intent.EXTRA_TEXT)?.let { putText(it) }
                 @Suppress("DEPRECATION")
                 val uris: List<Uri> = if (i.action == Intent.ACTION_SEND)
                     listOfNotNull(i.getParcelableExtra(Intent.EXTRA_STREAM))
                 else i.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty()
                 // Some apps only put the file in clipData.
                 val all = uris.ifEmpty { i.clipData?.let { cd -> (0 until cd.itemCount).mapNotNull { cd.getItemAt(it).uri } }.orEmpty() }
-                for (u in all) files += u to fileName(u)
-                if (all.isNotEmpty()) showFiles()
+                val refused = all.count { !addFile(it, external = true) }
+                if (refused > 0) main.post { toast("Couldn't attach ${plural(refused, "file")} from the other app.") }
             }
             Intent.ACTION_SENDTO, Intent.ACTION_VIEW -> i.data?.takeIf { it.scheme.equals("mailto", true) }?.let { u ->
                 val raw = u.toString().substringAfter(':')
@@ -321,12 +349,11 @@ class ComposeActivity : BaseActivity() {
                 val q = raw.substringAfter('?', "").split('&').filter { '=' in it }
                     .associate { it.substringBefore('=').lowercase() to Uri.decode(it.substringAfter('=')) }
                 addTo(to, addr.split(','))
-                q["cc"]?.let { addTo(cc, it.split(',')); showCcFields() }
-                q["bcc"]?.let { addTo(bcc, it.split(',')); showCcFields() }
+                q["cc"]?.let { addTo(cc, it.split(',')) }
+                q["bcc"]?.let { addTo(bcc, it.split(',')) }
                 q["subject"]?.let { subject.setText(it) }
-                q["body"]?.let { body.setText(it) }
+                (q["body"] ?: i.getStringExtra(Intent.EXTRA_TEXT))?.let { putText(it) }
                 i.getStringExtra(Intent.EXTRA_SUBJECT)?.let { if (subject.text.isBlank()) subject.setText(it) }
-                i.getStringExtra(Intent.EXTRA_TEXT)?.let { if (body.text.isBlank()) body.setText(it) }
             }
         }
         if (i.action != null && i.action != Intent.ACTION_MAIN) (if (to.text.isBlank()) to else body).requestFocus()
@@ -344,15 +371,37 @@ class ComposeActivity : BaseActivity() {
         @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data)
         if (requestCode != REQ_FILE || resultCode != RESULT_OK || data == null) return
         val uris = data.clipData?.let { cd -> (0 until cd.itemCount).map { cd.getItemAt(it).uri } } ?: listOfNotNull(data.data)
-        for (u in uris) files += u to fileName(u)
+        for (u in uris) addFile(u, external = false)
         showFiles()
     }
 
-    private fun fileName(u: Uri): String = runCatching {
-        contentResolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-            if (c.moveToFirst()) c.getString(0) else null
+    /**
+     * Adds a file to the email. Only content:// files are taken, and never this app's own files when another app
+     * asks (a file:// or own-provider link could otherwise trick you into mailing out the app's private data).
+     */
+    private fun addFile(u: Uri, external: Boolean): Boolean {
+        if (!"content".equals(u.scheme, true)) return false
+        if (external && u.authority == FILES_AUTHORITY) return false
+        if (files.any { it.uri == u }) return true
+        var name: String? = null; var size = -1L
+        runCatching {
+            contentResolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    name = c.getString(0)
+                    if (!c.isNull(1)) size = c.getLong(1)
+                }
+            }
         }
-    }.getOrNull() ?: u.lastPathSegment ?: "file"
+        files += Att(u, name?.ifBlank { null } ?: u.lastPathSegment ?: "file", size)
+        return true
+    }
+
+    private fun sizeText(n: Long) = when {
+        n < 0 -> ""
+        n < 1024 -> "$n B"
+        n < 1024 * 1024 -> "${n / 1024} KB"
+        else -> "%.1f MB".format(n / 1048576.0)
+    }
 
     private fun showFiles() {
         attachRow.removeAllViews()
@@ -361,7 +410,8 @@ class ComposeActivity : BaseActivity() {
                 gravity = Gravity.CENTER_VERTICAL; background = round(cBg, 10); setPadding(px(10), px(6), px(4), px(6))
             }
             r.addView(icon(R.drawable.ic_attach, cSub, 18))
-            r.addView(text(f.second, 14f, cText, lines = 1), lp(0, -2, 1f, l = 8))
+            r.addView(text(f.name, 14f, cText, lines = 1), lp(0, -2, 1f, l = 8))
+            if (f.size >= 0) r.addView(text(sizeText(f.size), 12.5f, cSub), lp(-2, -2, l = 8))
             r.addView(icon(R.drawable.ic_close, cSub, 20).apply {
                 layoutParams = LinearLayout.LayoutParams(px(36), px(36)); setPadding(px(8), px(8), px(8), px(8))
                 background = ripple(true); setOnClickListener { files.remove(f); showFiles() }
@@ -388,23 +438,65 @@ class ComposeActivity : BaseActivity() {
     private fun send() {
         val t = parse(to) ?: return; val c = parse(cc) ?: return; val b = parse(bcc) ?: return
         if (t.isEmpty() && c.isEmpty() && b.isEmpty()) { toast("Add at least one recipient"); to.requestFocus(); return }
+        if (files.sumOf { it.size.coerceAtLeast(0) } > MAX_ATTACH) { tooBig(); return }
         val subj = subject.text.toString().trim(); val text = rich.plain(); val html = rich.html()
         val go = {
             busy("Sending…", {
-                val att = files.map { (u, n) ->
-                    Imap.Attachment(n, contentResolver.getType(u) ?: "application/octet-stream",
-                        contentResolver.openInputStream(u)!!.use { it.readBytes() })
+                var total = 0L
+                val att = files.map { f ->
+                    val bytes = (contentResolver.openInputStream(f.uri)
+                        ?: throw java.io.FileNotFoundException("Couldn't read ${f.name}. Remove it and attach it again.")).use { it.readBytes() }
+                    total += bytes.size
+                    if (total > MAX_ATTACH) throw TooBig()
+                    Imap.Attachment(f.name, contentResolver.getType(f.uri) ?: "application/octet-stream", bytes)
                 }
-                Imap.send(this, t, c, b, subj, text, html, intent.getStringExtra("inReplyTo"), intent.getStringExtra("references"), att)
-            }) { sent = true; toast("Sent"); finish() }
+                Imap.send(this, t, c, b, subj, text, html, inReplyTo, references, att)
+            }, { e -> if (e is TooBig) tooBig() else toast(Imap.explain(e)) }) {
+                sent = true
+                if (ownsDraft) Drafts.clear(this)
+                toast("Sent"); finish()
+            }
         }
         if (subj.isEmpty()) confirm("Send without a subject?", "", "Send") { go() } else go()
     }
 
+    private class TooBig : Exception()
+    private fun tooBig() = showError("Attachments are too big. Gmail takes up to 25 MB in total. Remove some and try again.")
+
+    /** Everything you typed, to tell whether anything changed. */
+    private fun state(): String {
+        fun list(f: EditText) = f.text.split(',', ';').map { it.trim() }.filter { it.isNotEmpty() }.joinToString(",")
+        return listOf(list(to), list(cc), list(bcc), subject.text.toString().trim(), body.text.toString().trimEnd(),
+            files.joinToString(",") { it.uri.toString() }).joinToString("\u0001")
+    }
+
+    /** Nothing but the signature left. */
+    private fun blank(): Boolean {
+        val sig = Account.signature(this)
+        val b = body.text.toString().trim()
+        return to.text.isBlank() && cc.text.isBlank() && bcc.text.isBlank() && subject.text.isBlank() && files.isEmpty() &&
+            (b.isEmpty() || b == "-- \n$sig".trim())
+    }
+
+    private fun saveDraft() {
+        Drafts.save(this, Drafts.Draft(titleText, to.text.toString(), cc.text.toString(), bcc.text.toString(),
+            subject.text.toString(), body.text.toString(), inReplyTo, references, files.size))
+        ownsDraft = true
+    }
+
     private fun leave() {
-        val typed = body.text.toString() != intent.getStringExtra("body").orEmpty() || files.size != startFiles ||
-            (intent.getStringExtra("to").isNullOrBlank() && to.text.isNotBlank())
-        if (sent || !typed) finish() else confirm("Discard this email?", "What you wrote will be lost.", "Discard") { finish() }
+        if (sent || state() == initial) { finish(); return }
+        if (blank()) { if (ownsDraft) Drafts.clear(this); discarded = true; finish(); return }
+        popup(R.drawable.ic_edit, "Save as draft?", "It opens again next time you tap Compose.")
+            .secondary("Discard") { discarded = true; if (ownsDraft) Drafts.clear(this); finish() }
+            .primary("Save draft") { saveDraft(); discarded = true; toast("Draft saved"); finish() }
+            .show()
+    }
+
+    /** Leaving the app (or Android closing it) never loses what you typed. */
+    override fun onStop() {
+        super.onStop()
+        if (::body.isInitialized && !sent && !discarded && !isChangingConfigurations && state() != initial && !blank()) saveDraft()
     }
 
     @Deprecated("Activity API") override fun onBackPressed() { leave() }
@@ -463,11 +555,17 @@ class ComposeActivity : BaseActivity() {
 
     companion object {
         const val REQ_FILE = 51
+        const val FILES_AUTHORITY = "com.sajeev.mail.files"
+        private const val MAX_ATTACH = 25L * 1024 * 1024
+        /** Secret for this run of the app: proves an Intent came from one of its own screens. */
+        private val TOKEN = java.util.UUID.randomUUID().toString()
 
         /** Opens the compose screen. */
         fun open(c: Context, title: String = "New email", to: String = "", cc: String = "", subject: String = "",
                  body: String = "", inReplyTo: String? = null, references: String? = null, attach: List<Uri> = emptyList()) {
-            c.startActivity(Intent(c, ComposeActivity::class.java).putExtra("title", title).putExtra("to", to)
+            val blank = to.isBlank() && cc.isBlank() && subject.isBlank() && body.isBlank() && attach.isEmpty() && inReplyTo == null
+            c.startActivity(Intent(c, ComposeActivity::class.java).putExtra("k", TOKEN).putExtra("blank", blank)
+                .putExtra("title", title).putExtra("to", to)
                 .putExtra("cc", cc).putExtra("subject", subject).putExtra("body", body)
                 .putExtra("inReplyTo", inReplyTo).putExtra("references", references)
                 .putParcelableArrayListExtra("attach", ArrayList(attach)))

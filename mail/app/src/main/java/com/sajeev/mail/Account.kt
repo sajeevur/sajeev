@@ -30,10 +30,20 @@ object Account {
         prefs(c).edit().putString("email", email).putString("mode", "password").putString("pass", encrypt(pass)).apply()
         googleMode = false
     }
-    fun saveGoogle(c: Context, email: String) {
-        prefs(c).edit().putString("email", email).putString("mode", "google").remove("pass").apply()
+    fun saveGoogle(c: Context, email: String, name: String = "") {
+        val e = prefs(c).edit().putString("email", email).putString("mode", "google").remove("pass")
+        if (name.isNotBlank() && this.name(c).isBlank()) e.putString("name", name.trim().take(80))
+        e.apply()
         googleMode = true
     }
+    /** Your name on emails you send ("Name <you@gmail.com>"); blank = address only. */
+    fun name(c: Context): String = prefs(c).getString("name", "") ?: ""
+    fun setName(c: Context, n: String) { prefs(c).edit().putString("name", n.replace(Regex("[\\p{Cntrl}<>\"]"), "").trim().take(80)).apply() }
+
+    /** Added under new emails, replies and forwards; blank = none. */
+    fun signature(c: Context): String = prefs(c).getString("sig", "") ?: ""
+    fun setSignature(c: Context, s: String) { prefs(c).edit().putString("sig", s.trimEnd().take(2000)).apply() }
+
     fun clear(c: Context) { prefs(c).edit().clear().apply() }
 
     private fun key(): SecretKey {

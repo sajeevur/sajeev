@@ -132,16 +132,17 @@ class LoginActivity : BaseActivity() {
 
     private fun finishGoogle(token: String) {
         googleBusy(true)
-        bg({ val e = GoogleAuth.email(token); Imap.test(e, token, oauth = true); e }, { googleError(it) }) { e ->
+        bg({ val p = GoogleAuth.profile(token); Imap.test(p.first, token, oauth = true); p }, { googleError(it) }) { (e, name) ->
             if (Account.email(this) != e) Mailbox.clearAll(this)
             Imap.disconnect()
-            Account.saveGoogle(this, e)
+            Account.saveGoogle(this, e, name)
             openMail()
         }
     }
 
     private fun openMail() {
-        startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP))
+        // Fresh start, so no screen from the previous sign-in is left underneath.
+        startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         finish()
     }
 }

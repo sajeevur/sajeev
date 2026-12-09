@@ -156,7 +156,7 @@ open class BaseActivity : Activity() {
         popup(ic, title, msg, if (danger) cRed else cAccent).secondary("Cancel").primary(ok, danger) { action() }.show()
     }
 
-    // ---- short messages: a card that slides up from the bottom (replaces Android's plain toast) ----
+    // ---- short messages: a small popup in the middle of the screen (replaces Android's plain toast) ----
     private var note: Popup? = null
 
     /**
@@ -166,7 +166,7 @@ open class BaseActivity : Activity() {
      */
     fun toast(s: String) {
         val msg = s.removePrefix("⚠").trim()
-        val bad = s.startsWith("⚠") || Regex("(?i)couldn'?t|can'?t|failed|refused|error|no internet|not found|check this|isn'?t|wasn'?t|denied|invalid").containsMatchIn(s)
+        val bad = s.startsWith("⚠") || Regex("(?i)couldn'?t|can'?t|didn'?t|failed|refused|error|no internet|not found|check this|isn'?t|wasn'?t|denied|invalid|dropped|too big|not enough|hiding|went wrong|no app on").containsMatchIn(s)
         if (bad) { showError(msg); return }
         val good = Regex("(?i)^(moved|sent|archived|marked|blocked|unblocked|unsubscribed|deleted|saved|copied|images load|access allowed|\\d)").containsMatchIn(s)
         if (isFinishing || isDestroyed) { pendingNote = msg; return }
@@ -218,8 +218,8 @@ open class BaseActivity : Activity() {
     }
 
     /** Runs [work] off the main thread, then [done] or an error toast on it (skipped if the screen has closed). */
-    fun <T> bg(work: () -> T, fail: ((Throwable) -> Unit)? = null, done: (T) -> Unit) {
-        worker.execute {
+    fun <T> bg(work: () -> T, fail: ((Throwable) -> Unit)? = null, pool: java.util.concurrent.Executor = worker, done: (T) -> Unit) {
+        pool.execute {
             val r = runCatching(work)
             main.post {
                 if (isDestroyed) return@post
@@ -235,12 +235,17 @@ open class BaseActivity : Activity() {
     }
 
     /** A small blocking progress dialog for actions (delete, archive…). */
-    fun <T> busy(label: String, work: () -> T, done: (T) -> Unit) {
+    fun <T> busy(label: String, work: () -> T, fail: ((Throwable) -> Unit)? = null,
+                 pool: java.util.concurrent.Executor = worker, done: (T) -> Unit) {
         val dlg = Popup(this, null, label, null, cAccent, spinner = true).apply { cancelable = false }.show()
         bg(work, { e ->
             dlg.dismiss()
-            if (e is GoogleAuth.NeedsConsent) askGoogle(e) { busy(label, work, done) } else toast(Imap.explain(e))
-        }) { r -> dlg.dismiss(); done(r) }
+            when {
+                e is GoogleAuth.NeedsConsent -> askGoogle(e) { busy(label, work, fail, pool, done) }
+                fail != null -> fail(e)
+                else -> toast(Imap.explain(e))
+            }
+        }, pool) { r -> dlg.dismiss(); done(r) }
     }
 
     // ---- Google's account picker / Allow screen ----
@@ -279,6 +284,8 @@ open class BaseActivity : Activity() {
 
         /** One worker thread: IMAP calls run in order and share one connection. */
         val worker = Executors.newSingleThreadExecutor()
+        /** Opening an email / attachment runs here, so it doesn't wait behind a long refresh on [worker]. */
+        val reader = Executors.newSingleThreadExecutor()
         val main = Handler(Looper.getMainLooper())
         const val REQ_GOOGLE = 41
 

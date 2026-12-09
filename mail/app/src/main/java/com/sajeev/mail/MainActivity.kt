@@ -155,6 +155,7 @@ class MainActivity : BaseActivity() {
         root.addView(selBar)
 
         buildTabs(); buildChips(); refresh()
+        Thread { Mailbox.trimAttachments(this) }.start()
         // Opening the app only fetches if the last fetch was over 10 minutes ago.
         syncIfStale()
     }
@@ -168,6 +169,12 @@ class MainActivity : BaseActivity() {
         // Coming back to the app: fetch only if the last fetch was over 10 minutes ago.
         if (!firstResume) syncIfStale()
         firstResume = false
+    }
+
+    /** Back first clears a selection. */
+    @Deprecated("Activity API") override fun onBackPressed() {
+        if (::list.isInitialized && selected.isNotEmpty()) { selected.clear(); refresh(); return }
+        @Suppress("DEPRECATION") super.onBackPressed()
     }
 
     // ---- top controls ----
@@ -229,10 +236,18 @@ class MainActivity : BaseActivity() {
 
     // ---- data ----
 
+    /** Grouping is only redone when the emails or the grouping change (not on every key typed in Search). */
+    private var groupedFrom: Any? = null
+    private var groupedBy = ""
+    private var grouped = listOf<Group>()
+
     private fun refresh() {
         val cache = Mailbox.cache(this, folder)
-        var groups = Mailbox.groups(cache.mails.values, byDomain)
-        val total = groups.size
+        val mailsNow = cache.mails
+        if (mailsNow !== groupedFrom || groupedBy != "$folder|$byDomain") {
+            grouped = Mailbox.groups(mailsNow.values, byDomain); groupedFrom = mailsNow; groupedBy = "$folder|$byDomain"
+        }
+        var groups = grouped
         if (query.isNotEmpty()) groups = groups.filter { g ->
             g.key.contains(query) || g.label.lowercase().contains(query) || g.sub.lowercase().contains(query) ||
                 g.mails.any { it.subject.lowercase().contains(query) || it.name.lowercase().contains(query) }
@@ -351,6 +366,8 @@ class MainActivity : BaseActivity() {
                 p.secondary("Cancel").show()
             }
             .item("Blocked senders", R.drawable.ic_block, sub = if (blocked.isEmpty()) "None" else plural(blocked.size, "sender")) { blockedList() }
+            .item("Your name", R.drawable.ic_edit, sub = Account.name(this).ifBlank { "Not set" }) { editName() }
+            .item("Signature", R.drawable.ic_text_size, sub = Account.signature(this).lines().firstOrNull()?.ifBlank { null } ?: "None") { editSignature() }
             .item("Load images automatically", R.drawable.ic_image, sub = if (auto) "On · tap to turn off (blocks trackers)" else "Off · tap to turn on") {
                 Mailbox.setAutoImages(this, !auto)
                 toast(if (!auto) "Images load automatically" else "Images load only when you tap \"Show images\"")
@@ -363,6 +380,29 @@ class MainActivity : BaseActivity() {
                 }
             }
             .secondary("Close").show()
+    }
+
+    private fun field(value: String, hint: String, multi: Boolean) = EditText(this).apply {
+        setText(value); this.hint = hint; textSize = 16f; setTextColor(cText); setHintTextColor(cSub)
+        background = round(cBg, 12, cLine); setPadding(px(14), px(12), px(14), px(12))
+        if (multi) { inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+            android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES; minLines = 3; maxLines = 8; gravity = Gravity.TOP }
+        else { setSingleLine(); inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_WORDS }
+        setSelection(text.length)
+    }
+
+    private fun editName() {
+        val f = field(Account.name(this), "Your name", false)
+        popup(R.drawable.ic_edit, "Your name", "Shown to people you email.").view(f)
+            .secondary("Cancel").primary("Save") { Account.setName(this, f.text.toString()); toast("Saved") }.show()
+        f.requestFocus()
+    }
+
+    private fun editSignature() {
+        val f = field(Account.signature(this), "Best regards,\nYour name", true)
+        popup(R.drawable.ic_text_size, "Signature", "Added below new emails, replies and forwards.").view(f)
+            .secondary("Cancel").primary("Save") { Account.setSignature(this, f.text.toString()); toast("Saved") }.show()
+        f.requestFocus()
     }
 
     private fun blockedList() {

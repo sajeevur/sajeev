@@ -42,13 +42,14 @@ object GoogleAuth {
     /** Forget a token Gmail rejected so the next [token] call gets a new one. */
     fun invalidate(c: Context, token: String) { runCatching { GoogleAuthUtil.clearToken(c, token) } }
 
-    /** The Gmail address the token belongs to. */
-    fun email(token: String): String {
+    /** The Gmail address the token belongs to, and the account's name (may be blank). */
+    fun profile(token: String): Pair<String, String> {
         val con = URL("https://www.googleapis.com/oauth2/v3/userinfo").openConnection() as HttpURLConnection
         con.setRequestProperty("Authorization", "Bearer $token"); con.connectTimeout = 15000; con.readTimeout = 15000
         try {
             if (con.responseCode != 200) throw IllegalStateException("Google didn't say which account this is (${con.responseCode})")
-            return JSONObject(con.inputStream.bufferedReader().readText()).getString("email").lowercase()
+            val o = JSONObject(con.inputStream.bufferedReader().readText())
+            return o.getString("email").lowercase() to o.optString("name", "")
         } finally { con.disconnect() }
     }
 

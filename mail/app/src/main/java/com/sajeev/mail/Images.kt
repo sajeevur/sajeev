@@ -47,10 +47,35 @@ object Images {
         }
     }
 
+    /**
+     * Only public internet servers: an email must not be able to make the phone call into your home network
+     * (router, printer…) or the phone itself.
+     */
+    private fun publicHost(u: URL): Boolean = runCatching {
+        u.protocol.equals("https", true) || u.protocol.equals("http", true)
+    }.getOrDefault(false) && runCatching {
+        java.net.InetAddress.getAllByName(u.host).none {
+            it.isLoopbackAddress || it.isSiteLocalAddress || it.isLinkLocalAddress || it.isAnyLocalAddress ||
+                it.isMulticastAddress || (it is java.net.Inet6Address && (it.address[0].toInt() and 0xFE) == 0xFC)
+        }
+    }.getOrDefault(false)
+
     private fun fetch(url: String): String? = runCatching {
-        val con = URL(url).openConnection() as HttpURLConnection
-        con.connectTimeout = 8000; con.readTimeout = 12000; con.instanceFollowRedirects = true
-        con.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) Mail")
+        // Follow redirects by hand (at most 4), checking every hop.
+        var u = URL(url)
+        lateinit var con: HttpURLConnection
+        var hops = 0
+        while (true) {
+            if (!publicHost(u)) return@runCatching null
+            con = u.openConnection() as HttpURLConnection
+            con.connectTimeout = 8000; con.readTimeout = 12000; con.instanceFollowRedirects = false
+            con.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) Mail")
+            val code = con.responseCode
+            if (code !in 300..399) break
+            val loc = con.getHeaderField("Location"); con.disconnect()
+            if (loc == null || ++hops > 4) return@runCatching null
+            u = URL(u, loc)
+        }
         try {
             if (con.responseCode !in 200..299) return@runCatching null
             val type = con.contentType?.substringBefore(';')?.trim()?.lowercase() ?: return@runCatching null

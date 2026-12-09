@@ -69,7 +69,7 @@ object Imap {
     )
 
     /** Real folder name, found by IMAP attribute or by Gmail's usual names; null if Gmail doesn't show it over IMAP. */
-    private fun findFolder(s: Store, key: String): String? {
+    @Synchronized private fun findFolder(s: Store, key: String): String? {
         if (key == "inbox") return "INBOX"
         special[key]?.let { return it }
         val attr = when (key) { "spam" -> "\\Junk"; "all" -> "\\All"; "trash" -> "\\Trash"; "sent" -> "\\Sent"; else -> return null }
@@ -79,9 +79,11 @@ object Imap {
         return hit?.fullName?.also { special[key] = it }
     }
 
-    private fun folderName(s: Store, key: String): String = findFolder(s, key) ?: throw MessagingException(
-        "Gmail is hiding ${if (key == "spam") "Spam" else "All Mail"} from this app. In Gmail on the web: Settings → " +
-            "See all settings → Labels → tick \"Show in IMAP\" for ${if (key == "spam") "Spam" else "All Mail"}.")
+    private fun folderName(s: Store, key: String): String = findFolder(s, key) ?: run {
+        val label = when (key) { "spam" -> "Spam"; "sent" -> "Sent Mail"; "trash" -> "Trash"; else -> "All Mail" }
+        throw MessagingException("Gmail is hiding $label from this app. In Gmail on the web: Settings → " +
+            "See all settings → Labels → tick \"Show in IMAP\" for $label.")
+    }
 
     private fun folder(c: Context, key: String): IMAPFolder { val s = store(c); return s.getFolder(folderName(s, key)) as IMAPFolder }
 
@@ -356,14 +358,18 @@ object Imap {
 
     private fun scan(m: Message, readInline: Boolean): Scan {
         val r = Scan()
-        fun text(p: Part): String = try { p.content.toString() } catch (e: Exception) {
-            p.inputStream.readBytes().toString(Charsets.UTF_8)
-        }
+        fun text(p: Part): String = runCatching {
+            when (val c = p.content) {
+                is String -> c
+                is java.io.InputStream -> c.use { it.readBytes().toString(Charsets.UTF_8) }
+                else -> c.toString()
+            }
+        }.getOrElse { runCatching { p.inputStream.use { it.readBytes().toString(Charsets.UTF_8) } }.getOrDefault("") }
         fun walk(p: Part) {
             val disp = runCatching { p.disposition }.getOrNull()
             val name = runCatching { p.fileName }.getOrNull()
             when {
-                p.isMimeType("multipart/*") -> {
+                p.isMimeType("multipart/*") -> runCatching {
                     val mp = p.content as Multipart
                     for (i in 0 until mp.count) walk(mp.getBodyPart(i))
                 }
@@ -399,7 +405,8 @@ object Imap {
         withFolder(c, key, Folder.READ_ONLY) { f ->
             val m = f.getMessageByUID(uid) ?: throw MessagingException("This email is no longer in the folder.")
             val p = scan(m, false).atts.getOrNull(index) ?: throw MessagingException("Attachment not found.")
-            val safe = attName(p, index).replace(Regex("[\\\\/:*?\"<>|]"), "_").take(120)
+            val safe = attName(p, index).replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_").trim().take(120)
+                .let { if (it.isEmpty() || it.all { ch -> ch == '.' }) "attachment-${index + 1}" else it }
             val folder = java.io.File(dir, "$key-$uid-$index").apply { mkdirs() }
             val out = java.io.File(folder, safe)
             if (!out.exists() || out.length() == 0L) {
@@ -447,9 +454,8 @@ object Imap {
         c: Context, to: List<String>, cc: List<String>, bcc: List<String>, subject: String, text: String, html: String?,
         inReplyTo: String?, references: String?, files: List<Attachment>,
     ) {
-        val email = Account.email(c) ?: throw MessagingException("Not signed in")
         val msg = MimeMessage(Session.getInstance(props())).apply {
-            setFrom(InternetAddress(email))
+            setFrom(me(c))
             if (to.isNotEmpty()) setRecipients(Message.RecipientType.TO, to.map { InternetAddress(it) }.toTypedArray())
             if (cc.isNotEmpty()) setRecipients(Message.RecipientType.CC, cc.map { InternetAddress(it) }.toTypedArray())
             if (bcc.isNotEmpty()) setRecipients(Message.RecipientType.BCC, bcc.map { InternetAddress(it) }.toTypedArray())
@@ -473,6 +479,13 @@ object Imap {
             })
         }
         login(c, "smtp.gmail.com") { it.getTransport("smtps") }.use { t -> t.sendMessage(msg, msg.allRecipients) }
+    }
+
+    /** Your address, with your name (Settings → Your name) when set. */
+    private fun me(c: Context): InternetAddress {
+        val email = Account.email(c) ?: throw MessagingException("Not signed in")
+        val name = Account.name(c)
+        return if (name.isBlank()) InternetAddress(email) else InternetAddress(email, name, "UTF-8")
     }
 
     /** People you've written to, from the newest 1,500 emails in Sent (for address suggestions). */
@@ -508,7 +521,8 @@ object Imap {
         val links = Regex("<([^>]+)>").findAll(m.unsub).map { it.groupValues[1].trim() }.toList()
         val web = links.firstOrNull { it.startsWith("https://", true) || it.startsWith("http://", true) }
         val mailto = links.firstOrNull { it.startsWith("mailto:", true) }
-        if (web != null && m.oneClick) {
+        // One-click (RFC 8058) is HTTPS only.
+        if (web != null && m.oneClick && web.startsWith("https://", true)) {
             runCatching {
                 val con = URL(web).openConnection() as HttpURLConnection
                 con.requestMethod = "POST"; con.doOutput = true; con.connectTimeout = 15000; con.readTimeout = 20000
@@ -526,31 +540,48 @@ object Imap {
         return Unsub.NotOffered
     }
 
+    /**
+     * Sends the unsubscribe email a mailto: link asks for. The link comes from the sender, so it is treated as
+     * untrusted: one recipient only, no line breaks in the subject (no extra headers), short text.
+     */
     private fun sendMailto(c: Context, mailto: String) {
-        val email = Account.email(c)!!
         val rest = mailto.substring(7)
-        val to = URLDecoder.decode(rest.substringBefore('?'), "UTF-8")
+        fun dec(s: String) = runCatching { URLDecoder.decode(s.replace("+", "%2B"), "UTF-8") }.getOrDefault(s)
+        val to = InternetAddress(dec(rest.substringBefore('?')).split(',').first().trim(), true)
+        if (to.address.count { it == '@' } != 1) throw MessagingException("Bad unsubscribe address")
         val q = rest.substringAfter('?', "").split('&').filter { '=' in it }
-            .associate { it.substringBefore('=').lowercase() to URLDecoder.decode(it.substringAfter('='), "UTF-8") }
+            .associate { it.substringBefore('=').lowercase() to dec(it.substringAfter('=')) }
+        val subj = q["subject"]?.replace(Regex("[\\p{Cntrl}]"), " ")?.trim()?.take(200)?.ifBlank { null } ?: "unsubscribe"
+        val body = q["body"]?.replace(Regex("[\\p{Cntrl}&&[^\\n]]"), " ")?.trim()?.take(2000)?.ifBlank { null } ?: "unsubscribe"
         val msg = MimeMessage(Session.getInstance(props())).apply {
-            setFrom(InternetAddress(email))
-            setRecipients(Message.RecipientType.TO, InternetAddress.parse(to))
-            subject = q["subject"]?.ifBlank { null } ?: "unsubscribe"
-            setText(q["body"]?.ifBlank { null } ?: "unsubscribe")
+            setFrom(me(c))
+            setRecipient(Message.RecipientType.TO, to)
+            setSubject(subj, "UTF-8")
+            setText(body, "UTF-8")
         }
-        login(c, "smtp.gmail.com") { it.getTransport("smtps") }.use { t -> t.sendMessage(msg, msg.allRecipients) }
+        login(c, "smtp.gmail.com") { it.getTransport("smtps") }.use { t -> t.sendMessage(msg, arrayOf(to)) }
     }
 
     /** Short human message for an exception. */
-    fun explain(e: Throwable): String = when {
-        e is com.google.android.gms.common.api.ApiException -> GoogleAuth.explain(e)
-        e is GoogleAuth.NeedsConsent -> "Google needs you to allow access again."
-        e is AuthenticationFailedException && Account.googleMode ->
-            "Gmail refused the Google sign-in. Sign out and sign in with Google again."
-        e is AuthenticationFailedException ->
-            "Gmail refused the sign-in. Check the address and app password (and that IMAP is on in Gmail settings)."
-        e is java.net.UnknownHostException || e.cause is java.net.UnknownHostException -> "No internet connection."
-        e is FolderClosedException || e is StoreClosedException -> "Connection to Gmail dropped. Try again."
-        else -> e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
+    fun explain(e: Throwable): String {
+        // The real reason is often wrapped (MessagingException → IOException → …): look through the chain.
+        val chain = generateSequence(e) { x -> x.cause?.takeIf { it !== x } }.take(8).toList()
+        fun has(k: Class<*>) = chain.any { k.isInstance(it) }
+        return when {
+            e is com.google.android.gms.common.api.ApiException -> GoogleAuth.explain(e)
+            e is GoogleAuth.NeedsConsent -> "Google needs you to allow access again."
+            e is AuthenticationFailedException && Account.googleMode ->
+                "Gmail refused the Google sign-in. Sign out and sign in with Google again."
+            e is AuthenticationFailedException ->
+                "Gmail refused the sign-in. Check the address and app password, and that IMAP is on in Gmail settings."
+            has(java.net.UnknownHostException::class.java) -> "No internet connection. Check Wi-Fi or mobile data and try again."
+            has(java.net.SocketTimeoutException::class.java) || has(java.net.ConnectException::class.java) ->
+                "Gmail didn't respond. Check your connection and try again."
+            has(javax.net.ssl.SSLException::class.java) ->
+                "Couldn't make a secure connection to Gmail. Check the phone's date and time, or try another network."
+            e is FolderClosedException || e is StoreClosedException -> "The connection to Gmail dropped. Try again."
+            e is OutOfMemoryError -> "Not enough memory for this. Try a smaller attachment."
+            else -> e.message?.takeIf { it.isNotBlank() } ?: "Something went wrong (${e.javaClass.simpleName})."
+        }
     }
 }

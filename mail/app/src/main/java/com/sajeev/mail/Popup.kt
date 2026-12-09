@@ -86,7 +86,11 @@ class Popup(
     }
 
     /** Any custom content (e.g. a text field). */
-    fun view(v: View): Popup { items.addView(v, LinearLayout.LayoutParams(-1, -2).apply { topMargin = a.px(6) }); return this }
+    fun view(v: View): Popup {
+        if (v is android.widget.EditText) typing = true
+        items.addView(v, LinearLayout.LayoutParams(-1, -2).apply { topMargin = a.px(6) }); return this
+    }
+    private var typing = false
 
     /** Filled main button; red when [danger]. */
     fun primary(label: String, danger: Boolean = false, onClick: (() -> Unit)? = null): Popup {
@@ -124,6 +128,9 @@ class Popup(
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             setDimAmount(dim)
+            // A text box in the popup: open the keyboard and keep the popup above it.
+            if (typing) setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE or
+                android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         }
         dialog.setOnDismissListener { closed?.invoke() }
         if (!a.isFinishing && !a.isDestroyed) dialog.show()

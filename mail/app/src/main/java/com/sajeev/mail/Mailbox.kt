@@ -60,12 +60,12 @@ object Mailbox {
     }
 
     /** Drop emails that were deleted / archived / moved. */
-    fun remove(c: Context, key: String, uids: Collection<Long>) {
+    @Synchronized fun remove(c: Context, key: String, uids: Collection<Long>) {
         val cache = cache(c, key); val set = uids.toHashSet()
         cache.mails = cache.mails.filterKeys { it !in set }
         save(c, key)
     }
-    fun setSeen(c: Context, key: String, uids: Collection<Long>, seen: Boolean) {
+    @Synchronized fun setSeen(c: Context, key: String, uids: Collection<Long>, seen: Boolean) {
         val cache = cache(c, key); val set = uids.toHashSet()
         cache.mails = cache.mails.mapValues { (k, m) -> if (k in set && m.seen != seen) m.copy(seen = seen) else m }
         save(c, key)
@@ -73,7 +73,17 @@ object Mailbox {
 
     @Synchronized fun clearAll(c: Context) {
         caches.clear()
-        for (f in FOLDERS) file(c, f.first).delete()
+        for (f in FOLDERS + ("sent" to "")) file(c, f.first).delete()
+        c.getSharedPreferences("sender_fetch", Context.MODE_PRIVATE).edit().clear().apply()
+        File(c.filesDir, "contacts_sent.json").delete()
+        File(c.cacheDir, "attachments").deleteRecursively()
+        Drafts.clear(c)
+    }
+
+    /** Downloaded attachments are only a cache: drop ones older than a day. */
+    fun trimAttachments(c: Context) {
+        val cut = System.currentTimeMillis() - 24 * 3600_000L
+        File(c.cacheDir, "attachments").listFiles()?.forEach { if (it.lastModified() < cut) it.deleteRecursively() }
     }
 
     // ---- grouping ----

@@ -31,13 +31,16 @@ class ReadActivity : BaseActivity() {
 
         header.addView(headerIcon(R.drawable.ic_back) { finish() })
         headerTitle(m.name.ifBlank { m.addr }, m.addr)
+        header.addView(headerIcon(R.drawable.ic_mail) {
+            busy("Updating…", { Imap.markRead(this, folder, listOf(uid), false) }) { toast("Marked as unread"); finish() }
+        }.apply { contentDescription = "Mark unread" })
 
         // ---- subject / date / small actions ----
         val top = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setBackgroundColor(cCard); setPadding(px(16), px(14), px(16), px(12))
         }
         top.addView(text(m.subject.ifBlank { "(no subject)" }, 19f, cText, true))
-        val meta = text(DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(m.date)), 13f, cSub)
+        val meta = text(if (m.date > 0) DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(m.date)) else "", 13f, cSub)
         top.addView(meta, lp(t = 4))
         val small = LinearLayout(this).apply { setPadding(0, px(10), 0, 0) }
         top.addView(small)
@@ -74,10 +77,13 @@ class ReadActivity : BaseActivity() {
             settings.builtInZoomControls = true
             settings.displayZoomControls = false
             settings.allowFileAccess = false
+            settings.allowContentAccess = false
+            settings.domStorageEnabled = false
+            settings.setGeolocationEnabled(false)
+            if (android.os.Build.VERSION.SDK_INT >= 26) settings.safeBrowsingEnabled = true
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView, req: WebResourceRequest): Boolean {
-                    runCatching { startActivity(Intent(Intent.ACTION_VIEW, req.url)) }
-                    return true
+                    openLink(req.url); return true
                 }
             }
             visibility = View.GONE
@@ -85,18 +91,23 @@ class ReadActivity : BaseActivity() {
         root.addView(web, lp(h = 0, weight = 1f))
 
         // ---- bottom actions ----
-        val me = Account.email(this)
+        val me = Account.email(this)?.lowercase()
         fun re(s: String, p: String) = if (s.startsWith(p, true)) s else "$p $s"
+        // Replying to your own email goes to the people you sent it to (like Gmail).
+        fun replyTo(b: Imap.Body) = when {
+            m.addr == me && b.toList.isNotEmpty() -> b.toList
+            else -> b.replyTo.ifEmpty { listOf(m.addr) }
+        }
         fun quoteHeader(b: Imap.Body) = "On ${DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(m.date))}, ${b.from} wrote:"
         fun quoted(b: Imap.Body) = "\n\n" + quoteHeader(b) + "\n" + b.plain.lines().joinToString("\n") { "> $it" }
         fun withBody(f: (Imap.Body) -> Unit) { body?.let(f) ?: toast("Still loading the email…") }
         val acts = mutableListOf(
             Act(R.drawable.ic_reply, "Reply", cAccent) { withBody { b ->
-                ComposeActivity.open(this, "Reply", to = (b.replyTo.ifEmpty { listOf(m.addr) }).joinToString(", "),
+                ComposeActivity.open(this, "Reply", to = replyTo(b).joinToString(", "),
                     subject = re(m.subject, "Re:"), body = quoted(b), inReplyTo = b.messageId, references = b.references)
             } },
             Act(R.drawable.ic_reply_all, "Reply all", cAccent) { withBody { b ->
-                val to = b.replyTo.ifEmpty { listOf(m.addr) }
+                val to = replyTo(b)
                 val cc = (b.toList + b.ccList).distinct().filter { it != me && it !in to }
                 ComposeActivity.open(this, "Reply all", to = to.joinToString(", "), cc = cc.joinToString(", "),
                     subject = re(m.subject, "Re:"), body = quoted(b), inReplyTo = b.messageId, references = b.references)
@@ -109,7 +120,7 @@ class ReadActivity : BaseActivity() {
                 if (b.attachments.isEmpty()) ComposeActivity.open(this, "Forward", subject = re(m.subject, "Fwd:"), body = fwd)
                 else busy("Getting attachments…", {
                     b.attachments.indices.map { i -> fileUri(Imap.attachment(this, folder, uid, i, attDir())) }
-                }) { uris -> ComposeActivity.open(this, "Forward", subject = re(m.subject, "Fwd:"), body = fwd, attach = uris) }
+                }, pool = reader) { uris -> ComposeActivity.open(this, "Forward", subject = re(m.subject, "Fwd:"), body = fwd, attach = uris) }
             } },
             Act(R.drawable.ic_delete, "Delete", cRed) {
                 busy("Deleting…", { Imap.delete(this, folder, listOf(uid)) }) { toast("Moved to Trash"); finish() }
@@ -126,8 +137,9 @@ class ReadActivity : BaseActivity() {
 
         bg({ Imap.body(this, folder, uid) }, { e ->
             progress.visibility = View.GONE
-            if (e is GoogleAuth.NeedsConsent) askGoogle(e) { recreate() } else meta.text = "⚠ ${Imap.explain(e)}"
-        }) { b ->
+            if (e is GoogleAuth.NeedsConsent) askGoogle(e) { recreate() }
+            else showError(Imap.explain(e), "Try again" to { recreate() })
+        }, reader) { b ->
             body = b
             progress.visibility = View.GONE
             top.addView(addressBlock(m, b), 2, lp(t = 8))
@@ -222,7 +234,8 @@ class ReadActivity : BaseActivity() {
     }
 
     private fun attachmentMenu(folder: String, uid: Long, i: Int, att: Imap.Att) {
-        fun get(then: (java.io.File) -> Unit) = busy("Downloading ${att.name}…", { Imap.attachment(this, folder, uid, i, attDir()) }, then)
+        fun get(then: (java.io.File) -> Unit) =
+            busy("Downloading ${att.name}…", { Imap.attachment(this, folder, uid, i, attDir()) }, pool = reader, done = then)
         popup(typeIcon(att.mime), att.name, sizeText(att.size).ifEmpty { null })
             .item("Open", R.drawable.ic_inbox, sub = "View it in another app") { get { open(it, att.mime) } }
             .item("Share", R.drawable.ic_forward, sub = "Send to WhatsApp, Drive…") { get { share(it, att.mime) } }
@@ -237,7 +250,17 @@ class ReadActivity : BaseActivity() {
 
     private fun share(f: java.io.File, mime: String) {
         val i = Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, fileUri(f)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        startActivity(Intent.createChooser(i, "Share"))
+        runCatching { startActivity(Intent.createChooser(i, "Share")) }.onFailure { toast("No app on this phone can share this file.") }
+    }
+
+    /** Links in an email: web pages open in the browser, email links in Mail. Anything else is ignored. */
+    private fun openLink(u: android.net.Uri) {
+        when (u.scheme?.lowercase()) {
+            "http", "https" -> runCatching { startActivity(Intent(Intent.ACTION_VIEW, u).addCategory(Intent.CATEGORY_BROWSABLE)) }
+                .onFailure { toast("No app on this phone can open this link.") }
+            "mailto" -> startActivity(Intent(Intent.ACTION_SENDTO, u, this, ComposeActivity::class.java))
+            "tel" -> runCatching { startActivity(Intent(Intent.ACTION_DIAL, u)) }
+        }
     }
 
     private fun save(f: java.io.File, mime: String) {
@@ -252,7 +275,7 @@ class ReadActivity : BaseActivity() {
             contentResolver.openOutputStream(uri)!!.use { out -> f.inputStream().use { it.copyTo(out) } }
             v.clear(); v.put(android.provider.MediaStore.Downloads.IS_PENDING, 0)
             contentResolver.update(uri, v, null, null)
-        }) { toast("Saved ${f.name} to Downloads") }
+        }, pool = reader) { toast("Saved ${f.name} to Downloads") }
     }
 
     /** Downloads the images on their own thread (not the Gmail worker), then shows the page with them. */
