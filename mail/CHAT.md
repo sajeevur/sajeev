@@ -2380,3 +2380,31 @@ It compiles but I haven't tried it on a phone. It's pushed and the chat log is u
 ### You · 2026-12-09 13:53 UTC
 
 Got it. But there's no authentication when opening the mail grop or mail
+
+---
+
+### Claude · 2026-12-09 13:57 UTC
+
+Locked emails and locked groups now ask for your fingerprint or screen lock every time you open them. The changes compile and are pushed. I haven't tested them on a phone.
+
+**Why it didn't ask before:**
+1. **2-minute grace period:** after you unlocked once, nothing asked again for 2 minutes anywhere in the app. That's now 15 seconds, just enough that tapping a group and then an email in it doesn't ask twice.
+2. **Groups with a locked email didn't count as locked:** a group only asked if the sender or domain itself was locked. Now it also asks if it contains an email you locked, or, when grouping by domain, a sender you locked. Those groups show the 🔒 icon in the list too.
+3. **Locked emails asked too late:** an email you knew was locked only asked after its text had downloaded. Now it asks before downloading anything.
+4. **Phones with no screen lock:** if your phone has no PIN, pattern or fingerprint set, there's nothing for the app to check against, so it used to open silently. Now it shows a one-time message: set a lock in Android Settings → Security. If you still see no prompt after updating, this is probably why.
+
+Say "Build" for a signed APK with this fix. It will also include the earlier changes since 1.24 that you haven't installed yet: the quiet refresh when idle and the Locked emails list in Settings.
+
+---
+
+### You · 2026-12-09 13:57 UTC
+
+Build
+Mail icon is not showing on top of the app.
+The lock color in blue. Keep it in original color
+
+---
+
+### Claude · 2026-12-09 13:58 UTC
+
+Adding the app logo to the top bar and turning the lock icons gold, then I'll build.
