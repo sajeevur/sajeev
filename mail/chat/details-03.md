@@ -4586,6 +4586,122 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && for i in 1 2 3 4; do git push -q -u origin ccr-0ad41868-k71xph && break; sleep $((2**i)); done; git log --oneline -2
 ```
 
+Output:
+
+```
+274 messages, 351 steps, 3 detail parts
+2007652 Mail: update chat log
+6b8f8f3 Mail: same action buttons on every screen
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-09 17:31 UTC
+
+Action buttons now look the same on every screen and sit in the same order. It compiles and is pushed; I haven't seen it on a phone yet.
+
+**Why your screenshots differed**
+- **Changing style:** the app's guess about your hand kept flipping. It sat right at the dividing line, so one minute it said "right hand" (big tiles) and two minutes later "both hands" (plain buttons).
+- **Changing order:** the app also moved buttons around by how often you tapped them, so the order was different on each screen.
+
+**What it does now**
+- **One look everywhere:** the main list, the sender page and an opened email all use the big tile buttons.
+- **One fixed order:** the main actions come first, then Archive, Block and Delete last. Buttons no longer move based on how often you tap them.
+- **Steady hand guess:** the app decides your hand once when it opens and keeps it until you close it. Once it knows your hand, it only changes on clear evidence, never back and forth.
+
+Since you use your right hand, every row is mirrored the same way: the main actions sit on the right under your thumb, and Delete is always at the far left:
+
+| Screen | Left → right |
+|---|---|
+| Main list (selected) | Delete · Block · Unsub · Read |
+| Sender page | Delete all · Block · Archive · Unsub · Read · Email |
+| Opened email | Delete · Archive · Forward · Reply all · Reply |
+
+Buttons that don't apply to a screen or folder are left out, for example Archive outside the Inbox.
+
+If you prefer Delete on the right, choose "Left hand" or "Both hands" in Settings → Button side; every screen will then use the order in reverse.
+
+Say "Build" for a signed APK.
+
+
+---
+
+### You · 2026-12-09 17:31 UTC
+
+Same icon size in all windows. Users can scroll if it not fits
+
+<details><summary>🔧 Fixed-size action tiles with sideways scroll; compile</summary>
+
+```bash
+cd /home/user/sajeev/mail/app/src/main/java/com/sajeev/mail && python3 - <<'EOF'
+p='Ui.kt'; s=open(p).read()
+a=s[s.index('    /**\n     * The bottom row of action buttons, the same on every screen'):s.index('    /** White text button for the blue header. */')]
+b='''    /**
+     * The bottom row of action buttons, the same on every screen: tiles of one fixed size (icon above label), in
+     * a fixed order (main actions first, Archive, Block and Delete last; see [ORDER]). If they don't all fit, the
+     * row scrolls sideways (with a fade at the edge that has more). Used with the right hand (see [Hand]) the row
+     * is mirrored and sits on the right, so the main actions are under your thumb and Delete is furthest from it.
+     */
+    fun actionRow(acts: List<Act>): View {
+        val side = Hand.side(this)
+        val sorted = acts.sortedBy { a -> ORDER.indexOf(a.label).let { if (it < 0) ORDER.size else it } }
+        val order = if (side == Hand.RIGHT) sorted.reversed() else sorted
+        val row = LinearLayout(this).apply { setPadding(px(4), px(6), px(4), px(8)) }
+        for (a in order) row.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+            setOnClickListener { a.onClick() }
+            setPadding(px(2), px(12), px(2), px(10))
+            background = round((a.color and 0x00FFFFFF) or 0x1F000000, 16); foreground = ripple()
+            addView(icon(a.icon, a.color, 26))
+            addView(text(a.label, 12.5f, a.color, true, 1).apply { gravity = Gravity.CENTER; setPadding(0, px(4), 0, 0) })
+        }, LinearLayout.LayoutParams(px(TILE_DP), -2).apply { setMargins(px(3), 0, px(3), 0) })
+        return android.widget.HorizontalScrollView(this).apply {
+            setBackgroundColor(cCard); isHorizontalScrollBarEnabled = false; isFillViewport = true
+            isHorizontalFadingEdgeEnabled = true; setFadingEdgeLength(px(28))
+            addView(LinearLayout(context).apply {
+                gravity = when (side) { Hand.RIGHT -> Gravity.END; Hand.LEFT -> Gravity.START; else -> Gravity.CENTER_HORIZONTAL }
+                addView(row)
+            }, android.widget.FrameLayout.LayoutParams(-1, -2))
+            if (side == Hand.RIGHT) post { fullScroll(View.FOCUS_RIGHT) }
+        }
+    }
+
+'''
+s=s.replace(a,b)
+a2='''        /** Where each action sits in every button row'''
+assert s.count(a2)==1
+s=s.replace(a2,'''        /** Width of every action button, on every screen. */
+        const val TILE_DP = 74
+        /** Where each action sits in every button row''')
+open(p,'w').write(s)
+EOF
+grep -n "actionRow(" *.kt; cd /home/user/sajeev/mail && timeout 600 gradle :app:assembleRelease -q --console=plain -Pkotlin.compiler.execution.strategy=in-process 2>&1 | grep -v 'Picked up\|^w:' | head
+```
+
+Output:
+
+```
+MainActivity.kt:324:        selActions.addView(actionRow(acts).apply { setPadding(0, 0, 0, 0) }, lp())
+ReadActivity.kt:190:        root.addView(actionRow(acts))
+SenderActivity.kt:140:        actions.addView(actionRow(acts), lp())
+Ui.kt:142:    fun actionRow(acts: List<Act>): View {
+```
+
+</details>
+<details><summary>🔧 Commit, update chat log, push</summary>
+
+```bash
+cd /home/user/sajeev && git add mail/app && git commit -q -m "Mail: action buttons one fixed size everywhere; row scrolls if needed
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && python3 /tmp/claude-0/s/835631861002/scratchpad/tools/chat2md.py /root/.claude/projects/-home-user-sajeev/f9980611-3be7-5afc-bf66-a85d6ba6f286.jsonl mail/CHAT.md && ! grep -rqF -f /tmp/claude-0/s/835631861002/scratchpad/tools/secrets.nonempty mail/CHAT.md mail/chat && git add mail/CHAT.md mail/chat && git commit -q -m "Mail: update chat log
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && for i in 1 2 3 4; do git push -q -u origin ccr-0ad41868-k71xph && break; sleep $((2**i)); done; git log --oneline -2
+```
+
 </details>
 
 ---

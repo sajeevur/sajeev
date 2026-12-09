@@ -2782,3 +2782,38 @@ Buttons shoule be same in all windows for same purpose
 ### Claude · 2026-12-09 17:30 UTC
 
 The two selection screenshots were taken two minutes apart, yet the buttons have a different style and order. Two causes: the app sometimes changed its guess about which hand you use, and it reordered buttons by how often you tap them. I'll make the buttons look the same and keep one fixed order on every screen, with a hand guess that can't flip back and forth.
+
+---
+
+### Claude · 2026-12-09 17:31 UTC
+
+Action buttons now look the same on every screen and sit in the same order. It compiles and is pushed; I haven't seen it on a phone yet.
+
+**Why your screenshots differed**
+- **Changing style:** the app's guess about your hand kept flipping. It sat right at the dividing line, so one minute it said "right hand" (big tiles) and two minutes later "both hands" (plain buttons).
+- **Changing order:** the app also moved buttons around by how often you tapped them, so the order was different on each screen.
+
+**What it does now**
+- **One look everywhere:** the main list, the sender page and an opened email all use the big tile buttons.
+- **One fixed order:** the main actions come first, then Archive, Block and Delete last. Buttons no longer move based on how often you tap them.
+- **Steady hand guess:** the app decides your hand once when it opens and keeps it until you close it. Once it knows your hand, it only changes on clear evidence, never back and forth.
+
+Since you use your right hand, every row is mirrored the same way: the main actions sit on the right under your thumb, and Delete is always at the far left:
+
+| Screen | Left → right |
+|---|---|
+| Main list (selected) | Delete · Block · Unsub · Read |
+| Sender page | Delete all · Block · Archive · Unsub · Read · Email |
+| Opened email | Delete · Archive · Forward · Reply all · Reply |
+
+Buttons that don't apply to a screen or folder are left out, for example Archive outside the Inbox.
+
+If you prefer Delete on the right, choose "Left hand" or "Both hands" in Settings → Button side; every screen will then use the order in reverse.
+
+Say "Build" for a signed APK.
+
+---
+
+### You · 2026-12-09 17:31 UTC
+
+Same icon size in all windows. Users can scroll if it not fits
