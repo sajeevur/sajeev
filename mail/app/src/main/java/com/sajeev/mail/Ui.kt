@@ -157,32 +157,40 @@ open class BaseActivity : Activity() {
     }
 
     // ---- short messages: a card that slides up from the bottom (replaces Android's plain toast) ----
-    private var snack: View? = null
+    private var note: Popup? = null
 
+    /**
+     * Short status message ("Moved 34 emails to Trash", errors…) shown as a small popup in the middle of the
+     * screen, in the same style as every other popup. Closes by itself, or with a tap. If the screen closes
+     * first (e.g. "Sent"), the message carries over to the screen you land on.
+     */
     fun toast(s: String) {
+        val msg = s.removePrefix("⚠").trim()
         val bad = s.startsWith("⚠") || Regex("(?i)couldn'?t|failed|refused|error|no internet|not found|check this|isn'?t").containsMatchIn(s)
-        val good = !bad && Regex("(?i)^(moved|sent|archived|marked|blocked|unblocked|unsubscribed|deleted|saved|images load|access allowed|up to date|\\d)").containsMatchIn(s)
+        val good = !bad && Regex("(?i)^(moved|sent|archived|marked|blocked|unblocked|unsubscribed|deleted|saved|copied|images load|access allowed|up to date|\\d)").containsMatchIn(s)
         val (ic, tone) = when { bad -> R.drawable.ic_warning to cRed; good -> R.drawable.ic_check_circle to cGreen; else -> R.drawable.ic_info to cAccent }
-        val host = window.decorView as? android.widget.FrameLayout ?: return
-        snack?.let { host.removeView(it) }
-        val card = LinearLayout(this).apply {
-            gravity = Gravity.CENTER_VERTICAL; background = round(cCard, 16, cLine); elevation = px(10).toFloat()
-            setPadding(px(14), px(12), px(16), px(12)); setOnClickListener { hideSnack(this) }
-            addView(icon(ic, tone, 24))
-            addView(text(s.removePrefix("⚠").trim(), 15f, cText), lp(0, -2, 1f, l = 12))
-        }
-        val bottom = root.paddingBottom + px(20)
-        host.addView(card, android.widget.FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { setMargins(px(16), 0, px(16), bottom) })
-        snack = card
-        card.alpha = 0f; card.translationY = px(40).toFloat()
-        card.animate().alpha(1f).translationY(0f).setDuration(220).start()
-        card.postDelayed({ hideSnack(card) }, (2500L + s.length * 45L).coerceAtMost(8000L))
+        if (isFinishing || isDestroyed) { pendingNote = msg; return }
+        note?.dismiss()
+        val short = msg.length <= 60
+        val p = Popup(this, ic, if (short) msg else if (bad) "Something went wrong" else "Note",
+            if (short) null else msg, tone, compact = true)
+        p.dim = 0.25f
+        p.onTap { p.dismiss() }
+        note = p; pendingNote = msg
+        p.onClosed { if (note === p) { note = null; pendingNote = null } }
+        p.show()
+        main.postDelayed({ p.dismiss() }, (1800L + msg.length * 45L).coerceAtMost(if (bad) 9000L else 5000L))
     }
 
-    private fun hideSnack(v: View) {
-        v.animate().alpha(0f).translationY(px(30).toFloat()).setDuration(180).withEndAction {
-            (v.parent as? android.view.ViewGroup)?.removeView(v); if (snack === v) snack = null
-        }.start()
+    override fun onResume() {
+        super.onResume()
+        pendingNote?.let { if (note == null) { pendingNote = null; toast(it) } }
+    }
+
+    override fun onDestroy() {
+        // Keep an unread message for the next screen; close the popup so it doesn't leak.
+        note?.let { val keep = pendingNote; it.dismiss(); pendingNote = keep; note = null }
+        super.onDestroy()
     }
 
     /** Runs [work] off the main thread, then [done] or an error toast on it (skipped if the screen has closed). */
@@ -242,6 +250,9 @@ open class BaseActivity : Activity() {
     }
 
     companion object {
+        /** A status message whose screen closed before it was seen. */
+        private var pendingNote: String? = null
+
         /** One worker thread: IMAP calls run in order and share one connection. */
         val worker = Executors.newSingleThreadExecutor()
         val main = Handler(Looper.getMainLooper())

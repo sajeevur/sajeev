@@ -21,7 +21,7 @@ import android.widget.TextView
  */
 class Popup(
     private val a: BaseActivity, icon: Int?, title: String, message: CharSequence? = null,
-    private val tone: Int = a.cAccent, spinner: Boolean = false,
+    private val tone: Int = a.cAccent, spinner: Boolean = false, compact: Boolean = false,
 ) {
     private val dialog = Dialog(a)
     private val card: LinearLayout
@@ -29,13 +29,16 @@ class Popup(
     private val buttons: LinearLayout
     private var hasItems = false
     var cancelable = true
+    var dim = 0.5f
+    private var closed: (() -> Unit)? = null
 
     init {
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
         card = LinearLayout(a).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
             background = a.round(a.cCard, 22, a.cLine); elevation = a.px(18).toFloat()
-            setPadding(a.px(22), a.px(24), a.px(22), a.px(14))
+            if (compact) setPadding(a.px(22), a.px(20), a.px(22), a.px(18))
+            else setPadding(a.px(22), a.px(24), a.px(22), a.px(14))
         }
         // Icon (or spinner) in a soft tinted circle.
         if (icon != null || spinner) {
@@ -46,9 +49,10 @@ class Popup(
                 isIndeterminate = true; indeterminateTintList = android.content.res.ColorStateList.valueOf(tone)
             }, FrameLayout.LayoutParams(a.px(34), a.px(34), Gravity.CENTER))
             else circle.addView(a.icon(icon!!, tone, 28), FrameLayout.LayoutParams(a.px(28), a.px(28), Gravity.CENTER))
-            card.addView(circle, LinearLayout.LayoutParams(a.px(56), a.px(56)).apply { bottomMargin = a.px(14) })
+            val d = if (compact) 48 else 56
+            card.addView(circle, LinearLayout.LayoutParams(a.px(d), a.px(d)).apply { bottomMargin = a.px(if (compact) 10 else 14) })
         }
-        if (title.isNotEmpty()) card.addView(a.text(title, 19f, a.cText, true).apply { gravity = Gravity.CENTER },
+        if (title.isNotEmpty()) card.addView(a.text(title, if (compact) 17f else 19f, a.cText, true).apply { gravity = Gravity.CENTER },
             LinearLayout.LayoutParams(-2, -2))
         if (!message.isNullOrEmpty()) card.addView(a.text(message, 15.5f, a.cSub).apply {
             gravity = Gravity.CENTER; setLineSpacing(0f, 1.2f)
@@ -103,6 +107,12 @@ class Popup(
         return this
     }
 
+    /** Tapping anywhere on the card. */
+    fun onTap(f: () -> Unit): Popup { card.setOnClickListener { f() }; return this }
+
+    /** Runs when the popup goes away, however it was closed. */
+    fun onClosed(f: () -> Unit): Popup { closed = f; return this }
+
     fun show(): Popup {
         if (!hasItems) (items.parent as View).visibility = if (items.childCount > 0) View.VISIBLE else View.GONE
         if (buttons.childCount == 0) buttons.visibility = View.GONE
@@ -113,8 +123,9 @@ class Popup(
         dialog.window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            setDimAmount(0.5f)
+            setDimAmount(dim)
         }
+        dialog.setOnDismissListener { closed?.invoke() }
         if (!a.isFinishing && !a.isDestroyed) dialog.show()
         card.alpha = 0f; card.scaleX = 0.88f; card.scaleY = 0.88f
         card.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(220).setInterpolator(OvershootInterpolator(1.3f)).start()

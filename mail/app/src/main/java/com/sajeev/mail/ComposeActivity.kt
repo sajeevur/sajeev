@@ -53,10 +53,11 @@ class ComposeActivity : BaseActivity() {
             r.addView(text(label, 15f, cSub).apply { minWidth = px(52) })
             r.addView(field, lp(0, -2, 1f))
             extra?.let { r.addView(it) }
-            if (field is MultiAutoCompleteTextView) r.addView(icon(R.drawable.ic_copy, cSub, 20).apply {
-                layoutParams = LinearLayout.LayoutParams(px(40), px(40)); setPadding(px(10), px(10), px(10), px(10))
-                background = ripple(true); setOnClickListener { addressMenu(label, field) }
-            })
+            if (field is MultiAutoCompleteTextView) r.getChildAt(0).apply {
+                // Long-press the label for Copy all / Paste / Clear.
+                setOnLongClickListener { addressMenu(label, field); true }
+                setOnClickListener { field.requestFocus(); field.setSelection(field.text.length) }
+            }
             col.addView(r); line()
             return r
         }
@@ -123,6 +124,137 @@ class ComposeActivity : BaseActivity() {
         threshold = 1
         setAdapter(suggest)
         setDropDownBackgroundDrawable(round(cCard, 12, cLine))
+        Chips(this)
+    }
+
+    // ---- address chips (like the Gmail app) ----
+
+    /** One finished address drawn as a rounded chip: coloured initial + name (or address). */
+    private inner class ChipSpan(val addr: String, val name: String) : android.text.style.ReplacementSpan() {
+        private val label = name.ifBlank { addr }
+        private val tp = android.text.TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { textSize = px(14).toFloat() }
+        private val h = px(30).toFloat(); private val pad = px(10).toFloat(); private val gap = px(4).toFloat()
+        private var w = 0f
+        private var shown = label
+
+        override fun getSize(paint: android.graphics.Paint, t: CharSequence?, start: Int, end: Int, fm: android.graphics.Paint.FontMetricsInt?): Int {
+            val max = (resources.displayMetrics.widthPixels - px(150)).toFloat()
+            shown = android.text.TextUtils.ellipsize(label, tp, max - h - pad - px(6), android.text.TextUtils.TruncateAt.END).toString()
+            w = h + px(6) + tp.measureText(shown) + pad
+            if (fm != null) {
+                val pfm = paint.fontMetricsInt
+                val extra = ((h + gap * 2) - (pfm.descent - pfm.ascent)).toInt().coerceAtLeast(0)
+                fm.ascent = pfm.ascent - extra / 2; fm.top = fm.ascent
+                fm.descent = pfm.descent + extra - extra / 2; fm.bottom = fm.descent
+            }
+            return (w + gap).toInt()
+        }
+
+        override fun draw(c: android.graphics.Canvas, t: CharSequence?, start: Int, end: Int, x: Float, top: Int, y: Int, bottom: Int, paint: android.graphics.Paint) {
+            val cy = (top + bottom) / 2f
+            val r = android.graphics.RectF(x, cy - h / 2, x + w, cy + h / 2)
+            val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+            p.color = 0xFFEEF0F4.toInt(); c.drawRoundRect(r, h / 2, h / 2, p)
+            p.style = android.graphics.Paint.Style.STROKE; p.strokeWidth = px(1).toFloat(); p.color = cLine
+            c.drawRoundRect(r, h / 2, h / 2, p); p.style = android.graphics.Paint.Style.FILL
+            // initial in a coloured circle
+            p.color = avatarColor(addr); c.drawCircle(x + h / 2, cy, h / 2 - px(2), p)
+            val ini = label.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?"
+            val ip = android.text.TextPaint(tp).apply { color = Color.WHITE; textSize = px(13).toFloat(); isFakeBoldText = true; textAlign = android.graphics.Paint.Align.CENTER }
+            c.drawText(ini, x + h / 2, cy - (ip.descent() + ip.ascent()) / 2, ip)
+            tp.color = cText
+            c.drawText(shown, x + h + px(6), cy - (tp.descent() + tp.ascent()) / 2, tp)
+        }
+    }
+
+    /**
+     * Turns every finished address ("someone@x.com, ") in a To/Cc/Bcc box into a chip. The text underneath stays
+     * plain addresses, so sending is unchanged. Tap a chip for Copy / Edit / Remove; backspace removes a whole chip.
+     */
+    private inner class Chips(val f: MultiAutoCompleteTextView) : android.text.TextWatcher {
+        private var busy = false
+        private var cutFrom = -1; private var cutTo = -1
+
+        init {
+            f.addTextChangedListener(this)
+            f.setOnTouchListener { _, e -> chipAt(e)?.let { if (e.action == android.view.MotionEvent.ACTION_UP) chipMenu(f, it); true } ?: false }
+            // Leaving the box turns the last typed address into a chip too.
+            f.setOnFocusChangeListener { _, has ->
+                if (!has) {
+                    val txt = f.text.toString(); val last = txt.substringAfterLast(',').trim()
+                    if ('@' in last) f.setText(txt.trimEnd() + ", ")
+                }
+            }
+        }
+
+        private fun chipAt(e: android.view.MotionEvent): ChipSpan? {
+            val l = f.layout ?: return null
+            val x = e.x - f.totalPaddingLeft + f.scrollX; val y = e.y - f.totalPaddingTop + f.scrollY
+            val line = l.getLineForVertical(y.toInt())
+            val t = f.text
+            for (c in t.getSpans(l.getLineStart(line), l.getLineEnd(line), ChipSpan::class.java)) {
+                val st = t.getSpanStart(c); if (l.getLineForOffset(st) != line) continue
+                val left = l.getPrimaryHorizontal(st)
+                val right = left + c.getSize(f.paint, t, st, t.getSpanEnd(c), null)
+                if (x in left..right) return c
+            }
+            return null
+        }
+
+        override fun beforeTextChanged(s: CharSequence, start: Int, count: Int, after: Int) {
+            cutFrom = -1
+            if (busy || count != 1 || after != 0 || s !is android.text.Spanned) return
+            s.getSpans(start, start + 1, ChipSpan::class.java).firstOrNull()?.let { c ->
+                val a = s.getSpanStart(c); val b = s.getSpanEnd(c)
+                if (start in a until b) { cutFrom = a; cutTo = b - 1 }
+            }
+        }
+
+        override fun onTextChanged(s: CharSequence, start: Int, before: Int, count: Int) {}
+
+        override fun afterTextChanged(e: android.text.Editable) {
+            if (busy) return
+            busy = true
+            try {
+                if (cutFrom >= 0 && cutTo <= e.length && cutFrom < cutTo) { e.delete(cutFrom, cutTo); cutFrom = -1 }
+                for (c in e.getSpans(0, e.length, ChipSpan::class.java)) e.removeSpan(c)
+                var i = 0
+                while (true) {
+                    val comma = e.indexOf(',', i).takeIf { it >= 0 } ?: break
+                    var end = comma + 1; if (end < e.length && e[end] == ' ') end++
+                    val token = e.substring(i, comma).trim()
+                    val a = runCatching { InternetAddress(token, true) }.getOrNull()
+                    if (a != null && '@' in a.address) {
+                        val from = i + (e.substring(i, comma).length - e.substring(i, comma).trimStart().length)
+                        val name = a.personal?.takeIf { it.isNotBlank() } ?: suggest.nameOf(a.address)
+                        e.setSpan(ChipSpan(a.address, name), from, end, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    }
+                    i = end
+                }
+            } finally { busy = false }
+        }
+    }
+
+    /** What you can do with one address chip. */
+    private fun chipMenu(f: MultiAutoCompleteTextView, c: ChipSpan) {
+        val t = f.text; val st = t.getSpanStart(c); val en = t.getSpanEnd(c)
+        if (st < 0) return
+        val p = popup(R.drawable.ic_mail, c.name.ifBlank { c.addr }, if (c.name.isBlank()) null else c.addr)
+        p.item("Copy address", R.drawable.ic_copy, sub = c.addr) { copy(c.addr, "Copied ${c.addr}") }
+        if (c.name.isNotBlank()) p.item("Copy name and address", R.drawable.ic_copy, sub = "${c.name} <${c.addr}>") {
+            copy("${c.name} <${c.addr}>", "Copied ${c.name}")
+        }
+        p.item("Edit", R.drawable.ic_edit) {
+            val s0 = t.getSpanStart(c); val e0 = t.getSpanEnd(c); if (s0 < 0) return@item
+            t.delete(s0, e0)
+            val cur = t.toString().trimEnd()
+            f.setText(if (cur.isEmpty()) c.addr else "$cur ${c.addr}".replace(",  ", ", "))
+            f.requestFocus(); f.setSelection(f.text.length)
+        }
+        p.item("Remove", R.drawable.ic_close, color = cRed) {
+            val s0 = t.getSpanStart(c); val e0 = t.getSpanEnd(c); if (s0 >= 0) t.delete(s0, e0)
+        }
+        p.secondary("Close").show()
     }
 
     /** Copy / paste / clear for the To, Cc or Bcc field. */
@@ -270,6 +402,7 @@ class ComposeActivity : BaseActivity() {
         private var shown = listOf<Contact>()
 
         fun reload() { all = Contacts.load(this@ComposeActivity) }
+        fun nameOf(addr: String) = all.firstOrNull { it.addr.equals(addr, true) }?.name.orEmpty()
 
         override fun getCount() = shown.size
         override fun getItem(p: Int) = shown[p]
