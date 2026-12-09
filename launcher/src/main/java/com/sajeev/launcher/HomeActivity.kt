@@ -274,14 +274,7 @@ class HomeActivity : Activity() {
                 } else false
             }
         }
-        val gear = ImageView(this).apply {
-            setImageResource(R.drawable.ic_settings); alpha = 0.85f
-            val p = dp(12); setPadding(p, p, p, p)
-            background = Ui.ripple(context, null, 24)
-            contentDescription = "Launcher settings (long-press: hidden apps)"
-            setOnClickListener { openSettings() }
-            setOnLongClickListener { Ui.haptic(it, HapticFeedbackConstants.LONG_PRESS); Actions.vault(this@HomeActivity) { refresh() }; true }
-        }
+        val gear = gearButton()
         searchRow = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
             background = Ui.glass(context, 28, 0x38)
@@ -392,6 +385,16 @@ class HomeActivity : Activity() {
         }
     }
 
+    /** Settings button (long-press: hidden apps). The launcher has no app-drawer icon, so this is the way in. */
+    private fun gearButton() = ImageView(this).apply {
+        setImageResource(R.drawable.ic_settings); alpha = 0.85f
+        val p = dp(12); setPadding(p, p, p, p)
+        background = Ui.ripple(context, null, 24)
+        contentDescription = "Launcher settings (long-press: hidden apps)"
+        setOnClickListener { openSettings() }
+        setOnLongClickListener { Ui.haptic(it, HapticFeedbackConstants.LONG_PRESS); Actions.vault(this@HomeActivity) { refresh() }; true }
+    }
+
     /** Search bar at the bottom (thumb reach), top, or not at all. */
     private fun layoutDrawer() {
         drawer.removeAllViews()
@@ -400,7 +403,14 @@ class HomeActivity : Activity() {
         val list = LinearLayout.LayoutParams(-1, 0, 1f)
         when (P.searchPos) {
             P.SEARCH_TOP -> { drawer.addView(searchRow, bar); drawer.addView(webRow, web); drawer.addView(listBox, list) }
-            P.SEARCH_HIDDEN -> drawer.addView(listBox, list)
+            P.SEARCH_HIDDEN -> {
+                // No search bar, but keep a settings button so settings can always be reached.
+                drawer.addView(LinearLayout(this).apply {
+                    gravity = Gravity.END
+                    addView(gearButton(), LinearLayout.LayoutParams(dp(44), dp(44)))
+                }, LinearLayout.LayoutParams(-1, -2).apply { marginEnd = dp(12) })
+                drawer.addView(listBox, list)
+            }
             else -> { drawer.addView(listBox, list); drawer.addView(webRow, web); drawer.addView(searchRow, bar) }
         }
         lastInsets?.let { applyInsets(it) }

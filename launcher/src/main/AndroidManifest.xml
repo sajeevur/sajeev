@@ -63,10 +63,9 @@
             android:label="Launcher settings"
             android:taskAffinity="com.sajeev.launcher.settings"
             android:excludeFromRecents="true">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
+            <!-- No LAUNCHER category: the launcher never shows itself in any app drawer.
+                 Settings open from the home long-press menu, the drawer's gear button,
+                 or Android Settings > Apps > Default apps > Home app > gear. -->
             <intent-filter>
                 <action android:name="android.intent.action.APPLICATION_PREFERENCES" />
                 <category android:name="android.intent.category.DEFAULT" />

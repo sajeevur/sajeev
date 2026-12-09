@@ -57,7 +57,7 @@ No ads, no tracking, **no internet permission**, about 350 KB.
 ## Install
 1. Actions tab → latest "Build APK" run → download `launcher-apk` (or the **Launcher (latest build)** release → `Launcher.apk`).
 2. Open the APK on the phone and allow "Install unknown apps".
-3. Press Home → choose **Launcher** → **Always**. Or open Launcher settings → *Set as default*.
+3. Press Home → choose **Launcher** → **Always**, or Android Settings → Apps → Default apps → Home app → **Launcher**. The launcher has no app-drawer icon; open its settings from a home-screen long-press, the gear in the drawer, or the gear next to Launcher in Default apps → Home app.
 4. Optional (for app lock everywhere, double-tap lock and swipe-down): Settings → Accessibility → Launcher → On.
    If it is greyed out: Settings → Apps → Launcher → ⋮ → *Allow restricted settings* first.
 5. Moto tip: Settings → Apps → Launcher → Battery → **Unrestricted** keeps it instant.
