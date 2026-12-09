@@ -218,39 +218,78 @@ class MainActivity : BaseActivity() {
     }
 
     // ---- swipe left / right on the list to move between tabs ----
+    // The list follows your finger as soon as the movement is mostly sideways; let go past a quarter of the
+    // screen (or with a quick flick) and the next tab slides in, otherwise it springs back. Mostly-up/down
+    // movement is left to the list (scrolling, pull to refresh).
     private lateinit var listArea: FrameLayout
-    private val swipeTabs by lazy {
-        android.view.GestureDetector(this, object : android.view.GestureDetector.SimpleOnGestureListener() {
-            override fun onFling(e1: android.view.MotionEvent?, e2: android.view.MotionEvent, vx: Float, vy: Float): Boolean {
-                if (e1 == null || selected.isNotEmpty()) return false
-                val dx = e2.rawX - e1.rawX; val dy = e2.rawY - e1.rawY
-                // Clearly sideways and quick: not a scroll that drifted a little.
-                if (Math.abs(dx) < px(80) || Math.abs(dx) < Math.abs(dy) * 2 || Math.abs(vx) < px(250)) return false
-                val keys = Mailbox.FOLDERS.map { it.first }
-                val next = keys.indexOf(folder) + if (dx < 0) 1 else -1
-                if (next !in keys.indices) {   // first / last tab: a small nudge says there's nothing further
-                    listArea.animate().translationX(if (dx < 0) -px(24).toFloat() else px(24).toFloat()).setDuration(90)
-                        .withEndAction { listArea.animate().translationX(0f).setDuration(140).start() }.start()
-                    return true
-                }
-                openFolder(keys[next])
-                // The new tab's list slides in from the side you swiped towards.
-                listArea.translationX = (if (dx < 0) 1 else -1) * listArea.width * 0.3f; listArea.alpha = 0.4f
-                listArea.animate().translationX(0f).alpha(1f).setDuration(200).start()
-                return true
-            }
-        })
+    private var tracking = false
+    private var dragging = false
+    private var downX = 0f
+    private var downY = 0f
+    private var velocity: android.view.VelocityTracker? = null
+    private val slop by lazy { android.view.ViewConfiguration.get(this).scaledTouchSlop }
+
+    private fun neighbour(dx: Float): String? {
+        val keys = Mailbox.FOLDERS.map { it.first }
+        return keys.getOrNull(keys.indexOf(folder) + if (dx < 0) 1 else -1)
     }
-    private var swipeFromList = false
+
+    /** Passes a cancel to the list (it stops treating the touch as a tap / scroll). */
+    private fun cancelChildren(ev: android.view.MotionEvent) {
+        val c = android.view.MotionEvent.obtain(ev); c.action = android.view.MotionEvent.ACTION_CANCEL
+        super.dispatchTouchEvent(c); c.recycle()
+    }
 
     override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
-        if (::listArea.isInitialized) {
-            if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
+        if (!::listArea.isInitialized) return super.dispatchTouchEvent(ev)
+        when (ev.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> {
                 val r = android.graphics.Rect(); listArea.getGlobalVisibleRect(r)
-                swipeFromList = r.contains(ev.rawX.toInt(), ev.rawY.toInt())
+                tracking = selected.isEmpty() && r.contains(ev.rawX.toInt(), ev.rawY.toInt())
+                dragging = false; downX = ev.rawX; downY = ev.rawY
+                listArea.animate().cancel()
+                velocity?.recycle(); velocity = if (tracking) android.view.VelocityTracker.obtain() else null
             }
-            if (swipeFromList) swipeTabs.onTouchEvent(ev)
+            android.view.MotionEvent.ACTION_POINTER_DOWN -> if (!dragging) tracking = false
         }
+        if (!tracking) return super.dispatchTouchEvent(ev)
+        velocity?.addMovement(ev)
+        val dx = ev.rawX - downX; val dy = ev.rawY - downY
+        when (ev.actionMasked) {
+            android.view.MotionEvent.ACTION_MOVE -> {
+                if (!dragging) {
+                    if (Math.abs(dy) > slop * 1.5f && Math.abs(dy) > Math.abs(dx)) { tracking = false; return super.dispatchTouchEvent(ev) }
+                    if (Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy) * 1.2f) { dragging = true; cancelChildren(ev) }
+                    else return super.dispatchTouchEvent(ev)
+                }
+                // Follows the finger; at the first / last tab it only gives a little (there's nothing further).
+                listArea.translationX = if (neighbour(dx) == null) dx * 0.25f else dx
+                listArea.alpha = 1f - (Math.abs(listArea.translationX) / listArea.width.coerceAtLeast(1)) * 0.5f
+                cancelChildren(ev)
+                return true
+            }
+            android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                tracking = false
+                if (!dragging) return super.dispatchTouchEvent(ev)
+                dragging = false
+                velocity?.computeCurrentVelocity(1000); val vx = velocity?.xVelocity ?: 0f
+                velocity?.recycle(); velocity = null
+                cancelChildren(ev)
+                val w = listArea.width.toFloat()
+                val next = neighbour(dx)
+                val flick = Math.abs(vx) > px(600) && Math.signum(vx) == Math.signum(dx)
+                if (ev.actionMasked == android.view.MotionEvent.ACTION_UP && next != null && (Math.abs(dx) > w * 0.25f || flick)) {
+                    val dir = if (dx < 0) -1f else 1f
+                    listArea.animate().translationX(dir * w).alpha(0.3f).setDuration(140).withEndAction {
+                        openFolder(next)
+                        listArea.translationX = -dir * w * 0.35f
+                        listArea.animate().translationX(0f).alpha(1f).setDuration(180).start()
+                    }.start()
+                } else listArea.animate().translationX(0f).alpha(1f).setDuration(180).start()
+                return true
+            }
+        }
+        if (dragging) { cancelChildren(ev); return true }
         return super.dispatchTouchEvent(ev)
     }
 
