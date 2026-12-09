@@ -233,7 +233,7 @@ class ReadActivity : BaseActivity() {
 
     /**
      * Who sent it and who got it, one person per line: the name in bold, and under it the full address exactly
-     * as in the email (never shortened). Your own address is labelled "You". Reply-To shows only when replies would go
+     * as in the email (never shortened), your own included. Reply-To shows only when replies would go
      * somewhere other than the sender, a common sign of a fake email. Tap a person to copy or write to them.
      */
     private fun addressBlock(m: Mail, b: Imap.Body): View {
@@ -241,7 +241,6 @@ class ReadActivity : BaseActivity() {
             orientation = LinearLayout.VERTICAL; background = round(if (dark) 0xFF0E0F11.toInt() else 0xFFF6F8FB.toInt(), 14, cLine)
             setPadding(px(12), px(8), px(12), px(8))
         }
-        val me = Account.email(this)?.lowercase()
         val from = b.people["From"].orEmpty().ifEmpty { listOf(m.name to m.addr) }
         val replyTo = b.people["Reply-To"].orEmpty().filter { r -> from.none { it.second.equals(r.second, true) } }
         val groups = listOf("From" to from, "To" to b.people["To"].orEmpty(), "Cc" to b.people["Cc"].orEmpty(), "Reply-To" to replyTo)
@@ -251,14 +250,13 @@ class ReadActivity : BaseActivity() {
             if (list.isEmpty()) continue
             val people = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             fun person(name: String, addr: String) {
-                val you = addr.equals(me, true)
                 val p = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL; setPadding(px(6), px(4), px(6), px(4)); background = ripple()
                     setOnClickListener { addressMenu(addr.lowercase(), all) }
                 }
-                val title = when { you -> "You"; name.isNotBlank() && !name.equals(addr, true) -> name; else -> null }
+                val title = name.takeIf { it.isNotBlank() && !it.equals(addr, true) }
                 if (title != null) p.addView(text(title, 15.5f, cText, true, 2))
-                p.addView(text(addr + if (you && title == null) " (you)" else "", if (title == null) 15.5f else 14.5f,
+                p.addView(text(addr, if (title == null) 15.5f else 14.5f,
                     if (label == "Reply-To") cRed else if (title == null) cText else cAccent, title == null).apply {
                     setTextIsSelectable(false); breakStrategy = android.text.Layout.BREAK_STRATEGY_SIMPLE
                 })
