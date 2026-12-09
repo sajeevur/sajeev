@@ -2733,3 +2733,52 @@ Say "Build" for a signed APK with these fixes.
 ### You · 2026-12-09 17:22 UTC
 
 Still I don't know why in to address it is mentioned YOU
+
+---
+
+### Claude · 2026-12-09 17:23 UTC
+
+I'd added "You" to mark your own address, but it was confusing, so I've removed it. To and Cc now show the real email address for everyone, yours included. When the email gives a name for the person, it shows in bold above the address.
+
+For the Google email in your screenshot, it will look like this:
+
+```
+From    Google
+        google-noreply@google.com
+
+To      [your Gmail]
+```
+
+This compiles and is pushed. Say "Build" for a signed APK with this and the review fixes from before.
+
+---
+
+### You · 2026-12-09 17:23 UTC
+
+Still I don't know why in to address it is mentioned YOU
+
+
+Its ok i understood
+
+---
+
+### Claude · 2026-12-09 17:23 UTC
+
+Good. Either way, the next build shows your real email address in To and Cc instead of "You", which also matches what you asked for earlier: the exact address, clearly visible. If you'd like "You" back, just say so.
+
+Say "Build" whenever you want the signed APK.
+
+---
+
+### You · 2026-12-09 17:29 UTC
+
+[screenshot]
+[screenshot]
+[screenshot]
+Buttons shoule be same in all windows for same purpose
+
+---
+
+### Claude · 2026-12-09 17:30 UTC
+
+The two selection screenshots were taken two minutes apart, yet the buttons have a different style and order. Two causes: the app sometimes changed its guess about which hand you use, and it reordered buttons by how often you tap them. I'll make the buttons look the same and keep one fixed order on every screen, with a hand guess that can't flip back and forth.

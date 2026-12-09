@@ -4364,6 +4364,228 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && for i in 1 2 3 4; do git push -q -u origin ccr-0ad41868-k71xph && break; sleep $((2**i)); done; git log --oneline -2
 ```
 
+Output:
+
+```
+269 messages, 349 steps, 3 detail parts
+83c0ed3 Mail: update chat log
+c1b4b8e Mail: show your own address in To/Cc instead of 'You'
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-09 17:23 UTC
+
+I'd added "You" to mark your own address, but it was confusing, so I've removed it. To and Cc now show the real email address for everyone, yours included. When the email gives a name for the person, it shows in bold above the address.
+
+For the Google email in your screenshot, it will look like this:
+
+```
+From    Google
+        google-noreply@google.com
+
+To      [your Gmail]
+```
+
+This compiles and is pushed. Say "Build" for a signed APK with this and the review fixes from before.
+
+
+---
+
+### You · 2026-12-09 17:23 UTC
+
+Still I don't know why in to address it is mentioned YOU
+
+
+Its ok i understood
+
+
+---
+
+### Claude · 2026-12-09 17:23 UTC
+
+Good. Either way, the next build shows your real email address in To and Cc instead of "You", which also matches what you asked for earlier: the exact address, clearly visible. If you'd like "You" back, just say so.
+
+Say "Build" whenever you want the signed APK.
+
+
+---
+
+### You · 2026-12-09 17:29 UTC
+
+[screenshot]
+[screenshot]
+[screenshot]
+Buttons shoule be same in all windows for same purpose
+
+
+---
+
+### Claude · 2026-12-09 17:30 UTC
+
+The two selection screenshots were taken two minutes apart, yet the buttons have a different style and order. Two causes: the app sometimes changed its guess about which hand you use, and it reordered buttons by how often you tap them. I'll make the buttons look the same and keep one fixed order on every screen, with a hand guess that can't flip back and forth.
+
+<details><summary>🔧 One button style and fixed order everywhere; stable hand side</summary>
+
+```bash
+cd /home/user/sajeev/mail/app/src/main/java/com/sajeev/mail && python3 - <<'EOF'
+def edit(p, pairs):
+    s=open(p).read()
+    for a,b in pairs:
+        assert s.count(a)==1,(p,a[:70],s.count(a)); s=s.replace(a,b)
+    open(p,'w').write(s)
+edit('Hand.kt',[
+('''/**
+ * Learns which hand you hold the phone with, so the action buttons sit under your thumb.
+ *
+ * Every touch below the top bar counts: a right thumb mostly lands on the right half of the screen, a left thumb
+ * on the left. A slow running average of where touches land (0 = left edge, 1 = right edge) tells the two apart;
+ * when it stays near the middle you use both hands (or a finger), and nothing moves. Only that average and a
+ * count are kept, on this phone. The app also counts which action buttons you tap, so the ones you use most sit
+ * nearest your thumb.
+ */''','''/**
+ * Learns which hand you hold the phone with, so the main action buttons sit under your thumb.
+ *
+ * Every touch below the top bar counts: a right thumb mostly lands on the right half of the screen, a left thumb
+ * on the left. A slow running average of where touches land (0 = left edge, 1 = right edge) tells the two apart.
+ * Only that average and a count are kept, on this phone.
+ *
+ * So that buttons never jump around, the side is worked out once when the app starts and kept for the whole
+ * session, and once a hand is known it only changes on clear evidence (never back and forth near the middle).
+ */'''),
+('''    val MODES = listOf("Automatic" to "Learns from how you hold the phone", "Left hand" to "Buttons on the left",
+        "Right hand" to "Buttons on the right", "Both hands" to "Buttons spread across")''','''    val MODES = listOf("Automatic" to "Learns from how you hold the phone", "Left hand" to "Main buttons on the left",
+        "Right hand" to "Main buttons on the right", "Both hands" to "Main buttons on the left")'''),
+('''    private var uses: MutableMap<String, Int>? = null
+''','''    /** The learned side for this session (worked out once). */
+    private var session = -1
+'''),
+('''    /** What automatic mode has learned so far. */
+    fun learned(c: Context): Int {
+        load(c)
+        return when {
+            count < NEED -> BOTH
+            avg > 0.57f -> RIGHT
+            avg < 0.43f -> LEFT
+            else -> BOTH
+        }
+    }''','''    /** What automatic mode has learned: fixed for the session; a known hand switches only past the other threshold. */
+    fun learned(c: Context): Int {
+        if (session >= 0) return session
+        load(c)
+        val prev = prefs(c).getInt("side", BOTH)
+        val now = when {
+            count < NEED -> BOTH
+            prev == RIGHT -> if (avg < 0.43f) LEFT else RIGHT
+            prev == LEFT -> if (avg > 0.57f) RIGHT else LEFT
+            avg > 0.57f -> RIGHT
+            avg < 0.43f -> LEFT
+            else -> BOTH
+        }
+        if (now != prev) prefs(c).edit().putInt("side", now).apply()
+        session = now
+        return now
+    }'''),
+('''        run { load(c); count < NEED } -> "Still learning"''','''        learned(c) == BOTH && run { load(c); count < NEED } -> "Still learning"'''),
+('''
+    // ---- which buttons you use ----
+
+    private fun usesMap(c: Context) = uses ?: prefs(c).getStringSet("uses", emptySet())!!.mapNotNull { e ->
+        e.substringBeforeLast('=').takeIf { it.isNotEmpty() }?.let { it to (e.substringAfterLast('=').toIntOrNull() ?: 0) }
+    }.toMap().toMutableMap().also { uses = it }
+
+    fun used(c: Context, label: String) {
+        val m = usesMap(c); m[label] = (m[label] ?: 0) + 1
+        prefs(c).edit().putStringSet("uses", m.map { "${it.key}=${it.value}" }.toSet()).apply()
+    }
+
+    fun uses(c: Context, label: String) = usesMap(c)[label] ?: 0
+''',''),
+])
+edit('Ui.kt',[
+('''    /**
+     * The bottom row of action buttons: equal widths, icon above label. Used with one hand (see [Hand]) the buttons get bigger and the ones you
+     * tap most move next to your thumb; with both hands they stay in their usual order across the row.
+     */
+    fun actionRow(acts: List<Act>) = LinearLayout(this).apply {
+        setBackgroundColor(cCard)
+        val side = Hand.side(context)
+        val big = side != Hand.BOTH
+        val order = if (!big) acts else acts.withIndex()
+            .sortedWith(compareByDescending<IndexedValue<Act>> { Hand.uses(context, it.value.label) }.thenBy { it.index })
+            .map { it.value }.let { if (side == Hand.RIGHT) it.reversed() else it }
+        setPadding(px(4), px(if (big) 6 else 4), px(4), px(if (big) 8 else 4))
+        for (a in order) addView(LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+            setOnClickListener { Hand.used(context, a.label); a.onClick() }
+            if (big) {
+                setPadding(0, px(12), 0, px(10))
+                background = round((a.color and 0x00FFFFFF) or 0x1F000000, 16); foreground = ripple()
+                addView(icon(a.icon, a.color, 26))
+                addView(text(a.label, 12.5f, a.color, true, 1).apply { gravity = Gravity.CENTER; setPadding(0, px(4), 0, 0) })
+            } else {
+                setPadding(0, px(8), 0, px(8)); background = ripple()
+                addView(icon(a.icon, a.color, 22))
+                addView(text(a.label, 11.5f, a.color, true, 1).apply { gravity = Gravity.CENTER; setPadding(0, px(3), 0, 0) })
+            }
+        }, LinearLayout.LayoutParams(0, -2, 1f).apply { if (big) setMargins(px(3), 0, px(3), 0) })
+    }''','''    /**
+     * The bottom row of action buttons, the same on every screen: equal-width tiles, icon above label, in a fixed
+     * order (main actions first, Archive, Block and Delete last; see [ORDER]). Used with the right hand (see
+     * [Hand]) the row is mirrored, so the main actions are under your thumb and Delete is furthest from it.
+     */
+    fun actionRow(acts: List<Act>) = LinearLayout(this).apply {
+        setBackgroundColor(cCard)
+        val sorted = acts.sortedBy { a -> ORDER.indexOf(a.label).let { if (it < 0) ORDER.size else it } }
+        val order = if (Hand.side(context) == Hand.RIGHT) sorted.reversed() else sorted
+        setPadding(px(4), px(6), px(4), px(8))
+        for (a in order) addView(LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+            setOnClickListener { a.onClick() }
+            setPadding(0, px(12), 0, px(10))
+            background = round((a.color and 0x00FFFFFF) or 0x1F000000, 16); foreground = ripple()
+            addView(icon(a.icon, a.color, 26))
+            addView(text(a.label, 12.5f, a.color, true, 1).apply { gravity = Gravity.CENTER; setPadding(0, px(4), 0, 0) })
+        }, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(px(3), 0, px(3), 0) })
+    }'''),
+('''        const val REQ_GOOGLE = 41''','''        /** Where each action sits in every button row (left to right; mirrored for the right hand). */
+        val ORDER = listOf("Reply", "Reply all", "Forward", "Email", "Read", "Unsub", "Not spam", "Archive", "Block", "Delete", "Delete all")
+        const val REQ_GOOGLE = 41'''),
+])
+edit('MainActivity.kt',[
+('''"Action buttons move next to your thumb and get bigger. The ones you use most come first."''',
+'''"Every screen has its buttons in the same order. The main ones (Reply, Read…) sit on your hand's side; Delete is furthest from your thumb."'''),
+])
+EOF
+cd /home/user/sajeev/mail && timeout 600 gradle :app:assembleRelease -q --console=plain -Pkotlin.compiler.execution.strategy=in-process 2>&1 | grep -v 'Picked up\|^w:' | head
+```
+
+Output:
+
+```
+(Bash completed with no output)
+```
+
+</details>
+<details><summary>🔧 Commit, update chat log, push</summary>
+
+```bash
+cd /home/user/sajeev && git add mail/app && git commit -q -m "Mail: same action buttons on every screen
+
+One look (tiles) and one fixed order everywhere: main actions first, then
+Archive, Block, Delete. No more reordering by use. The learned hand is fixed
+for the session and only switches on clear evidence, so rows never flip
+between screens; the right hand mirrors every row the same way.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && python3 /tmp/claude-0/s/835631861002/scratchpad/tools/chat2md.py /root/.claude/projects/-home-user-sajeev/f9980611-3be7-5afc-bf66-a85d6ba6f286.jsonl mail/CHAT.md && ! grep -rqF -f /tmp/claude-0/s/835631861002/scratchpad/tools/secrets.nonempty mail/CHAT.md mail/chat && git add mail/CHAT.md mail/chat && git commit -q -m "Mail: update chat log
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && for i in 1 2 3 4; do git push -q -u origin ccr-0ad41868-k71xph && break; sleep $((2**i)); done; git log --oneline -2
+```
+
 </details>
 
 ---
