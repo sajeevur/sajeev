@@ -2541,3 +2541,30 @@ Multi-account compiles. Now looking at the PDF: the right side of the email gets
 ### Claude · 2026-12-09 14:18 UTC
 
 The test fixes it: with the new rules, wide tables wrap inside the page instead of running off the right edge. Applying them to Save as PDF.
+
+---
+
+### Claude · 2026-12-09 14:19 UTC
+
+The app now supports several Gmail accounts, and Save as PDF keeps the email inside the page. Both compile and are pushed. I haven't tested either on a phone yet; multiple accounts especially needs a real try.
+
+**Multiple Gmail accounts**
+- **Switching:** a round letter badge for the current account now sits at the top right. Tap it to see your accounts and switch between them, or to add another. The same list is in Settings → Accounts.
+- **Adding:** with Google sign-in, Android first asks which Google account on the phone to use, then Google asks you to allow access as usual. App passwords work for extra accounts too.
+- **Kept separate per account:** downloaded emails, blocked and locked senders, locked emails, the address book, the unsent draft, your name and signature.
+- **Shared by all accounts:** the scan size, the image setting and the button side.
+- **Sign out:** only signs out of the current account and moves you to your next one. Signing out of the last account brings back the sign-in screen.
+- **Your current account:** it stays as it is and nothing is downloaded again.
+
+**PDF cut off on the right (your screenshot)**
+- **Cause:** that email is laid out for a wide screen, with fixed-width tables and cells that never wrap, so the right columns ran past the edge of the A4 page.
+- **Fix:** the PDF now squeezes everything to the page width and wraps long text instead of cutting it. I tested this in a desktop browser with a copy of that layout, and the right columns stay on the page.
+- **Trade-off:** some table cells now break onto two lines.
+
+Say "Build" for a signed APK.
+
+---
+
+### You · 2026-12-09 14:19 UTC
+
+Build

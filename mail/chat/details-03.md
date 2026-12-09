@@ -3006,6 +3006,86 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && for i in 1 2 3 4; do git push -q -u origin ccr-0ad41868-k71xph && break; sleep $((2**i)); done; git log --oneline -2
 ```
 
+Output:
+
+```
+251 messages, 313 steps, 3 detail parts
+57fcd7c Mail: update chat log
+da0fa98 Mail: several Gmail accounts, and Save as PDF fits the page
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-09 14:19 UTC
+
+The app now supports several Gmail accounts, and Save as PDF keeps the email inside the page. Both compile and are pushed. I haven't tested either on a phone yet; multiple accounts especially needs a real try.
+
+**Multiple Gmail accounts**
+- **Switching:** a round letter badge for the current account now sits at the top right. Tap it to see your accounts and switch between them, or to add another. The same list is in Settings → Accounts.
+- **Adding:** with Google sign-in, Android first asks which Google account on the phone to use, then Google asks you to allow access as usual. App passwords work for extra accounts too.
+- **Kept separate per account:** downloaded emails, blocked and locked senders, locked emails, the address book, the unsent draft, your name and signature.
+- **Shared by all accounts:** the scan size, the image setting and the button side.
+- **Sign out:** only signs out of the current account and moves you to your next one. Signing out of the last account brings back the sign-in screen.
+- **Your current account:** it stays as it is and nothing is downloaded again.
+
+**PDF cut off on the right (your screenshot)**
+- **Cause:** that email is laid out for a wide screen, with fixed-width tables and cells that never wrap, so the right columns ran past the edge of the A4 page.
+- **Fix:** the PDF now squeezes everything to the page width and wraps long text instead of cutting it. I tested this in a desktop browser with a copy of that layout, and the right columns stay on the page.
+- **Trade-off:** some table cells now break onto two lines.
+
+Say "Build" for a signed APK.
+
+
+---
+
+### You · 2026-12-09 14:19 UTC
+
+Build
+
+<details><summary>🔧 Get latest CI run number</summary>
+
+```bash
+git status --short | head -3; gh api "repos/sajeevur/sajeev/actions/workflows/mail.yml/runs?per_page=2" --jq '.workflow_runs[] | "\(.run_number) \(.head_sha[0:7]) \(.status)"'
+```
+
+Output:
+
+```
+31 57fcd7c in_progress
+30 9cfd7ca completed
+```
+
+</details>
+<details><summary>🔧 Build signed release APK</summary>
+
+```bash
+cd /home/user/sajeev/mail && S=/tmp/claude-0/s/835631861002/scratchpad && cp $S/key/mail.keystore app/release.keystore && MAIL_SIGNING_PASSWORD=$(cat $S/key/password.txt) GITHUB_RUN_NUMBER=31 timeout 900 gradle clean :app:assembleRelease -q --console=plain -Pkotlin.compiler.execution.strategy=in-process 2>&1 | grep -v '^w:\|Picked up' | head; rm -f app/release.keystore; $S/sdk/build-tools/34.0.0/apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk | grep SHA-1; $S/sdk/build-tools/34.0.0/aapt dump badging app/build/outputs/apk/release/app-release.apk | head -1 | cut -c1-90; cp app/build/outputs/apk/release/app-release.apk $S/out/Mail.apk; git -C .. status --short | head -3
+```
+
+Output:
+
+```
+Signer #1 certificate SHA-1 digest: 65c33625fa4dd7e91cba5d398b13e1ca1e2d6300
+package: name='com.sajeev.mail' versionCode='131' versionName='1.31' platformBuildVersionN
+```
+
+</details>
+<details><summary>🔧 Sent you: Mail.apk</summary>
+
+Mail 1.31: signed with your key, installs over 1.30
+
+</details>
+<details><summary>🔧 Update chat log and push</summary>
+
+```bash
+cd /home/user/sajeev && python3 /tmp/claude-0/s/835631861002/scratchpad/tools/chat2md.py /root/.claude/projects/-home-user-sajeev/f9980611-3be7-5afc-bf66-a85d6ba6f286.jsonl mail/CHAT.md && ! grep -rqF -f /tmp/claude-0/s/835631861002/scratchpad/tools/secrets.nonempty mail/CHAT.md mail/chat && git add mail/CHAT.md mail/chat && git commit -q -m "Mail: update chat log
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && for i in 1 2 3 4; do git push -q -u origin ccr-0ad41868-k71xph && break; sleep $((2**i)); done; git log --oneline -1
+```
+
 </details>
 
 ---
