@@ -3106,3 +3106,127 @@ Compiles. Checking that a saved "All mail" tab can't be reopened on a non-Gmail 
 ### Claude · 2026-12-09 18:26 UTC
 
 Builds cleanly. Committing, updating the chat log, and pushing.
+
+---
+
+### Claude · 2026-12-09 18:27 UTC
+
+You can now add email accounts from providers other than Gmail. The changes are pushed and the app compiles, but I couldn't test signing in to a real non-Gmail account here, so that's the first thing to try once you have the build.
+
+**How to add one:** on the sign-in screen (or Settings → Accounts → add another), tap **"Other email: Yahoo, iCloud, Zoho…"** and type your address. The app works out the provider and tells you what it needs:
+
+- **Yahoo, AOL, iCloud, Zoho, Yandex, Fastmail:** it asks for an *app password* (your normal password won't work) and shows a **"Get an app password"** link to that provider's page. GMX works the same way but has no link.
+- **Your own domain or any other provider:** it fills in its best guess for the incoming and outgoing server names. You can correct them using your provider's help pages.
+- **Outlook / Hotmail:** these can't be added. Microsoft only lets mail apps in through its own sign-in, not with a password. The screen explains this and suggests forwarding Outlook mail to a Gmail account.
+- **Gmail:** "Continue with Google" still works, and so does a 16-letter app password.
+
+**Other changes so everything works on those accounts:**
+- **Archive** moves emails to the account's Archive folder, and creates that folder if it's missing.
+- **Delete** uses the provider's Trash folder (it may be called Trash, Deleted Items or Bin).
+- **Sent:** if the provider doesn't keep a copy of emails you send, the app puts one in Sent. Sending takes about 3 seconds longer on non-Gmail accounts because of this check.
+- **Tabs:** the "All mail" tab only appears for Gmail, since other providers don't have that folder.
+- **Messages:** error and loading messages use the provider's name instead of always saying "Gmail".
+
+Say **Build** for a signed APK.
+
+---
+
+### You · 2026-12-09 18:27 UTC
+
+Check all bugs and resolve.
+
+---
+
+### Claude · 2026-12-09 18:27 UTC
+
+I'll read through every source file looking for real bugs, starting with the mail-server code.
+
+---
+
+### Claude · 2026-12-09 18:29 UTC
+
+Checked the mail-server, account, list, sender and reader code so far; now the compose screen and the remaining helpers.
+
+---
+
+### Claude · 2026-12-09 18:33 UTC
+
+I've found several real problems so far. Let me verify two JavaMail behaviours in the actual library before fixing them.
+
+---
+
+### Claude · 2026-12-09 18:37 UTC
+
+I have the full list. Fixing the mail-server layer first (Imap.kt).
+
+---
+
+### Claude · 2026-12-09 18:38 UTC
+
+Now the provider list: country domains (yahoo.fr, hotmail.co.uk…), providers that can't work at all (Proton, Tuta), the GMX outgoing server, and per-provider instructions.
+
+---
+
+### Claude · 2026-12-09 18:40 UTC
+
+Compiles cleanly. Before testing, let me verify my reading of how JavaMail builds folder names inside a server's namespace (used when creating Archive/Trash).
+
+---
+
+### Claude · 2026-12-09 18:41 UTC
+
+Dovecot is installed. Configuring it with folders only inside "INBOX." and MOVE and UIDPLUS turned off:
+
+---
+
+### Claude · 2026-12-09 18:41 UTC
+
+The server is up with no MOVE or UIDPLUS. Now a test program that runs the same move, expunge, folder-creation, Sent-copy and STARTTLS logic as the app:
+
+---
+
+### Claude · 2026-12-09 18:42 UTC
+
+Server identity checking works (it rejected the mismatched name). Switching the test to the certificate's name, "localhost":
+
+---
+
+### Claude · 2026-12-09 18:42 UTC
+
+All 15 checks pass on the awkward server. Now confirming the old code really failed there, and testing the provider detection using the app's compiled classes:
+
+---
+
+### Claude · 2026-12-09 18:42 UTC
+
+Provider detection passes. The old-code check hit a server-side error; checking the log:
+
+---
+
+### Claude · 2026-12-09 18:43 UTC
+
+The scratchpad's parent folders went back to private permissions, so the server can't reach its mail folders there. Moving its mail storage to a separate folder:
+
+---
+
+### Claude · 2026-12-09 18:43 UTC
+
+Confirmed: the old code fails on such servers (Archive and Delete would error) and the new logic passes. Let me review the final versions of the changed sections.
+
+---
+
+### Claude · 2026-12-09 18:44 UTC
+
+The sign-in logic reads correctly. Recompiling:
+
+---
+
+### Claude · 2026-12-09 18:46 UTC
+
+Compiles. A final scan of places that depend on the active account's provider name:
+
+---
+
+### Claude · 2026-12-09 18:46 UTC
+
+All remaining uses refer to the active account, which is refreshed before any mail operation. Committing and pushing with the chat log:

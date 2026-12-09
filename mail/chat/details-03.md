@@ -6821,6 +6821,2103 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8"; for i in 1 2 3 4; do git push -q -u origin ccr-0ad41868-k71xph && break; sleep $((2**i)); done; git log --oneline -3
 ```
 
+Output:
+
+```
+308 messages, 405 steps, 3 detail parts
+aebf6d9 Mail: update chat log
+84d3b86 Mail: add other email providers (Yahoo, iCloud, Zoho, AOL, own domain...) via IMAP/SMTP
+8f521e4 Mail: update chat log
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-09 18:27 UTC
+
+You can now add email accounts from providers other than Gmail. The changes are pushed and the app compiles, but I couldn't test signing in to a real non-Gmail account here, so that's the first thing to try once you have the build.
+
+**How to add one:** on the sign-in screen (or Settings → Accounts → add another), tap **"Other email: Yahoo, iCloud, Zoho…"** and type your address. The app works out the provider and tells you what it needs:
+
+- **Yahoo, AOL, iCloud, Zoho, Yandex, Fastmail:** it asks for an *app password* (your normal password won't work) and shows a **"Get an app password"** link to that provider's page. GMX works the same way but has no link.
+- **Your own domain or any other provider:** it fills in its best guess for the incoming and outgoing server names. You can correct them using your provider's help pages.
+- **Outlook / Hotmail:** these can't be added. Microsoft only lets mail apps in through its own sign-in, not with a password. The screen explains this and suggests forwarding Outlook mail to a Gmail account.
+- **Gmail:** "Continue with Google" still works, and so does a 16-letter app password.
+
+**Other changes so everything works on those accounts:**
+- **Archive** moves emails to the account's Archive folder, and creates that folder if it's missing.
+- **Delete** uses the provider's Trash folder (it may be called Trash, Deleted Items or Bin).
+- **Sent:** if the provider doesn't keep a copy of emails you send, the app puts one in Sent. Sending takes about 3 seconds longer on non-Gmail accounts because of this check.
+- **Tabs:** the "All mail" tab only appears for Gmail, since other providers don't have that folder.
+- **Messages:** error and loading messages use the provider's name instead of always saying "Gmail".
+
+Say **Build** for a signed APK.
+
+
+---
+
+### You · 2026-12-09 18:27 UTC
+
+Check all bugs and resolve.
+
+<details><summary>🔧 List source files and build config</summary>
+
+```bash
+cd /home/user/sajeev/mail && find app/src/main -type f \( -name "*.kt" -o -name "*.xml" \) | xargs wc -l | sort -n | tail -40; cat app/build.gradle* 2>/dev/null | head -80
+```
+
+Output:
+
+```
+     5 app/src/main/res/drawable/ic_send.xml
+     5 app/src/main/res/drawable/ic_settings.xml
+     5 app/src/main/res/drawable/ic_sort.xml
+     5 app/src/main/res/drawable/ic_text_size.xml
+     5 app/src/main/res/drawable/ic_unsub.xml
+     5 app/src/main/res/drawable/ic_warning.xml
+     5 app/src/main/res/xml/file_paths.xml
+     6 app/src/main/res/anim/close_in.xml
+     6 app/src/main/res/anim/close_out.xml
+     6 app/src/main/res/anim/open_in.xml
+     6 app/src/main/res/anim/open_out.xml
+     6 app/src/main/res/drawable/ic_launcher_background.xml
+     6 app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
+    13 app/src/main/res/values/styles.xml
+    14 app/src/main/res/drawable/ic_launcher_monochrome.xml
+    15 app/src/main/res/drawable/ic_launcher_foreground.xml
+    18 app/src/main/res/drawable/ic_logo.xml
+    18 app/src/main/res/xml/data_extraction_rules.xml
+    37 app/src/main/java/com/sajeev/mail/Drafts.kt
+    44 app/src/main/java/com/sajeev/mail/Contacts.kt
+    53 app/src/main/java/com/sajeev/mail/Providers.kt
+    60 app/src/main/AndroidManifest.xml
+    63 app/src/main/java/com/sajeev/mail/Accounts.kt
+    77 app/src/main/java/com/sajeev/mail/Hand.kt
+    82 app/src/main/java/com/sajeev/mail/GoogleAuth.kt
+    89 app/src/main/java/com/sajeev/mail/Account.kt
+    92 app/src/main/java/com/sajeev/mail/Images.kt
+   125 app/src/main/java/com/sajeev/mail/Loader.kt
+   131 app/src/main/java/com/sajeev/mail/Actions.kt
+   158 app/src/main/java/com/sajeev/mail/Popup.kt
+   204 app/src/main/java/com/sajeev/mail/SenderActivity.kt
+   227 app/src/main/java/com/sajeev/mail/Mailbox.kt
+   273 app/src/main/java/com/sajeev/mail/LoginActivity.kt
+   302 app/src/main/java/com/sajeev/mail/RichEditor.kt
+   459 app/src/main/java/com/sajeev/mail/Ui.kt
+   491 app/src/main/java/com/sajeev/mail/ReadActivity.kt
+   580 app/src/main/java/com/sajeev/mail/ComposeActivity.kt
+   677 app/src/main/java/com/sajeev/mail/Imap.kt
+   718 app/src/main/java/com/sajeev/mail/MainActivity.kt
+  5229 total
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+android {
+    namespace = "com.sajeev.mail"
+    compileSdk = 35
+    defaultConfig {
+        applicationId = "com.sajeev.mail"
+        minSdk = 26
+        targetSdk = 35
+        versionCode = 100 + (System.getenv("GITHUB_RUN_NUMBER") ?: "0").toInt()
+        versionName = "1." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")
+    }
+    // Its own fixed key (from GitHub secrets MAIL_SIGNING_KEYSTORE / MAIL_SIGNING_PASSWORD),
+    // so every CI build updates the previous install in place.
+    val ks = file("release.keystore")
+    val ksPass = System.getenv("MAIL_SIGNING_PASSWORD")
+    signingConfigs {
+        create("fixed") {
+… (30 more lines)
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-09 18:27 UTC
+
+I'll read through every source file looking for real bugs, starting with the mail-server code.
+
+<details><summary>🔧 Read `/home/user/sajeev/mail/app/src/main/java/com/sajeev/mail/Imap.kt`</summary>
+
+
+
+</details>
+<details><summary>🔧 Read `/home/user/sajeev/mail/app/src/main/java/com/sajeev/mail/Mailbox.kt`</summary>
+
+
+
+</details>
+<details><summary>🔧 Read `/home/user/sajeev/mail/app/src/main/java/com/sajeev/mail/Account.kt`</summary>
+
+
+
+</details>
+<details><summary>🔧 Read `/home/user/sajeev/mail/app/src/main/java/com/sajeev/mail/Accounts.kt`</summary>
+
+
+
+</details>
+<details><summary>🔧 Read `/home/user/sajeev/mail/app/src/main/java/com/sajeev/mail/Ui.kt`</summary>
+
+
+
+</details>
+<details><summary>🔧 Read `/home/user/sajeev/mail/app/src/main/java/com/sajeev/mail/MainActivity.kt`</summary>
+
+
+
+</details>
+<details><summary>🔧 Read `/home/user/sajeev/mail/app/src/main/java/com/sajeev/mail/Actions.kt`</summary>
+
+
+
+</details>
+<details><summary>🔧 Read `/home/user/sajeev/mail/app/src/main/java/com/sajeev/mail/SenderActivity.kt`</summary>
+
+
+
+</details>
+<details><summary>🔧 Read `/home/user/sajeev/mail/app/src/main/java/com/sajeev/mail/ReadActivity.kt`</summary>
+
+
+
+</details>
+
+---
+
+### Claude · 2026-12-09 18:29 UTC
+
+Checked the mail-server, account, list, sender and reader code so far; now the compose screen and the remaining helpers.
+
+<details><summary>🔧 Read `/home/user/sajeev/mail/app/src/main/java/com/sajeev/mail/ComposeActivity.kt`</summary>
+
+
+
+</details>
+<details><summary>🔧 Read `/home/user/sajeev/mail/app/src/main/java/com/sajeev/mail/LoginActivity.kt`</summary>
+
+
+
+</details>
+<details><summary>🔧 Read `/home/user/sajeev/mail/app/src/main/java/com/sajeev/mail/GoogleAuth.kt`</summary>
+
+
+
+</details>
+<details><summary>🔧 Read `/home/user/sajeev/mail/app/src/main/java/com/sajeev/mail/Images.kt`</summary>
+
+
+
+</details>
+<details><summary>🔧 Show helper files and manifest</summary>
+
+```bash
+cd /home/user/sajeev/mail/app/src/main && cat java/com/sajeev/mail/Hand.kt java/com/sajeev/mail/Drafts.kt java/com/sajeev/mail/Contacts.kt AndroidManifest.xml res/xml/data_extraction_rules.xml
+```
+
+Output:
+
+```
+package com.sajeev.mail
+
+import android.content.Context
+
+/**
+ * Learns which hand you hold the phone with, so the main action buttons sit under your thumb.
+ *
+ * Every touch below the top bar counts: a right thumb mostly lands on the right half of the screen, a left thumb
+ * on the left. A slow running average of where touches land (0 = left edge, 1 = right edge) tells the two apart.
+ * Only that average and a count are kept, on this phone.
+ *
+ * So that buttons never jump around, the side is worked out once when the app starts and kept for the whole
+ * session, and once a hand is known it only changes on clear evidence (never back and forth near the middle).
+ */
+object Hand {
+    const val BOTH = 0; const val LEFT = 1; const val RIGHT = 2
+    val MODES = listOf("Automatic" to "Learns from how you hold the phone", "Left hand" to "Main buttons on the left",
+        "Right hand" to "Main buttons on the right", "Both hands" to "Main buttons on the left")
+
+    private const val NEED = 40          // touches before guessing
+    private const val RATE = 0.03f       // how fast the average follows new touches
+    private var avg = -1f
+    private var count = 0
+    private var unsaved = 0
+    /** The learned side for this session (worked out once). */
+    private var session = -1
+
+    private fun prefs(c: Context) = c.getSharedPreferences("hand", Context.MODE_PRIVATE)
+
+    private fun load(c: Context) {
+        if (avg >= 0) return
+        prefs(c).let { avg = it.getFloat("avg", 0.5f); count = it.getInt("count", 0) }
+    }
+
+    /** One touch at [x], [y] (fractions of the screen). */
+    fun touch(c: Context, x: Float, y: Float) {
+        if (y < 0.18f || x !in 0f..1f) return     // the top bar is reached by stretching, not by the thumb
+        load(c)
+        avg += (x - avg) * RATE; count++
+        if (++unsaved >= 20) save(c)
+    }
+
+    fun save(c: Context) {
+        if (avg < 0 || unsaved == 0) return
+        unsaved = 0
+        prefs(c).edit().putFloat("avg", avg).putInt("count", count).apply()
+    }
+
+    fun mode(c: Context) = prefs(c).getInt("mode", 0)
+    fun setMode(c: Context, m: Int) { prefs(c).edit().putInt("mode", m).apply() }
+
+    /** What automatic mode has learned: fixed for the session; a known hand switches only past the other threshold. */
+    fun learned(c: Context): Int {
+        if (session >= 0) return session
+        load(c)
+        val prev = prefs(c).getInt("side", BOTH)
+        val now = when {
+            count < NEED -> BOTH
+            prev == RIGHT -> if (avg < 0.43f) LEFT else RIGHT
+            prev == LEFT -> if (avg > 0.57f) RIGHT else LEFT
+… (176 more lines)
+```
+
+</details>
+<details><summary>🔧 Read `/home/user/sajeev/mail/app/src/main/java/com/sajeev/mail/Popup.kt`</summary>
+
+
+
+</details>
+<details><summary>🔧 Read `/home/user/sajeev/mail/app/src/main/java/com/sajeev/mail/Loader.kt`</summary>
+
+
+
+</details>
+<details><summary>🔧 Read `/home/user/sajeev/mail/app/src/main/java/com/sajeev/mail/RichEditor.kt`</summary>
+
+
+
+</details>
+<details><summary>🔧 Check file provider paths and prefs usage</summary>
+
+```bash
+cat res/xml/file_paths.xml res/values/styles.xml; grep -rn "Imap.disconnect\|getSharedPreferences" java/ | grep -v "^java/com/sajeev/mail/Imap.kt:7"
+```
+
+Output:
+
+```
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- Downloaded attachments, opened / shared with other apps. -->
+    <cache-path name="attachments" path="attachments/" />
+</paths>
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Short slide-and-fade between screens. -->
+    <style name="MailAnim" parent="@android:style/Animation.Activity">
+        <item name="android:activityOpenEnterAnimation">@anim/open_in</item>
+        <item name="android:activityOpenExitAnimation">@anim/open_out</item>
+        <item name="android:activityCloseEnterAnimation">@anim/close_in</item>
+        <item name="android:activityCloseExitAnimation">@anim/close_out</item>
+    </style>
+    <style name="MailTheme" parent="@android:style/Theme.DeviceDefault.DayNight">
+        <item name="android:windowAnimationStyle">@style/MailAnim</item>
+    </style>
+</resources>
+java/com/sajeev/mail/Accounts.kt:12:    private fun p(c: Context) = c.getSharedPreferences("accounts", Context.MODE_PRIVATE)
+java/com/sajeev/mail/Accounts.kt:20:        val legacy = c.getSharedPreferences("account", Context.MODE_PRIVATE).getString("email", null)
+java/com/sajeev/mail/Accounts.kt:33:        c.getSharedPreferences("account" + sfx(c, id), Context.MODE_PRIVATE).getString("email", null)
+java/com/sajeev/mail/Accounts.kt:53:        Imap.disconnect()
+java/com/sajeev/mail/Mailbox.kt:153:    private fun settings(c: Context) = c.getSharedPreferences("settings" + Accounts.sfx(c), Context.MODE_PRIVATE)
+java/com/sajeev/mail/Mailbox.kt:155:    private fun global(c: Context) = c.getSharedPreferences("settings", Context.MODE_PRIVATE)
+java/com/sajeev/mail/Mailbox.kt:156:    private fun fetchPrefs(c: Context) = c.getSharedPreferences("sender_fetch" + Accounts.sfx(c), Context.MODE_PRIVATE)
+java/com/sajeev/mail/Drafts.kt:15:    private fun prefs(c: Context) = c.getSharedPreferences("draft" + Accounts.sfx(c), Context.MODE_PRIVATE)
+java/com/sajeev/mail/Account.kt:19:    private fun prefs(c: Context) = c.getSharedPreferences("account" + Accounts.sfx(c), Context.MODE_PRIVATE)
+java/com/sajeev/mail/Hand.kt:28:    private fun prefs(c: Context) = c.getSharedPreferences("hand", Context.MODE_PRIVATE)
+java/com/sajeev/mail/Ui.kt:311:        Imap.disconnect()   // a long refresh of the old account stops at its next step
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-09 18:33 UTC
+
+I've found several real problems so far. Let me verify two JavaMail behaviours in the actual library before fixing them.
+
+<details><summary>🔧 Inspect JavaMail classes for capability checks</summary>
+
+```bash
+J=$(find / -name "android-mail-1.6.7.jar" 2>/dev/null | head -1); echo $J; mkdir -p /tmp/claude-0/s/835631861002/scratchpad/jm && cd /tmp/claude-0/s/835631861002/scratchpad/jm && unzip -o -q "$J" 'com/sun/mail/imap/protocol/IMAPProtocol.class' 'com/sun/mail/imap/IMAPFolder.class' 'com/sun/mail/imap/IMAPStore.class' 'javax/mail/internet/UniqueValue.class' 'javax/mail/internet/InternetAddress.class' && strings -a com/sun/mail/imap/protocol/IMAPProtocol.class | grep -i "not supported" | head; echo ---; strings -a com/sun/mail/imap/IMAPFolder.class | grep -i "MOVE\|not supported" | head; echo ---; strings -a javax/mail/internet/InternetAddress.class | grep -i "mail\.\(from\|user\|host\)" ; strings -a com/sun/mail/imap/IMAPStore.class | grep -i "isConnected\|noop" | head
+```
+
+Output:
+
+```
+/root/.gradle/caches/modules-2/files-2.1/com.sun.mail/android-mail/1.6.7/7b4b267c5dbcf164b7ed1e0535797e247f580b0c/android-mail-1.6.7.jar
+UNAUTHENTICATE not supported
+CONDSTORE not supported
+QRESYNC not supported
+ENABLE not supported
+UNSELECT not supported
+STATUS not supported
+UID EXPUNGE not supported
+UIDPLUS not supported
+MOVE not supported
+SORT not supported
+---
+$Ljavax/mail/MessageRemovedException;
+moveMessages
+moveUIDMessages
+copymoveMessages
+move
+copymoveUIDMessages
+	removeACL
+removeRights
+"javax/mail/MessageRemovedException
+Messages have been removed
+---
+	mail.from
+	mail.user
+	mail.host
+isConnected
+noop
+Shell cwd was reset to /home/user/sajeev
+```
+
+</details>
+<details><summary>🔧 Disassemble expunge and isConnected</summary>
+
+```bash
+cd /tmp/claude-0/s/835631861002/scratchpad/jm && JP=$(ls /opt/*jdk*/bin/javap /usr/lib/jvm/*/bin/javap 2>/dev/null | head -1); [ -z "$JP" ] && JP=javap; $JP -c -p -classpath . com.sun.mail.imap.IMAPFolder 2>/dev/null | awk '/public synchronized javax.mail.Message\[\] expunge\(javax.mail.Message\[\]\)/,/Exception table/' | grep -n "invoke" | head -12; echo ---; $JP -c -p -classpath . com.sun.mail.imap.IMAPStore 2>/dev/null | awk '/public synchronized boolean isConnected\(\)/,/Exception table/' | grep "invoke" | head
+```
+
+Output:
+
+```
+4:       1: invokevirtual #218                // Method checkOpened:()V
+9:      12: invokespecial #356                // Method javax/mail/FetchProfile."<init>":()V
+13:      20: invokevirtual #357                // Method javax/mail/FetchProfile.add:(Ljavax/mail/FetchProfile$Item;)V
+17:      26: invokevirtual #358                // Method fetch:([Ljavax/mail/Message;Ljavax/mail/FetchProfile;)V
+27:      42: invokevirtual #259                // Method getProtocol:()Lcom/sun/mail/imap/protocol/IMAPProtocol;
+33:      54: invokestatic  #368                // Method com/sun/mail/imap/Utility.toUIDSet:([Ljavax/mail/Message;)[Lcom/sun/mail/imap/protocol/UIDSet;
+34:      57: invokevirtual #369                // Method com/sun/mail/imap/protocol/IMAPProtocol.uidexpunge:([Lcom/sun/mail/imap/protocol/UIDSet;)V
+37:      65: invokevirtual #370                // Method com/sun/mail/imap/protocol/IMAPProtocol.expunge:()V
+51:      94: invokespecial #57                 // Method java/lang/StringBuilder."<init>":()V
+53:     100: invokevirtual #58                 // Method java/lang/StringBuilder.append:(Ljava/lang/String;)Ljava/lang/StringBuilder;
+56:     107: invokevirtual #58                 // Method java/lang/StringBuilder.append:(Ljava/lang/String;)Ljava/lang/StringBuilder;
+57:     110: invokevirtual #60                 // Method java/lang/StringBuilder.toString:()Ljava/lang/String;
+---
+       1: invokespecial #321                // Method javax/mail/Store.isConnected:()Z
+      12: invokespecial #285                // Method getStoreProtocol:()Lcom/sun/mail/imap/protocol/IMAPProtocol;
+      17: invokevirtual #259                // Method com/sun/mail/imap/protocol/IMAPProtocol.noop:()V
+      22: invokespecial #320                // Method releaseStoreProtocol:(Lcom/sun/mail/imap/protocol/IMAPProtocol;)V
+      31: invokespecial #320                // Method releaseStoreProtocol:(Lcom/sun/mail/imap/protocol/IMAPProtocol;)V
+      40: invokespecial #320                // Method releaseStoreProtocol:(Lcom/sun/mail/imap/protocol/IMAPProtocol;)V
+      46: invokespecial #321                // Method javax/mail/Store.isConnected:()Z
+Shell cwd was reset to /home/user/sajeev
+```
+
+</details>
+<details><summary>🔧 Find provider-specific texts and executors</summary>
+
+```bash
+cd /home/user/sajeev/mail/app/src/main/java/com/sajeev/mail && grep -n "All mail\|All Mail\|stay in\|Gmail" Actions.kt SenderActivity.kt ReadActivity.kt ComposeActivity.kt MainActivity.kt | grep -v "^\S*:\s*//" | head -20; grep -n "pool = \|bg(" LoginActivity.kt ComposeActivity.kt | head
+```
+
+Output:
+
+```
+Actions.kt:55:        "${BaseActivity.plural(cachedCount(groups), "email")} leave the Inbox and stay in All mail.${scanNote()}", "Archive") {
+ReadActivity.kt:381:    /** Downloads the images on their own thread (not the Gmail worker), then shows the page with them. */
+MainActivity.kt:445:    /** A failed refresh, as a modal. Hidden-folder problems get a button to Gmail's label settings. */
+MainActivity.kt:447:        showError(err, if ("Show in IMAP" in err) "Open Gmail settings" to {
+MainActivity.kt:646:            confirm("Unblock $k?", "New emails from them will stay in your Inbox again.", "Unblock") {
+LoginActivity.kt:197:            bg({ Imap.test(e, p, server = server) }, { x ->
+LoginActivity.kt:231:        bg({ GoogleAuth.token(this, email) }, { e ->
+LoginActivity.kt:268:        bg({ val p = GoogleAuth.profile(token); Imap.test(p.first, token, oauth = true); p }, { googleError(it) }) { (e, name) ->
+ComposeActivity.kt:142:        if (Contacts.sentAge(this) > 6 * 3600_000L) bg({ Contacts.saveSent(this, Imap.sentContacts(this)) }, { }) { suggest.reload() }
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-09 18:37 UTC
+
+I have the full list. Fixing the mail-server layer first (Imap.kt).
+
+<details><summary>🔧 Apply mail-server fixes</summary>
+
+```bash
+python3 - <<'EOF'
+def edit(p, pairs):
+    s=open(p).read()
+    for a,b in pairs:
+        assert s.count(a)==1,(p,a[:80],s.count(a)); s=s.replace(a,b)
+    open(p,'w').write(s)
+
+edit('Imap.kt',[
+# ---- connection state: a short lock, never held during network calls ----
+('''object Imap {
+    private var store: Store? = null
+    private var storeUser: String? = null
+    private val special = HashMap<String, String>()
+
+    /** Connection settings for [s]: IMAP over SSL; SMTP over SSL (port 465) or STARTTLS (port 587). */
+    private fun props(s: Server = Providers.GMAIL, oauth: Boolean = false) = Properties().apply {
+        if (oauth) for (p in listOf("imaps", "smtps", "smtp")) put("mail.$p.auth.mechanisms", "XOAUTH2")
+        put("mail.imaps.host", s.imapHost); put("mail.imaps.port", s.imapPort.toString())
+        put("mail.imaps.connectiontimeout", "20000"); put("mail.imaps.timeout", "120000")
+        put("mail.imaps.ssl.checkserveridentity", "true")
+        for (p in listOf("smtps", "smtp")) {
+            put("mail.$p.host", s.smtpHost); put("mail.$p.port", s.smtpPort.toString()); put("mail.$p.auth", "true")
+            put("mail.$p.connectiontimeout", "20000"); put("mail.$p.timeout", "60000")
+            put("mail.$p.ssl.checkserveridentity", "true")
+        }
+        put("mail.smtp.starttls.enable", "true"); put("mail.smtp.starttls.required", "true")
+    }
+    private fun smtpProtocol(s: Server) = if (s.smtpPort == 587) "smtp" else "smtps"
+
+    /** Signs in once to check the address and password (or Google access token) on [server]. */
+    fun test(email: String, pass: String, oauth: Boolean = false, server: Server = Providers.GMAIL) {
+        Session.getInstance(props(server, oauth)).getStore("imaps").apply { connect(server.imapHost, server.imapPort, email, pass); close() }
+    }
+''','''object Imap {
+    @Volatile private var store: Store? = null
+    @Volatile private var storeUser: String? = null
+    /**
+     * Guards [store], [storeUser] and the folder names in [special] for a moment only. It is never held during a
+     * network call: switching account (on the main thread) must never wait for a slow server.
+     */
+    private val lock = Any()
+    private val special = HashMap<String, String>()
+    /** The connection [special]'s folder names were looked up on. */
+    private var specialFor: Store? = null
+
+    /**
+     * Connection settings for [s]. IMAP port 143 and SMTP ports 587 / 25 switch to TLS (STARTTLS) before signing
+     * in, and refuse to go on without it; other ports use TLS from the start. A password is never sent unencrypted.
+     */
+    private fun props(s: Server = Providers.GMAIL, oauth: Boolean = false) = Properties().apply {
+        if (oauth) for (p in listOf("imaps", "imap", "smtps", "smtp")) put("mail.$p.auth.mechanisms", "XOAUTH2")
+        for (p in listOf("imaps", "imap")) {
+            put("mail.$p.host", s.imapHost); put("mail.$p.port", s.imapPort.toString())
+            put("mail.$p.connectiontimeout", "20000"); put("mail.$p.timeout", "120000")
+            put("mail.$p.ssl.checkserveridentity", "true")
+        }
+        for (p in listOf("smtps", "smtp")) {
+            put("mail.$p.host", s.smtpHost); put("mail.$p.port", s.smtpPort.toString()); put("mail.$p.auth", "true")
+            put("mail.$p.connectiontimeout", "20000"); put("mail.$p.timeout", "60000")
+            put("mail.$p.ssl.checkserveridentity", "true")
+        }
+        for (p in listOf("imap", "smtp")) { put("mail.$p.starttls.enable", "true"); put("mail.$p.starttls.required", "true") }
+    }
+    private fun imapProtocol(s: Server) = if (s.imapPort == 143) "imap" else "imaps"
+    private fun smtpProtocol(s: Server) = if (s.smtpPort == 587 || s.smtpPort == 25) "smtp" else "smtps"
+
+    /** Signing in worked for reading (IMAP) but not for sending (SMTP): the outgoing server or its port is wrong. */
+    class OutgoingFailed(cause: Exception) : MessagingException(cause.message ?: "Outgoing server failed", cause)
+
+    /**
+     * Signs in once to check the address and password (or Google access token) on [server]. With a password, the
+     * outgoing (SMTP) server is checked too, so a wrong one shows up now rather than at the first send.
+     */
+    fun test(email: String, pass: String, oauth: Boolean = false, server: Server = Providers.GMAIL) {
+        Session.getInstance(props(server, oauth)).getStore(imapProtocol(server))
+            .apply { connect(server.imapHost, server.imapPort, email, pass); close() }
+        if (oauth) return
+        try {
+            Session.getInstance(props(server)).getTransport(smtpProtocol(server))
+                .apply { connect(server.smtpHost, server.smtpPort, email, pass); close() }
+        } catch (e: MessagingException) { throw OutgoingFailed(e) }
+    }
+'''),
+('''    @Synchronized private fun store(c: Context): Store {
+        val email = Account.email(c) ?: throw MessagingException("Not signed in")
+        store?.let { if (it.isConnected && storeUser == email) return it; runCatching { it.close() } }
+        val s = login(c, true) { ss, _ -> ss.getStore("imaps") }
+        store = s; storeUser = email; special.clear()
+        return s
+    }
+
+    @Synchronized fun disconnect() { runCatching { store?.close() }; store = null; storeUser = null; special.clear() }
+''','''    private fun store(c: Context): Store {
+        val email = Account.email(c) ?: throw MessagingException("Not signed in")
+        val seen = synchronized(lock) { store.takeIf { storeUser == email } }
+        // isConnected asks the server (NOOP), so it runs outside the lock.
+        if (seen != null && seen.isConnected) return seen
+        val fresh = login(c, true) { ss, s -> ss.getStore(imapProtocol(s)) }
+        var drop: Store? = null
+        val use = synchronized(lock) {
+            val now = store
+            if (now != null && now !== seen && storeUser == email) { drop = fresh; now }   // another thread connected meanwhile
+            else { drop = now; store = fresh; storeUser = email; fresh }
+        }
+        drop?.let { closeLater(it) }
+        return use
+    }
+
+    /** Drops the connection (signing out / switching account): work still using it stops at its next step. */
+    fun disconnect() {
+        val old = synchronized(lock) { store.also { store = null; storeUser = null } }
+        old?.let { closeLater(it) }
+    }
+
+    /** Closing says goodbye to the server, which can take a while on a bad connection: done on its own thread. */
+    private fun closeLater(s: Store) { Thread { runCatching { s.close() } }.start() }
+'''),
+('''        "spam" to listOf("[Gmail]/Spam", "[Google Mail]/Spam", "Spam", "Junk", "Bulk Mail",''','''        "spam" to listOf("[Gmail]/Spam", "[Google Mail]/Spam", "Spam", "Junk", "Bulk", "Bulk Mail",'''),
+('''    /** Real folder name, found by IMAP attribute or by Gmail's usual names; null if Gmail doesn't show it over IMAP. */
+    @Synchronized private fun findFolder(s: Store, key: String): String? {
+        if (key == "inbox") return "INBOX"
+        special[key]?.let { return it }''','''    /** Real folder name, found by IMAP attribute or by the usual names; null if the account doesn't show it over IMAP. */
+    private fun findFolder(s: Store, key: String): String? {
+        if (key == "inbox") return "INBOX"
+        synchronized(lock) { if (specialFor === s) special[key]?.let { return it } }'''),
+('''        return hit?.fullName?.also { special[key] = it }
+    }
+
+    private fun folderName(s: Store, key: String): String = findFolder(s, key) ?: run {
+        val label = when (key) { "spam" -> "Spam"; "sent" -> "Sent Mail"; "trash" -> "Trash"; "archive" -> "Archive"; else -> "All Mail" }
+        if (Account.label != "Gmail") throw MessagingException("Couldn't find the $label folder in this account.")
+        throw MessagingException("Gmail is hiding $label from this app. In Gmail on the web: Settings → " +
+            "See all settings → Labels → tick \\"Show in IMAP\\" for $label.")
+    }
+
+    private fun folder(c: Context, key: String): IMAPFolder { val s = store(c); return s.getFolder(folderName(s, key)) as IMAPFolder }
+''','''        return hit?.fullName?.also { n ->
+            synchronized(lock) { if (specialFor !== s) { special.clear(); specialFor = s }; special[key] = n }
+        }
+    }
+
+    private fun folderName(c: Context, s: Store, key: String): String = findFolder(s, key) ?: run {
+        val label = when (key) { "spam" -> "Spam"; "sent" -> "Sent Mail"; "trash" -> "Trash"; "archive" -> "Archive"; else -> "All Mail" }
+        if (!Account.gmail(c)) throw MessagingException("Couldn't find the $label folder in this account.")
+        throw MessagingException("Gmail is hiding $label from this app. In Gmail on the web: Settings → " +
+            "See all settings → Labels → tick \\"Show in IMAP\\" for $label.")
+    }
+
+    /**
+     * Makes a folder (Archive, Trash) for an account that has none, where the server keeps your folders (some
+     * servers only allow them inside INBOX). Returns its real name.
+     */
+    private fun makeFolder(s: Store, name: String): String {
+        val ns = runCatching { s.personalNamespaces.firstOrNull() }.getOrNull()
+        val f = if (ns == null || ns.fullName.isEmpty()) s.getFolder(name) else ns.getFolder(name)
+        if (!f.exists()) f.create(Folder.HOLDS_MESSAGES)
+        return f.fullName
+    }
+
+    private fun folder(c: Context, key: String): IMAPFolder { val s = store(c); return s.getFolder(folderName(c, s, key)) as IMAPFolder }
+'''),
+# blocked-sender cleanup must not fail the refresh
+('''                if (hit.isNotEmpty()) { progress("Removing mail from blocked senders…"); auto = hit.size - delete(c, key, hit) }''',
+'''                // A failure here doesn't fail the refresh (the emails are already up to date); the next one tries again.
+                if (hit.isNotEmpty()) { progress("Removing mail from blocked senders…"); auto = runCatching { hit.size - delete(c, key, hit) }.getOrDefault(0) }'''),
+# delete: Trash made when missing (not Gmail)
+('''    /**
+     * Moves to Gmail's Trash (emptied by Gmail after 30 days). Locked emails and emails from locked senders /
+     * domains are checked on the server and left alone. Returns how many were kept because they are locked.
+     */
+    fun delete(c: Context, key: String, uids: Collection<Long>, force: Boolean = false): Int {
+        // [force]: you confirmed it's you and chose to delete a locked email anyway.
+        val locked = if (force) emptySet() else Mailbox.locked(c)
+        val lockedSenders = if (force) emptySet() else Mailbox.lockedSenders(c)
+        val trash = findFolder(store(c), "trash")''','''    /**
+     * Moves to Trash (Gmail empties it after 30 days). Locked emails and emails from locked senders / domains are
+     * checked on the server and left alone. Returns how many were kept because they are locked.
+     */
+    fun delete(c: Context, key: String, uids: Collection<Long>, force: Boolean = false): Int {
+        // [force]: you confirmed it's you and chose to delete a locked email anyway.
+        val locked = if (force) emptySet() else Mailbox.locked(c)
+        val lockedSenders = if (force) emptySet() else Mailbox.lockedSenders(c)
+        val gmail = Account.gmail(c)
+        // An account with no Trash folder gets one (Gmail's may only be hidden from IMAP: see gmailTrash).
+        val trash = store(c).let { s -> findFolder(s, "trash") ?: if (gmail) null else makeFolder(s, "Trash") }'''),
+('''                if (trash != null) move(f, m, f.store.getFolder(trash))
+                else if (Account.gmail(c)) gmailTrash(f, m.map { f.getUID(it) })   // Trash hidden from IMAP: label the emails \\Trash instead
+                else throw MessagingException("Couldn't find the Trash folder in this account, so nothing was deleted.")''',
+'''                if (trash != null) move(f, m, f.store.getFolder(trash))
+                else gmailTrash(f, m.map { f.getUID(it) })   // Trash hidden from IMAP: label the emails \\Trash instead'''),
+('''    /** Moves emails to [to]: with IMAP MOVE where the server has it, else copy, mark deleted and expunge. */
+    private fun move(f: IMAPFolder, m: Array<Message>, to: Folder) {
+        if ((f.store as com.sun.mail.imap.IMAPStore).hasCapability("MOVE")) { f.moveMessages(m, to); return }
+        f.copyMessages(m, to)
+        f.setFlags(m, Flags(Flags.Flag.DELETED), true)
+        f.expunge(m)
+    }
+''','''    /** Moves emails to [to]: with IMAP MOVE where the server has it, else copy, mark deleted and expunge. */
+    private fun move(f: IMAPFolder, m: Array<Message>, to: Folder) {
+        if ((f.store as com.sun.mail.imap.IMAPStore).hasCapability("MOVE")) { f.moveMessages(m, to); return }
+        f.copyMessages(m, to)
+        f.setFlags(m, Flags(Flags.Flag.DELETED), true)
+        expunge(f, m)
+    }
+
+    /**
+     * Removes emails already marked deleted. Only these ones where the server can (UIDPLUS: Gmail and most
+     * others); otherwise the folder's standard expunge, which removes every email marked deleted.
+     */
+    private fun expunge(f: IMAPFolder, m: Array<Message>) {
+        if ((f.store as com.sun.mail.imap.IMAPStore).hasCapability("UIDPLUS")) f.expunge(m) else f.expunge()
+    }
+'''),
+('''        val target = if (gmail) null else store(c).let { s ->
+            findFolder(s, "archive") ?: "Archive".also { n -> s.getFolder(n).let { if (!it.exists()) it.create(Folder.HOLDS_MESSAGES) } }
+        }
+        withFolder(c, "inbox", Folder.READ_WRITE) { f ->
+            for (chunk in uids.toList().chunked(500)) {
+                val m = messages(f, chunk); if (m.isEmpty()) continue
+                if (target != null) { move(f, m, f.store.getFolder(target)); continue }
+                f.setFlags(m, Flags(Flags.Flag.DELETED), true)
+                f.expunge(m)
+            }
+        }''','''        val target = if (gmail) null else store(c).let { s -> findFolder(s, "archive") ?: makeFolder(s, "Archive") }
+        withFolder(c, "inbox", Folder.READ_WRITE) { f ->
+            for (chunk in uids.toList().chunked(500)) {
+                val m = messages(f, chunk); if (m.isEmpty()) continue
+                if (target != null) { move(f, m, f.store.getFolder(target)); continue }
+                f.setFlags(m, Flags(Flags.Flag.DELETED), true)
+                expunge(f, m)
+            }
+        }'''),
+# body: don't write into another account's cache if the account changed meanwhile
+('''    /** Downloads one email's text and marks it read. */
+    fun body(c: Context, key: String, uid: Long): Body = withFolder(c, key, Folder.READ_WRITE) { f ->''',
+'''    /** Downloads one email's text and marks it read. */
+    fun body(c: Context, key: String, uid: Long): Body {
+        val account = Accounts.active(c)
+        return readBody(c, key, uid).also {
+            // Switched account while it loaded: these numbers belong to the other account's cache.
+            if (Accounts.active(c) == account) {
+                Mailbox.setSeen(c, key, listOf(uid), true); it.messageId?.let { id -> Mailbox.setMsgId(c, key, uid, id.trim()) }
+            }
+        }
+    }
+
+    private fun readBody(c: Context, key: String, uid: Long): Body = withFolder(c, key, Folder.READ_WRITE) { f ->'''),
+('''            fromAddr?.toUnicodeString() ?: "", inline, people)
+    }.also { Mailbox.setSeen(c, key, listOf(uid), true); it.messageId?.let { id -> Mailbox.setMsgId(c, key, uid, id.trim()) } }''',
+'''            fromAddr?.toUnicodeString() ?: "", inline, people)
+    }'''),
+# send: Message-ID with your own domain (not @localhost); sending session
+('''    /** Sends through Gmail (smtp.gmail.com); Gmail keeps a copy in Sent. */
+    fun send(''','''    /**
+     * A session for building an email from you: its Message-ID ends in your own domain (without this it would be
+     * "@localhost", which spam filters dislike).
+     */
+    private fun mailSession(c: Context) = Session.getInstance(props().apply {
+        put("mail.from", Account.email(c) ?: throw MessagingException("Not signed in"))
+    })
+
+    /** Sends through the account's outgoing server (Gmail keeps a copy in Sent by itself; see [saveToSent]). */
+    fun send('''),
+('''        val msg = MimeMessage(Session.getInstance(props())).apply {
+            setFrom(me(c))
+            if (to.isNotEmpty())''','''        val msg = MimeMessage(mailSession(c)).apply {
+            setFrom(me(c))
+            if (to.isNotEmpty())'''),
+('''        val msg = MimeMessage(Session.getInstance(props())).apply {
+            setFrom(me(c))
+            setRecipient(Message.RecipientType.TO, to)''','''        val msg = MimeMessage(mailSession(c)).apply {
+            setFrom(me(c))
+            setRecipient(Message.RecipientType.TO, to)'''),
+# one-click unsubscribe: public servers only, no redirects followed
+('''        if (web != null && m.oneClick && web.startsWith("https://", true)) {
+            runCatching {
+                val con = URL(web).openConnection() as HttpURLConnection
+                con.requestMethod = "POST"; con.doOutput = true; con.connectTimeout = 15000; con.readTimeout = 20000
+                con.instanceFollowRedirects = true
+                con.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+                con.outputStream.use { it.write("List-Unsubscribe=One-Click".toByteArray()) }
+                val code = con.responseCode; con.disconnect()
+                if (code in 200..299) return Unsub.Done
+            }
+        }''','''        if (web != null && m.oneClick && web.startsWith("https://", true)) {
+            runCatching {
+                // The link comes from the sender: only public servers (never your router / home network), and a
+                // redirect isn't followed anywhere (it already means the request was taken).
+                val u = URL(web)
+                if (!Images.isPublic(u)) return@runCatching
+                val con = u.openConnection() as HttpURLConnection
+                con.requestMethod = "POST"; con.doOutput = true; con.connectTimeout = 15000; con.readTimeout = 20000
+                con.instanceFollowRedirects = false
+                con.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+                con.outputStream.use { it.write("List-Unsubscribe=One-Click".toByteArray()) }
+                val code = con.responseCode; con.disconnect()
+                if (code in 200..399) return Unsub.Done
+            }
+        }'''),
+# explain: the provider and sign-in kind can be given (the sign-in screen tests an account that isn't the active one)
+('''    /** Short human message for an exception. */
+    fun explain(e: Throwable): String {''','''    /**
+     * Short human message for an exception. [provider] and [google] describe the account it happened on: by default
+     * the active one (the sign-in screen passes the account it's trying).
+     */
+    fun explain(e: Throwable, provider: String = Account.label, google: Boolean = Account.googleMode): String {'''),
+('''            e is AuthenticationFailedException && Account.googleMode ->
+                "Gmail refused the Google sign-in. Sign in with Google again (your emails stay on the phone)."
+            e is AuthenticationFailedException ->
+                if (Account.label == "Gmail") "Gmail refused the sign-in. Check the address and app password, and that IMAP is on in Gmail settings."
+                else "${Account.label} refused the sign-in. Check the address and the app password (make one in your account's security settings), and that IMAP access is on."
+            has(java.net.UnknownHostException::class.java) -> "No internet connection. Check Wi-Fi or mobile data and try again."
+            has(java.net.SocketTimeoutException::class.java) || has(java.net.ConnectException::class.java) ->
+                "${Account.label} didn't respond. Check your connection and try again."
+            has(javax.net.ssl.SSLException::class.java) ->
+                "Couldn't make a secure connection to ${Account.label}. Check the phone's date and time, or try another network."
+            e is FolderClosedException || e is StoreClosedException -> "The connection to ${Account.label} dropped. Try again."''',
+'''            e is AuthenticationFailedException && google ->
+                "Gmail refused the Google sign-in. Sign in with Google again (your emails stay on the phone)."
+            e is AuthenticationFailedException ->
+                if (provider == "Gmail") "Gmail refused the sign-in. Check the address and app password, and that IMAP is on in Gmail settings."
+                else "$provider refused the sign-in. Check the address and the password (most providers need an app password, made in your account's security settings), and that IMAP access is on."
+            has(java.net.UnknownHostException::class.java) ->
+                if (provider == "Gmail") "No internet connection. Check Wi-Fi or mobile data and try again."
+                else "Couldn't reach $provider. Check Wi-Fi or mobile data. If the internet works, the server name may be wrong: add the account again with the right server settings."
+            has(java.net.SocketTimeoutException::class.java) || has(java.net.ConnectException::class.java) ->
+                "$provider didn't respond. Check your connection and try again."
+            has(javax.net.ssl.SSLException::class.java) ->
+                "Couldn't make a secure connection to $provider. Check the phone's date and time, or try another network."
+            e is FolderClosedException || e is StoreClosedException -> "The connection to $provider dropped. Try again."'''),
+])
+
+edit('Images.kt',[
+('''    private fun publicHost(u: URL): Boolean = runCatching {''','''    fun isPublic(u: URL): Boolean = runCatching {'''),
+('''            if (!publicHost(u)) return@runCatching null''','''            if (!isPublic(u)) return@runCatching null'''),
+])
+EOF
+grep -n "publicHost\|Account.label != \|f.expunge(m)" *.kt
+```
+
+Output:
+
+```
+Imap.kt:416:        if ((f.store as com.sun.mail.imap.IMAPStore).hasCapability("UIDPLUS")) f.expunge(m) else f.expunge()
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-09 18:38 UTC
+
+Now the provider list: country domains (yahoo.fr, hotmail.co.uk…), providers that can't work at all (Proton, Tuta), the GMX outgoing server, and per-provider instructions.
+
+<details><summary>🔧 Wrote `/home/user/sajeev/mail/app/src/main/java/com/sajeev/mail/Providers.kt`</summary>
+
+```
+package com.sajeev.mail
+
+/**
+ * Where an account's mail lives: IMAP (reading) and SMTP (sending) servers. IMAP port 143 and SMTP ports 587 / 25
+ * use STARTTLS; any other port uses TLS from the start.
+ */
+data class Server(
+    val name: String, val imapHost: String, val imapPort: Int, val smtpHost: String, val smtpPort: Int,
+    /** Page where the provider makes app passwords (null: none known). */
+    val appPasswordUrl: String? = null,
+    /** The provider wants an app password (a separate password just for mail apps), not your normal one. */
+    val appPassword: Boolean = true,
+    /** What to do first, shown under the address (null: the usual app-password note). */
+    val hint: String? = null,
+) {
+    val gmail get() = imapHost == "imap.gmail.com"
+}
+
+/**
+ * Known email providers, found from the address. Others: the server is guessed from the domain and can be edited.
+ * Some can't work with any mail app that signs in with a password (Outlook / Hotmail, Proton, Tuta): [unsupported]
+ * says why.
+ */
+object Providers {
+    val GMAIL = Server("Gmail", "imap.gmail.com", 993, "smtp.gmail.com", 465, "https://myaccount.google.com/apppasswords")
+    private val YAHOO = Server("Yahoo Mail", "imap.mail.yahoo.com", 993, "smtp.mail.yahoo.com", 465, "https://login.yahoo.com/account/security")
+    private val YAHOO_JP = Server("Yahoo! Japan Mail", "imap.mail.yahoo.co.jp", 993, "smtp.mail.yahoo.co.jp", 465, appPassword = false,
+        hint = "Yahoo! Japan Mail: use your Yahoo! JAPAN password, and turn on IMAP in Yahoo! Mail settings first.")
+    private val AOL = Server("AOL Mail", "imap.aol.com", 993, "smtp.aol.com", 465, "https://login.aol.com/account/security")
+    private val ICLOUD = Server("iCloud Mail", "imap.mail.me.com", 993, "smtp.mail.me.com", 587, "https://account.apple.com/account/manage",
+        hint = "iCloud Mail: use an app-specific password (Apple Account → Sign-In and Security). Your Apple Account password won't work.")
+    private const val ZOHO_HINT = "Zoho Mail: use your Zoho password, or an app password if you use two-factor sign-in. " +
+        "IMAP access must be on in Zoho Mail settings (Zoho's free plan may not include it)."
+    private val ZOHO = Server("Zoho Mail", "imap.zoho.com", 993, "smtp.zoho.com", 465, "https://accounts.zoho.com/home#security/app_password", false, ZOHO_HINT)
+    private val ZOHO_IN = Server("Zoho Mail", "imap.zoho.in", 993, "smtp.zoho.in", 465, "https://accounts.zoho.in/home#security/app_password", false, ZOHO_HINT)
+    private val ZOHO_EU = Server("Zoho Mail", "imap.zoho.eu", 993, "smtp.zoho.eu", 465, "https://accounts.zoho.eu/home#security/app_password", false, ZOHO_HINT)
+    private val YANDEX = Server("Yandex Mail", "imap.yandex.com", 993, "smtp.yandex.com", 465, "https://id.yandex.com/security/app-passwords",
+        hint = "Yandex Mail: use an app password, and allow mail apps in Yandex Mail settings (Mail clients).")
+    private val FASTMAIL = Server("Fastmail", "imap.fastmail.com", 993, "smtp.fastmail.com", 465, "https://app.fastmail.com/settings/security/apps")
+    private const val GMX_HINT = "GMX: use your GMX password, and turn on IMAP access first (GMX settings → POP3 & IMAP)."
+    private val GMX = Server("GMX", "imap.gmx.com", 993, "mail.gmx.com", 465, appPassword = false, hint = GMX_HINT)
+    private val GMX_NET = Server("GMX", "imap.gmx.net", 993, "mail.gmx.net", 465, appPassword = false, hint = GMX_HINT)
+
+    private val byDomain = mapOf(
+        listOf("gmail.com", "googlemail.com") to GMAIL,
+        listOf("ymail.com", "rocketmail.com") to YAHOO,
+        listOf("yahoo.co.jp") to YAHOO_JP,
+        listOf("aim.com") to AOL,
+        listOf("icloud.com", "me.com", "mac.com") to ICLOUD,
+        listOf("zoho.com", "zohomail.com") to ZOHO,
+        listOf("zoho.in", "zohomail.in") to ZOHO_IN,
+        listOf("zoho.eu", "zohomail.eu") to ZOHO_EU,
+        listOf("yandex.com", "yandex.ru", "yandex.ua", "yandex.by", "yandex.kz", "ya.ru") to YANDEX,
+        listOf("fastmail.com", "fastmail.fm") to FASTMAIL,
+        listOf("gmx.com", "gmx.us", "gmx.co.uk", "gmx.fr", "gmx.es") to GMX,
+        listOf("gmx.net", "gmx.de", "gmx.at", "gmx.ch") to GMX_NET,
+    ).flatMap { (ds, s) -> ds.map { it to s } }.toMap()
+
+    fun domain(email: String) = email.substringAfterLast('@', "").trim().lowercase()
+
+    /**
+     * The brand of a big provider's address that comes with many country endings: "yahoo" for yahoo.fr or
+     * yahoo.co.in, "hotmail" for hotmail.co.uk. Null for anything else (company domains have longer names).
+     */
+    private fun brand(d: String): String? {
+        val rest = d.substringAfter('.', "")
+        val parts = rest.split('.')
+        return if (rest.isNotEmpty() && parts.size <= 2 && parts.all { it.length in 2..3 }) d.substringBefore('.') else null
+    }
+
+    /** A known provider for this address, or null. */
+    fun known(email: String): Server? {
+        val d = domain(email)
+        byDomain[d]?.let { return it }
+        return when (brand(d)) { "yahoo" -> YAHOO; "aol" -> AOL; else -> null }
+    }
+
+    private val microsoft = setOf("outlook", "hotmail", "live", "msn", "windowslive", "passport")
+    private val proton = setOf("proton.me", "protonmail.com", "protonmail.ch", "pm.me")
+    private val tuta = setOf("tuta.com", "tuta.io", "tutanota.com", "tutanota.de", "tutamail.com", "keemail.me")
+
+    /** Why this address can't be added (it can never work with a password), or null if it can. */
+    fun unsupported(email: String): String? {
+        val d = domain(email)
+        return when {
+            brand(d) in microsoft -> "Outlook / Hotmail accounts can't be added. Microsoft only lets mail apps in through " +
+                "its own sign-in, not with a password. You can forward your Outlook mail to a Gmail account and add that here."
+            d in proton -> "Proton Mail can't be added. Proton only lets mail apps in through its Bridge program on a computer."
+            d in tuta -> "Tuta (Tutanota) can't be added. Tuta doesn't let other mail apps in at all."
+            else -> null
+        }
+    }
+
+    /** Best guess for an unknown domain (most hosts use these names); the user can change them. */
+    fun guess(email: String) = domain(email).let { Server(it, "imap.$it", 993, "smtp.$it", 465, appPassword = false) }
+}
+```
+
+</details>
+<details><summary>🔧 Rewrite sign-in form logic — failed</summary>
+
+```bash
+python3 - <<'EOF'
+p='LoginActivity.kt'; s=open(p).read()
+start=s.index('        val email = field("Email address"')
+end=s.index('    private fun googleBusy')
+new='''        val email = field("Email address", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS)
+        val pass = field("App password", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        // What the address is: the provider found, what kind of password it needs, or why it can't be added.
+        val info = text("", 14f, cSub).apply { setLineSpacing(0f, 1.15f); visibility = View.GONE }
+        val getPass = text("Get an app password", 14.5f, cAccent, true).apply {
+            setPadding(0, px(6), px(12), px(4)); visibility = View.GONE
+        }
+        // Server settings: shown by themselves for an unknown provider, or on request.
+        val uri = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+        val imapHost = field("Incoming (IMAP) server", uri)
+        val smtpHost = field("Outgoing (SMTP) server", uri)
+        val servers = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
+        servers.addView(text("Server settings (from your provider's help pages). Add :587 to the outgoing server if it uses port 587.",
+            13f, cSub), lp(b = 8))
+        servers.addView(imapHost, lp(b = 10))
+        servers.addView(smtpHost, lp(b = 10))
+        val editServers = text("Server settings", 14f, cAccent, true).apply { setPadding(0, px(6), px(12), px(4)); visibility = View.GONE }
+        val signIn = pill("Sign in", cFill, Color.WHITE) {}
+
+        pw.addView(email, lp(b = 8))
+        pw.addView(info, lp(b = 2))
+        pw.addView(getPass, lp(-2, -2, b = 6))
+        pw.addView(servers)
+        pw.addView(pass, lp(t = 4, b = 14))
+        pw.addView(signIn, lp(h = px(50)))
+        pw.addView(editServers, lp(-2, -2, t = 8).apply { gravity = Gravity.CENTER_HORIZONTAL })
+
+        /** "host", plus ":port" when it isn't the usual one. */
+        fun hp(host: String, port: Int, usual: Int) = host + if (port != usual) ":$port" else ""
+        fun showServers(s: Server) { imapHost.setText(hp(s.imapHost, s.imapPort, 993)); smtpHost.setText(hp(s.smtpHost, s.smtpPort, 465)) }
+
+        var shownDomain = ""
+        /** Updates the help under the address (run once typing pauses, so nothing flickers while you type). */
+        fun describe() {
+            val e = email.text.toString().trim()
+            val d = Providers.domain(e)
+            val ok = '@' in e && '.' in d
+            info.visibility = if (ok) View.VISIBLE else View.GONE
+            getPass.visibility = View.GONE; editServers.visibility = View.GONE; signIn.isEnabled = true
+            if (!ok) { servers.visibility = View.GONE; return }
+            val known = Providers.known(e)
+            val unsupported = Providers.unsupported(e)
+            if (d != shownDomain) {   // a new domain: start from its known (or guessed) servers
+                shownDomain = d
+                showServers(known ?: Providers.guess(e))
+                servers.visibility = if (known == null && unsupported == null) View.VISIBLE else View.GONE
+            }
+            when {
+                unsupported != null -> {
+                    info.setTextColor(cRed); servers.visibility = View.GONE; signIn.isEnabled = false
+                    info.text = unsupported
+                }
+                known != null -> {
+                    info.setTextColor(cSub)
+                    info.text = when {
+                        known.gmail -> "Gmail: \\"Continue with Google\\" above is easiest. Or use a 16-letter app password " +
+                            "(needs 2-Step Verification on)."
+                        known.hint != null -> known.hint
+                        else -> "${known.name}: use an app password, made in your account's security settings. Your normal password won't work."
+                    }
+                    known.appPasswordUrl?.let { url ->
+                        getPass.visibility = View.VISIBLE
+                        getPass.setOnClickListener { runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } }
+                    }
+                    if (servers.visibility != View.VISIBLE) editServers.visibility = View.VISIBLE
+                }
+                else -> {
+                    info.setTextColor(cSub)
+                    info.text = "Use your email password, or an app password if your provider has them. Check the servers below."
+                    servers.visibility = View.VISIBLE
+                }
+            }
+            pass.hint = if (known?.appPassword == true) "App password" else "Password"
+        }
+        val describeSoon = Runnable { describe() }
+        fun describeNow() { email.removeCallbacks(describeSoon); describe() }
+        email.addTextChangedListener(object : android.text.TextWatcher {
+            override fun afterTextChanged(x: android.text.Editable?) { email.removeCallbacks(describeSoon); email.postDelayed(describeSoon, 700) }
+            override fun beforeTextChanged(x: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(x: CharSequence?, a: Int, b: Int, c: Int) {}
+        })
+        email.setOnFocusChangeListener { _, has -> if (!has) describeNow() }
+        editServers.setOnClickListener { servers.visibility = View.VISIBLE; editServers.visibility = View.GONE }
+        // Signing in again: the address, and for a password account its own server settings, with the box open.
+        if (!adding) Account.email(this)?.let { e ->
+            email.setText(e); describeNow()
+            if (!Account.google(this)) Account.server(this).let { s ->
+                pw.visibility = View.VISIBLE
+                showServers(s)
+                val usual = Providers.known(e) ?: Providers.guess(e)
+                if (hp(s.imapHost, s.imapPort, 0) != hp(usual.imapHost, usual.imapPort, 0) ||
+                    hp(s.smtpHost, s.smtpPort, 0) != hp(usual.smtpHost, usual.smtpPort, 0)) {
+                    servers.visibility = View.VISIBLE; editServers.visibility = View.GONE
+                }
+            }
+        }
+
+        /** "host" or "host:port" (a leading "imaps://" or similar is ignored); null if it doesn't look like a server. */
+        fun hostPort(t: String, port: Int): Pair<String, Int>? {
+            val v = t.trim().lowercase().substringAfter("://").removeSuffix("/")
+            val h = v.substringBefore(':'); val pn = v.substringAfter(':', "").let { if (it.isEmpty()) port else it.toIntOrNull() }
+            return if (pn != null && pn in 1..65535 && Regex("[a-z0-9.-]+\\\\.[a-z]{2,}").matches(h)) h to pn else null
+        }
+
+        signIn.setOnClickListener {
+            describeNow()
+            val e = email.text.toString().trim().lowercase()
+            val known = Providers.known(e)
+            // App passwords are shown in groups with spaces (or dashes for iCloud); a normal password is used as typed.
+            val p = if (known?.appPassword == true) pass.text.toString().replace(" ", "") else pass.text.toString()
+            fun err(s: String) { showError(s) }
+            if ('@' !in e || '.' !in Providers.domain(e) || p.isEmpty()) { err("Enter your email address and password."); return@setOnClickListener }
+            Providers.unsupported(e)?.let { err(it); return@setOnClickListener }
+            // Gmail app passwords are exactly 16 letters. Anything else is probably the normal Google password:
+            // refuse it here so it is never sent anywhere.
+            if (known?.gmail == true && !Regex("[a-zA-Z]{16}").matches(p)) {
+                pass.setText("")
+                err("That isn't an app password. A Gmail app password is exactly 16 letters, like abcd efgh ijkl mnop. " +
+                    "Don't use your normal Google password here.")
+                return@setOnClickListener
+            }
+            val base = known ?: Providers.guess(e)
+            val server = if (servers.visibility != View.VISIBLE) base else {
+                val i = hostPort(imapHost.text.toString(), 993); val o = hostPort(smtpHost.text.toString(), 465)
+                if (i == null || o == null) { err("Check the server names, like imap.example.com and smtp.example.com."); return@setOnClickListener }
+                base.copy(imapHost = i.first, imapPort = i.second, smtpHost = o.first, smtpPort = o.second)
+            }
+            val app = applicationContext
+            fun save() = switchAccount(Accounts.idFor(this, e), after = { Account.save(app, e, p, server) }, label = "Signing in")
+            signIn.isEnabled = false; signIn.text = "Signing in…"
+            // Not on the mail worker: a long refresh of the current account mustn't keep this waiting.
+            bg({ Imap.test(e, p, server = server) }, { x ->
+                signIn.isEnabled = true; signIn.text = "Sign in"
+                if (x is Imap.OutgoingFailed) {
+                    // Reading works; sending doesn't. Show the servers, and let mail be read and cleaned up anyway.
+                    servers.visibility = View.VISIBLE; editServers.visibility = View.GONE
+                    popup(R.drawable.ic_warning, "Sending won't work yet",
+                        "Reading mail works, but the outgoing server ${server.smtpHost} (port ${server.smtpPort}) didn't: " +
+                            Imap.explain(x.cause ?: x, server.name, google = false) +
+                            "\\n\\nCheck the outgoing server and port (465 or 587), or sign in anyway to read and clean up your mail.", cRed)
+                        .secondary("Check settings").primary("Sign in anyway") { save() }.show()
+                    return@bg
+                }
+                val noHost = generateSequence(x) { it.cause }.any { it is java.net.UnknownHostException }
+                err(if (noHost && servers.visibility == View.VISIBLE)
+                    "Couldn't find the server ${server.imapHost}. Check the server settings (your provider's help pages list them) and your connection."
+                else if (known == null && x is javax.mail.AuthenticationFailedException)
+                    "${server.name} refused the sign-in. Check the password and the server settings, and that IMAP access is on in your email settings."
+                else Imap.explain(x, server.name, google = false))
+            }, reader) { save() }
+        }
+    }
+
+'''
+s=s[:start]+new+s[end:]
+# Google sign-in: explained as a Google sign-in, and not queued behind the mail worker
+for a,b in [
+('''        showError(Imap.explain(e) + if (sha != GoogleAuth.EXPECTED_SHA1)''','''        showError(Imap.explain(e, "Gmail", google = true) + if (sha != GoogleAuth.EXPECTED_SHA1)'''),
+('''        bg({ GoogleAuth.token(this, email) }, { e ->
+            if (e is GoogleAuth.NeedsConsent) askGoogle(e) else googleError(e)
+        }) { token -> finishGoogle(token) }''','''        bg({ GoogleAuth.token(this, email) }, { e ->
+            if (e is GoogleAuth.NeedsConsent) askGoogle(e) else googleError(e)
+        }, reader) { token -> finishGoogle(token) }'''),
+('''        bg({ val p = GoogleAuth.profile(token); Imap.test(p.first, token, oauth = true); p }, { googleError(it) }) { (e, name) ->''',
+'''        bg({ val p = GoogleAuth.profile(token); Imap.test(p.first, token, oauth = true); p }, { googleError(it) }, reader) { (e, name) ->'''),
+]:
+    assert s.count(a)==1,a[:60]; s=s.replace(a,b)
+open(p,'w').write(s)
+EOF
+grep -n "isMicrosoft" *.kt
+```
+
+Output:
+
+```
+Exit code 1
+```
+
+</details>
+<details><summary>🔧 Apply remaining fixes and compile</summary>
+
+```bash
+python3 - <<'EOF'
+def edit(p, pairs):
+    s=open(p).read()
+    for a,b in pairs:
+        assert s.count(a)==1,(p,a[:80],s.count(a)); s=s.replace(a,b)
+    open(p,'w').write(s)
+
+edit('Mailbox.kt',[
+('''    /** Everything cached for the active account (signing out of it). */
+    @Synchronized fun clearAll(c: Context) {
+        caches.clear()
+        for (f in FOLDERS) file(c, f.first).delete()
+        fetchPrefs(c).edit().clear().apply()''','''    /**
+     * Everything kept for the active account (signing out of it): cached emails, and its own settings: blocked
+     * and locked lists, grouping, sort. The first account shares its settings file with the app-wide settings,
+     * so only its own keys go; otherwise the next account to sign in would inherit them (and Block would then
+     * bin that account's mail from those senders).
+     */
+    @Synchronized fun clearAll(c: Context) {
+        caches.clear()
+        for (f in FOLDERS) file(c, f.first).delete()
+        settings(c).edit().apply { for (k in ACCOUNT_KEYS) remove(k) }.apply()
+        fetchPrefs(c).edit().clear().apply()'''),
+('''    /** This account's settings (blocked / locked, grouping, sort). */''','''    /** Keys of [settings] that belong to one account. */
+    private val ACCOUNT_KEYS = listOf("byDomain", "sort2", "locked", "lockedSenders", "blocked")
+    /** This account's settings (blocked / locked, grouping, sort). */'''),
+])
+
+edit('Actions.kt',[
+('''        "${BaseActivity.plural(cachedCount(groups), "email")} leave the Inbox and stay in All mail.${scanNote()}", "Archive") {''',
+'''        "${BaseActivity.plural(cachedCount(groups), "email")} leave the Inbox and " +
+            (if (Account.gmail(this)) "stay in All mail." else "move to the Archive folder.") + scanNote(), "Archive") {'''),
+])
+
+edit('Ui.kt',[
+('''    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        lastTouch = System.currentTimeMillis()''','''    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        touched()'''),
+('''    fun idleFor() = System.currentTimeMillis() - lastTouch''','''    fun idleFor() = System.currentTimeMillis() - lastTouch
+    /** Counts as using the screen (for touches a screen handles itself, e.g. a sideways swipe). */
+    fun touched() { lastTouch = System.currentTimeMillis() }'''),
+])
+
+edit('MainActivity.kt',[
+('''    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        if (!::listArea.isInitialized) return super.dispatchTouchEvent(ev)''','''    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        touched()   // a long sideways drag doesn't pass through BaseActivity, but is still using the screen
+        if (!::listArea.isInitialized) return super.dispatchTouchEvent(ev)'''),
+('''        confirm("Sign out of $addr?", "Removes this account's sign-in and cached emails from this phone." +''',
+'''        confirm("Sign out of $addr?", "Removes this account's sign-in, cached emails and its blocked and locked lists from this phone." +'''),
+('''            runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://mail.google.com/mail/u/0/#settings/labels"))) }''',
+'''            // authuser: the right account's settings when the browser is signed in to several.
+            val who = android.net.Uri.encode(Account.email(this) ?: "")
+            runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://mail.google.com/mail/?authuser=$who#settings/labels"))) }'''),
+])
+
+edit('ComposeActivity.kt',[
+('''            }, { e -> if (e is TooBig) tooBig() else toast(Imap.explain(e)) }) {''',
+'''            }, { e -> if (e is TooBig) tooBig() else toast(Imap.explain(e)) }, pool = reader) {   // not behind a long refresh'''),
+('''        // Refresh "people you've written to" from Gmail's Sent folder now and then.''','''        // Refresh "people you've written to" from the Sent folder now and then.'''),
+])
+
+edit('ReadActivity.kt',[
+('''            p.item("Mark unread", R.drawable.ic_mail) {
+                busy("Updating…", { Imap.markRead(this, folder, listOf(uid), false) }) { toast("Marked as unread"); finish() }
+            }''','''            p.item("Mark unread", R.drawable.ic_mail) {
+                // Only once loaded: loading marks it read, which would undo this.
+                if (body == null) { toast("Still loading the email…"); return@item }
+                busy("Updating…", { Imap.markRead(this, folder, listOf(uid), false) }) { toast("Marked as unread"); finish() }
+            }'''),
+('''    /** Downloads the images on their own thread (not the Gmail worker), then shows the page with them. */''',
+'''    /** Downloads the images on their own thread (not the mail worker), then shows the page with them. */'''),
+])
+EOF
+cd /home/user/sajeev/mail && timeout 900 gradle :app:assembleRelease -q --console=plain -Pkotlin.compiler.execution.strategy=in-process 2>&1 | grep -v "^w:\|JAVA_TOOL\|_JAVA_OPTIONS" | head -30
+```
+
+Output:
+
+```
+(Bash completed with no output)
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-09 18:40 UTC
+
+Compiles cleanly. Before testing, let me verify my reading of how JavaMail builds folder names inside a server's namespace (used when creating Archive/Trash).
+
+<details><summary>🔧 Disassemble namespace folder construction</summary>
+
+```bash
+cd /tmp/claude-0/s/835631861002/scratchpad/jm && J=$(find /root/.gradle -name "android-mail-1.6.7.jar" | head -1) && unzip -o -q "$J" 'com/sun/mail/imap/DefaultFolder.class' && javap -c -p -classpath . com.sun.mail.imap.IMAPStore | awk '/namespaceToFolders\(/,/areturn/' | grep -E "invoke|charAt|substring|ldc" | head -20; echo "--- IMAPFolder.getFolder"; javap -c -p -classpath . com.sun.mail.imap.IMAPFolder | awk '/public synchronized javax.mail.Folder getFolder\(java.lang.String\)/,/areturn/' | grep -E "invoke|getSeparator|append" | head; echo "--- DefaultFolder.getFolder"; javap -c -p -classpath . com.sun.mail.imap.DefaultFolder | awk '/javax.mail.Folder getFolder\(java.lang.String\)/,/areturn/' | grep -E "invoke" | head
+```
+
+Output:
+
+```
+      31: invokevirtual #88                 // Method java/lang/String.length:()I
+      47: invokevirtual #366                // Method java/lang/String.charAt:(I)C
+      67: invokevirtual #368                // Method java/lang/String.substring:(II)Ljava/lang/String;
+      79: invokespecial #32                 // Method java/lang/StringBuilder."<init>":()V
+      84: invokevirtual #34                 // Method java/lang/StringBuilder.append:(Ljava/lang/String;)Ljava/lang/StringBuilder;
+      88: invokevirtual #34                 // Method java/lang/StringBuilder.append:(Ljava/lang/String;)Ljava/lang/StringBuilder;
+      91: invokevirtual #36                 // Method java/lang/StringBuilder.toString:()Ljava/lang/String;
+     118: invokestatic  #369                // Method java/lang/Boolean.valueOf:(Z)Ljava/lang/Boolean;
+     121: invokevirtual #347                // Method newIMAPFolder:(Ljava/lang/String;CLjava/lang/Boolean;)Lcom/sun/mail/imap/IMAPFolder;
+--- IMAPFolder.getFolder
+       8: invokespecial #106                // Method isDirectory:()Z
+      20: invokespecial #132                // Method javax/mail/MessagingException."<init>":(Ljava/lang/String;)V
+      25: invokevirtual #88                 // Method getSeparator:()C
+      40: invokespecial #57                 // Method java/lang/StringBuilder."<init>":()V
+      47: invokevirtual #58                 // Method java/lang/StringBuilder.append:(Ljava/lang/String;)Ljava/lang/StringBuilder;
+      51: invokevirtual #96                 // Method java/lang/StringBuilder.append:(C)Ljava/lang/StringBuilder;
+      55: invokevirtual #58                 // Method java/lang/StringBuilder.append:(Ljava/lang/String;)Ljava/lang/StringBuilder;
+      58: invokevirtual #60                 // Method java/lang/StringBuilder.toString:()Ljava/lang/String;
+      62: invokevirtual #93                 // Method com/sun/mail/imap/IMAPStore.newIMAPFolder:(Ljava/lang/String;C)Lcom/sun/mail/imap/IMAPFolder;
+--- DefaultFolder.getFolder
+      10: invokevirtual #18                 // Method com/sun/mail/imap/IMAPStore.newIMAPFolder:(Ljava/lang/String;C)Lcom/sun/mail/imap/IMAPFolder;
+Shell cwd was reset to /home/user/sajeev
+```
+
+</details>
+<details><summary>🔧 Install a local Dovecot IMAP server</summary>
+
+```bash
+(which dovecot || (apt-get install -y -q dovecot-imapd >/tmp/claude-0/s/835631861002/scratchpad/apt.log 2>&1 || (apt-get update -q >/dev/null 2>&1 && apt-get install -y -q dovecot-imapd >>/tmp/claude-0/s/835631861002/scratchpad/apt.log 2>&1))) ; which dovecot && dovecot --version; tail -3 /tmp/claude-0/s/835631861002/scratchpad/apt.log 2>/dev/null
+```
+
+Output:
+
+```
+/usr/sbin/dovecot
+2.3.21 (47349e2482)
+Processing triggers for dovecot-core (1:2.3.21+dfsg1-2ubuntu6.5) ...
+invoke-rc.d: could not determine current runlevel
+invoke-rc.d: policy-rc.d denied execution of restart.
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-09 18:41 UTC
+
+Dovecot is installed. Configuring it with folders only inside "INBOX." and MOVE and UIDPLUS turned off:
+
+<details><summary>🔧 Configure and start the test IMAP server — failed</summary>
+
+```bash
+S=/tmp/claude-0/s/835631861002/scratchpad/dovecot; rm -rf $S; mkdir -p $S/run $S/state $S/home && cd $S && openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem -days 2 -subj "/CN=localhost" >/dev/null 2>&1 && cat > dovecot.conf <<EOF
+protocols = imap
+listen = 127.0.0.1
+base_dir = $S/run
+state_dir = $S/state
+log_path = $S/dovecot.log
+info_log_path = $S/dovecot.log
+ssl = yes
+ssl_cert = <$S/cert.pem
+ssl_key = <$S/key.pem
+disable_plaintext_auth = yes
+auth_mechanisms = plain login
+first_valid_uid = 0
+default_internal_user = dovecot
+default_login_user = dovenull
+service imap-login {
+  inet_listener imap { port = 10143 }
+  inet_listener imaps {
+    port = 10993
+    ssl = yes
+  }
+}
+passdb {
+  driver = static
+  args = password=secret
+}
+userdb {
+  driver = static
+  args = uid=0 gid=0 home=$S/home/%u
+}
+mail_location = maildir:~/Maildir
+namespace inbox {
+  inbox = yes
+  separator = .
+  prefix = INBOX.
+}
+# A server without MOVE and UIDPLUS, to test the fallbacks.
+imap_capability = IMAP4rev1 LITERAL+ SASL-IR LOGIN-REFERRALS ID ENABLE IDLE NAMESPACE CHILDREN
+EOF
+chmod 755 $S $S/home; dovecot -c $S/dovecot.conf && sleep 1 && (printf 'a1 LOGIN x y\r\n' | timeout 3 openssl s_client -quiet -connect 127.0.0.1:10993 2>/dev/null | head -2); tail -3 $S/dovecot.log
+```
+
+Output:
+
+```
+Exit code 1
+doveconf: Fatal: Error in configuration file /tmp/claude-0/s/835631861002/scratchpad/dovecot/dovecot.conf line 16: Garbage after '{'
+tail: cannot open '/tmp/claude-0/s/835631861002/scratchpad/dovecot/dovecot.log' for reading: No such file or directory
+```
+
+</details>
+<details><summary>🔧 Fix config syntax and start the server</summary>
+
+```bash
+S=/tmp/claude-0/s/835631861002/scratchpad/dovecot; cd $S && python3 - <<'EOF'
+p='dovecot.conf'; s=open(p).read()
+s=s.replace("  inet_listener imap { port = 10143 }\n","  inet_listener imap {\n    port = 10143\n  }\n")
+open(p,'w').write(s)
+EOF
+dovecot -c $S/dovecot.conf && sleep 1 && (printf 'a1 CAPABILITY\r\na2 LOGOUT\r\n' | timeout 4 openssl s_client -quiet -connect 127.0.0.1:10993 2>/dev/null | head -3); tail -3 $S/dovecot.log
+```
+
+Output:
+
+```
+* OK [CAPABILITY IMAP4rev1 LITERAL+ SASL-IR LOGIN-REFERRALS ID ENABLE IDLE NAMESPACE CHILDREN AUTH=PLAIN AUTH=LOGIN] Dovecot (Ubuntu) ready.
+* CAPABILITY IMAP4rev1 LITERAL+ SASL-IR LOGIN-REFERRALS ID ENABLE IDLE NAMESPACE CHILDREN AUTH=PLAIN AUTH=LOGIN
+a1 OK Pre-login capabilities listed, post-login capabilities have more.
+Dec 09 18:41:32 master: Info: Dovecot v2.3.21 (47349e2482) starting up for imap (core dumps disabled)
+Dec 09 18:41:33 imap-login: Info: Disconnected: Aborted login by logging out (no auth attempts in 0 secs): user=<>, rip=127.0.0.1, lip=127.0.0.1, TLS, session=<FODXzjdiToF/AAAB>
+Shell cwd was reset to /home/user/sajeev
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-09 18:41 UTC
+
+The server is up with no MOVE or UIDPLUS. Now a test program that runs the same move, expunge, folder-creation, Sent-copy and STARTTLS logic as the app:
+
+<details><summary>🔧 Run the IMAP logic test against the server</summary>
+
+```bash
+T=/tmp/claude-0/s/835631861002/scratchpad/imaptest; mkdir -p $T && cd $T && cat > ImapTest.java <<'EOF'
+import com.sun.mail.imap.*;
+import javax.mail.*;
+import javax.mail.internet.*;
+import javax.mail.search.HeaderTerm;
+import java.util.*;
+
+/** Same logic as the app's Imap.kt (move / expunge / makeFolder / findFolder / saveToSent / STARTTLS), on a real server. */
+public class ImapTest {
+    static int fails = 0;
+    static void check(boolean ok, String what) { System.out.println((ok ? "PASS " : "FAIL ") + what); if (!ok) fails++; }
+
+    static Properties props(boolean trustLocal) {
+        Properties p = new Properties();
+        for (String x : new String[]{"imaps", "imap"}) {
+            p.put("mail." + x + ".connectiontimeout", "20000"); p.put("mail." + x + ".timeout", "120000");
+            p.put("mail." + x + ".ssl.checkserveridentity", "true");
+            if (trustLocal) p.put("mail." + x + ".ssl.trust", "*");   // test server's own certificate
+        }
+        for (String x : new String[]{"imap", "smtp"}) { p.put("mail." + x + ".starttls.enable", "true"); p.put("mail." + x + ".starttls.required", "true"); }
+        return p;
+    }
+    static String imapProtocol(int port) { return port == 143 || port == 10143 ? "imap" : "imaps"; }
+
+    // ---- copied from Imap.kt (Kotlin -> Java) ----
+    static void move(IMAPFolder f, Message[] m, Folder to) throws MessagingException {
+        if (((IMAPStore) f.getStore()).hasCapability("MOVE")) { f.moveMessages(m, to); return; }
+        f.copyMessages(m, to);
+        f.setFlags(m, new Flags(Flags.Flag.DELETED), true);
+        expunge(f, m);
+    }
+    static void expunge(IMAPFolder f, Message[] m) throws MessagingException {
+        if (((IMAPStore) f.getStore()).hasCapability("UIDPLUS")) f.expunge(m); else f.expunge();
+    }
+    static String makeFolder(Store s, String name) throws MessagingException {
+        Folder ns = null;
+        try { Folder[] a = s.getPersonalNamespaces(); ns = a.length > 0 ? a[0] : null; } catch (Exception e) { }
+        Folder f = (ns == null || ns.getFullName().isEmpty()) ? s.getFolder(name) : ns.getFolder(name);
+        if (!f.exists()) f.create(Folder.HOLDS_MESSAGES);
+        return f.getFullName();
+    }
+    static Map<String, List<String>> known = new HashMap<>();
+    static {
+        known.put("trash", Arrays.asList("[Gmail]/Trash", "Trash", "Deleted Messages", "Deleted Items", "Deleted", "Bin", "INBOX.Trash"));
+        known.put("sent", Arrays.asList("[Gmail]/Sent Mail", "Sent", "Sent Messages", "Sent Items", "Sent Mail", "INBOX.Sent"));
+        known.put("archive", Arrays.asList("Archive", "Archives", "INBOX.Archive"));
+    }
+    static String findFolder(Store s, String key) throws MessagingException {
+        String attr = key.equals("trash") ? "\\Trash" : key.equals("sent") ? "\\Sent" : "\\Archive";
+        List<IMAPFolder> all = new ArrayList<>();
+        for (Folder f : s.getDefaultFolder().list("*")) if (f instanceof IMAPFolder) all.add((IMAPFolder) f);
+        for (IMAPFolder f : all) { String[] at = f.getAttributes(); if (at != null) for (String a : at) if (a.equalsIgnoreCase(attr)) return f.getFullName(); }
+        for (IMAPFolder f : all) for (String n : known.get(key)) if (n.equalsIgnoreCase(f.getFullName())) return f.getFullName();
+        return null;
+    }
+    // ----
+
+    static MimeMessage mail(Session ss, String subject) throws Exception {
+        MimeMessage m = new MimeMessage(ss);
+        m.setFrom(new InternetAddress("me@example.com")); m.setRecipient(Message.RecipientType.TO, new InternetAddress("you@example.org"));
+        m.setSubject(subject); m.setText("hello"); m.saveChanges();
+        return m;
+    }
+
+    public static void main(String[] a) throws Exception {
+        String user = "u" + System.nanoTime();
+        Store s = Session.getInstance(props(true)).getStore("imaps");
+        s.connect("127.0.0.1", 10993, user, "secret");
+        IMAPStore is = (IMAPStore) s;
+        check(!is.hasCapability("MOVE") && !is.hasCapability("UIDPLUS"), "server has no MOVE / UIDPLUS (fallbacks are tested)");
+
+        // Message-ID uses your own domain when mail.from is set (mailSession), not @localhost.
+        Properties mp = props(true); mp.put("mail.from", "me@example.com");
+        MimeMessage withFrom = mail(Session.getInstance(mp), "id test");
+        check(withFrom.getMessageID().endsWith("@example.com>"), "Message-ID ends in own domain: " + withFrom.getMessageID());
+
+        // Append 3 to INBOX.
+        IMAPFolder inbox = (IMAPFolder) s.getFolder("INBOX");
+        inbox.open(Folder.READ_WRITE);
+        Session ss = Session.getInstance(mp);
+        inbox.appendMessages(new Message[]{ mail(ss, "one"), mail(ss, "two"), mail(ss, "three") });
+        check(inbox.getMessageCount() == 3, "3 emails in Inbox");
+
+        // A plain top-level folder is refused on this server; makeFolder creates it inside INBOX.
+        boolean topLevelRefused = false;
+        try { Folder t = s.getFolder("Archive"); t.create(Folder.HOLDS_MESSAGES); topLevelRefused = !t.exists(); } catch (MessagingException e) { topLevelRefused = true; }
+        check(topLevelRefused, "server refuses a folder outside INBOX (like Courier)");
+        String archive = makeFolder(s, "Archive");
+        check(archive.equals("INBOX.Archive"), "makeFolder made " + archive);
+        check(findFolder(s, "archive") != null && findFolder(s, "archive").equals("INBOX.Archive"), "findFolder finds it again: " + findFolder(s, "archive"));
+        check(makeFolder(s, "Archive").equals("INBOX.Archive"), "makeFolder again: same folder, no error");
+
+        // Archive one email without MOVE / UIDPLUS: copy + delete + expunge.
+        Message[] first = new Message[]{ inbox.getMessage(1) };
+        move(inbox, first, s.getFolder(archive));
+        check(inbox.getMessageCount() == 2, "Inbox has 2 left after the move (expunge fallback worked)");
+        Folder arch = s.getFolder(archive); arch.open(Folder.READ_ONLY);
+        check(arch.getMessageCount() == 1 && "one".equals(arch.getMessage(1).getSubject()), "Archive has the moved email");
+        arch.close(false);
+
+        // Trash made the same way, delete = move there.
+        String trash = findFolder(s, "trash");
+        check(trash == null, "no Trash folder yet");
+        trash = makeFolder(s, "Trash");
+        move(inbox, new Message[]{ inbox.getMessage(1) }, s.getFolder(trash));
+        check(inbox.getMessageCount() == 1, "delete moved to " + trash);
+        inbox.close(false);
+
+        // saveToSent: append only if a search for the Message-ID finds nothing.
+        String sent = makeFolder(s, "Sent");
+        MimeMessage out = mail(ss, "sent one");
+        for (int round = 0; round < 2; round++) {
+            IMAPFolder f = (IMAPFolder) s.getFolder(sent); f.open(Folder.READ_WRITE);
+            if (f.search(new HeaderTerm("Message-ID", out.getMessageID())).length == 0) { out.setFlag(Flags.Flag.SEEN, true); f.appendMessages(new Message[]{ out }); }
+            f.close(false);
+        }
+        IMAPFolder f = (IMAPFolder) s.getFolder(sent); f.open(Folder.READ_ONLY);
+        check(f.getMessageCount() == 1, "Sent copy saved once, not twice (" + f.getMessageCount() + ")");
+        check(f.getMessage(1).isSet(Flags.Flag.SEEN), "Sent copy is marked read");
+        f.close(false);
+        s.close();
+
+        // Port 143 style: plain connection that must switch to TLS (STARTTLS) before signing in.
+        Store st = Session.getInstance(props(true)).getStore(imapProtocol(10143));
+        st.connect("127.0.0.1", 10143, user, "secret");
+        check(st.isConnected(), "STARTTLS (imap protocol, starttls.required) signs in on the plain port");
+        st.close();
+
+        // Closing on another thread while the caller goes on (closeLater) doesn't throw at the caller.
+        Store c2 = Session.getInstance(props(true)).getStore("imaps"); c2.connect("127.0.0.1", 10993, user, "secret");
+        Thread t = new Thread(() -> { try { c2.close(); } catch (Exception e) { } }); t.start(); t.join(5000);
+        check(!c2.isConnected(), "store closed from another thread");
+
+        System.out.println(fails == 0 ? "ALL PASSED" : fails + " FAILED");
+        System.exit(fails == 0 ? 0 : 1);
+    }
+}
+EOF
+CP=$(find /root/.gradle -name "android-mail-1.6.7.jar" | head -1):$(find /root/.gradle -name "android-activation-1.6.7.jar" | head -1)
+javac -cp "$CP" ImapTest.java 2>&1 | grep -v "Picked up" ; java -cp "$CP:." ImapTest 2>&1 | grep -v "Picked up"
+```
+
+Output:
+
+```
+Exception in thread "main" javax.mail.MessagingException: Can't verify identity of server: 127.0.0.1;
+  nested exception is:
+	java.io.IOException: Can't verify identity of server: 127.0.0.1
+	at com.sun.mail.imap.IMAPStore.protocolConnect(IMAPStore.java:718)
+	at javax.mail.Service.connect(Service.java:342)
+	at ImapTest.main(ImapTest.java:67)
+Caused by: java.io.IOException: Can't verify identity of server: 127.0.0.1
+	at com.sun.mail.util.SocketFetcher.checkServerIdentity(SocketFetcher.java:673)
+	at com.sun.mail.util.SocketFetcher.configureSSLSocket(SocketFetcher.java:610)
+	at com.sun.mail.util.SocketFetcher.createSocket(SocketFetcher.java:376)
+	at com.sun.mail.util.SocketFetcher.getSocket(SocketFetcher.java:214)
+	at com.sun.mail.iap.Protocol.<init>(Protocol.java:109)
+	at com.sun.mail.imap.protocol.IMAPProtocol.<init>(IMAPProtocol.java:107)
+	at com.sun.mail.imap.IMAPStore.newIMAPProtocol(IMAPStore.java:739)
+	at com.sun.mail.imap.IMAPStore.protocolConnect(IMAPStore.java:674)
+	... 2 more
+Shell cwd was reset to /home/user/sajeev
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-09 18:42 UTC
+
+Server identity checking works (it rejected the mismatched name). Switching the test to the certificate's name, "localhost":
+
+<details><summary>🔧 Rerun the IMAP logic test</summary>
+
+```bash
+T=/tmp/claude-0/s/835631861002/scratchpad/imaptest; cd $T && sed -i 's/"127.0.0.1", 10993/"localhost", 10993/g; s/"127.0.0.1", 10143/"localhost", 10143/g' ImapTest.java && CP=$(find /root/.gradle -name "android-mail-1.6.7.jar" | head -1):$(find /root/.gradle -name "android-activation-1.6.7.jar" | head -1) && javac -cp "$CP" ImapTest.java 2>&1 | grep -v "Picked up"; java -Djava.net.preferIPv4Stack=true -cp "$CP:." ImapTest 2>&1 | grep -v "Picked up"
+```
+
+Output:
+
+```
+Exception in thread "main" javax.mail.MessagingException: * BYE Internal error occurred. Refer to server log for more information.;
+  nested exception is:
+	com.sun.mail.iap.ConnectionException: * BYE Internal error occurred. Refer to server log for more information.
+	at com.sun.mail.imap.IMAPStore.protocolConnect(IMAPStore.java:714)
+	at javax.mail.Service.connect(Service.java:342)
+	at ImapTest.main(ImapTest.java:67)
+Caused by: com.sun.mail.iap.ConnectionException: * BYE Internal error occurred. Refer to server log for more information.
+	at com.sun.mail.iap.Protocol.handleResult(Protocol.java:417)
+	at com.sun.mail.imap.protocol.IMAPProtocol.capability(IMAPProtocol.java:199)
+	at com.sun.mail.imap.IMAPStore.login(IMAPStore.java:811)
+	at com.sun.mail.imap.IMAPStore.protocolConnect(IMAPStore.java:681)
+	... 2 more
+Shell cwd was reset to /home/user/sajeev
+```
+
+</details>
+<details><summary>🔧 Read the test server log</summary>
+
+```bash
+tail -8 /tmp/claude-0/s/835631861002/scratchpad/dovecot/dovecot.log
+```
+
+Output:
+
+```
+Dec 09 18:41:32 master: Info: Dovecot v2.3.21 (47349e2482) starting up for imap (core dumps disabled)
+Dec 09 18:41:33 imap-login: Info: Disconnected: Aborted login by logging out (no auth attempts in 0 secs): user=<>, rip=127.0.0.1, lip=127.0.0.1, TLS, session=<FODXzjdiToF/AAAB>
+Dec 09 18:42:05 imap-login: Info: Disconnected: Connection closed (no auth attempts in 0 secs): user=<>, rip=127.0.0.1, lip=127.0.0.1, TLS, session=<3/PD0DdiwNV/AAAB>
+Dec 09 18:42:13 imap-login: Info: Login: user=<u1917154699689>, method=PLAIN, rip=127.0.0.1, lip=127.0.0.1, mpid=5536, TLS, session=<xGVD0TdifLJ/AAAB>
+Dec 09 18:42:13 imap(u1917154699689): Error: Invalid settings in userdb: userdb returned 0 as uid
+```
+
+</details>
+<details><summary>🔧 Run server as dovecot user and retest</summary>
+
+```bash
+S=/tmp/claude-0/s/835631861002/scratchpad/dovecot; U=$(id -u dovecot); G=$(id -g dovecot); echo "dovecot uid=$U"; doveadm -c $S/dovecot.conf stop 2>/dev/null; pkill -f "dovecot -c $S" 2>/dev/null; sleep 1; sed -i "s/args = uid=0 gid=0/args = uid=$U gid=$G/; s/first_valid_uid = 0/first_valid_uid = 1/" $S/dovecot.conf && chown -R dovecot:dovecot $S/home && chmod 755 /tmp/claude-0 /tmp/claude-0/s /tmp/claude-0/s/835631861002 /tmp/claude-0/s/835631861002/scratchpad 2>/dev/null; dovecot -c $S/dovecot.conf && sleep 1 && T=/tmp/claude-0/s/835631861002/scratchpad/imaptest && cd $T && CP=$(find /root/.gradle -name "android-mail-1.6.7.jar" | head -1):$(find /root/.gradle -name "android-activation-1.6.7.jar" | head -1) && java -Djava.net.preferIPv4Stack=true -cp "$CP:." ImapTest 2>&1 | grep -v "Picked up"; tail -3 $S/dovecot.log | grep -i error
+```
+
+Output:
+
+```
+dovecot uid=103
+PASS server has no MOVE / UIDPLUS (fallbacks are tested)
+PASS Message-ID ends in own domain: <1826699684.0.1796841750964@example.com>
+PASS 3 emails in Inbox
+PASS server refuses a folder outside INBOX (like Courier)
+PASS makeFolder made INBOX.Archive
+PASS findFolder finds it again: INBOX.Archive
+PASS makeFolder again: same folder, no error
+PASS Inbox has 2 left after the move (expunge fallback worked)
+PASS Archive has the moved email
+PASS no Trash folder yet
+PASS delete moved to INBOX.Trash
+PASS Sent copy saved once, not twice (1)
+PASS Sent copy is marked read
+PASS STARTTLS (imap protocol, starttls.required) signs in on the plain port
+PASS store closed from another thread
+ALL PASSED
+[This command modified 1 file you've previously read: ../../../tmp/claude-0/s/835631861002/scratchpad/dovecot/dovecot.log. Call Read before editing.]
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-09 18:42 UTC
+
+All 15 checks pass on the awkward server. Now confirming the old code really failed there, and testing the provider detection using the app's compiled classes:
+
+<details><summary>🔧 Show old-code failures and test provider detection</summary>
+
+```bash
+T=/tmp/claude-0/s/835631861002/scratchpad/imaptest; cd $T && cat > OldCode.java <<'EOF'
+import com.sun.mail.imap.*; import javax.mail.*; import javax.mail.internet.*; import java.util.*;
+public class OldCode {
+    public static void main(String[] a) throws Exception {
+        Properties p = new Properties(); p.put("mail.imaps.ssl.trust", "*");
+        Store s = Session.getInstance(p).getStore("imaps"); s.connect("localhost", 10993, "old" + System.nanoTime(), "secret");
+        IMAPFolder in = (IMAPFolder) s.getFolder("INBOX"); in.open(Folder.READ_WRITE);
+        MimeMessage m = new MimeMessage(Session.getInstance(p)); m.setText("x"); m.saveChanges(); in.appendMessages(new Message[]{m});
+        Message[] ms = { in.getMessage(1) }; in.setFlags(ms, new Flags(Flags.Flag.DELETED), true);
+        try { in.expunge(ms); System.out.println("old expunge(messages): worked"); } catch (MessagingException e) { System.out.println("old expunge(messages) FAILS: " + e.getMessage()); }
+        try { in.moveMessages(ms, s.getFolder("INBOX")); System.out.println("moveMessages: worked"); } catch (MessagingException e) { System.out.println("moveMessages without MOVE FAILS: " + e.getMessage()); }
+        try { Folder f = s.getFolder("Archive"); f.create(Folder.HOLDS_MESSAGES); System.out.println("old top-level create: " + (f.exists() ? "worked" : "FAILS (not created)")); }
+        catch (MessagingException e) { System.out.println("old top-level create FAILS: " + e.getMessage()); }
+        s.close();
+    }
+}
+EOF
+cat > ProvTest.java <<'EOF'
+import com.sajeev.mail.*;
+public class ProvTest {
+    static int fails = 0;
+    static void eq(Object got, Object want, String what) { boolean ok = java.util.Objects.equals(got, want); System.out.println((ok ? "PASS " : "FAIL ") + what + " -> " + got); if (!ok) fails++; }
+    static String k(String e) { Server s = Providers.INSTANCE.known(e); return s == null ? null : s.getName() + " " + s.getImapHost() + " " + s.getSmtpHost() + ":" + s.getSmtpPort(); }
+    static boolean u(String e) { return Providers.INSTANCE.unsupported(e) != null; }
+    public static void main(String[] a) {
+        eq(k("[your Gmail]"), "Gmail imap.gmail.com smtp.gmail.com:465", "gmail");
+        eq(k("a@yahoo.com"), "Yahoo Mail imap.mail.yahoo.com smtp.mail.yahoo.com:465", "yahoo.com");
+        eq(k("a@yahoo.co.in"), "Yahoo Mail imap.mail.yahoo.com smtp.mail.yahoo.com:465", "yahoo.co.in");
+        eq(k("a@yahoo.fr"), "Yahoo Mail imap.mail.yahoo.com smtp.mail.yahoo.com:465", "yahoo.fr (was a wrong guess before)");
+        eq(k("a@yahoo.com.br"), "Yahoo Mail imap.mail.yahoo.com smtp.mail.yahoo.com:465", "yahoo.com.br");
+        eq(k("a@yahoo.co.jp"), "Yahoo! Japan Mail imap.mail.yahoo.co.jp smtp.mail.yahoo.co.jp:465", "yahoo.co.jp is Yahoo Japan");
+        eq(k("a@aol.co.uk"), "AOL Mail imap.aol.com smtp.aol.com:465", "aol.co.uk");
+        eq(k("a@icloud.com"), "iCloud Mail imap.mail.me.com smtp.mail.me.com:587", "icloud");
+        eq(k("a@gmx.com"), "GMX imap.gmx.com mail.gmx.com:465", "gmx.com outgoing server");
+        eq(k("a@yahoo.example.com"), null, "yahoo.example.com is a company domain, not Yahoo");
+        eq(k("a@mycompany.in"), null, "unknown domain");
+        eq(u("a@hotmail.com"), true, "hotmail.com unsupported");
+        eq(u("a@hotmail.co.uk"), true, "hotmail.co.uk unsupported (was missed before)");
+        eq(u("a@outlook.de"), true, "outlook.de unsupported (was missed before)");
+        eq(u("a@live.in"), true, "live.in unsupported");
+        eq(u("a@proton.me"), true, "proton unsupported");
+        eq(u("a@tutanota.com"), true, "tuta unsupported");
+        eq(u("a@outlook.mycompany.com"), false, "company subdomain named outlook is allowed");
+        eq(u("a@yahoo.com"), false, "yahoo allowed");
+        eq(Providers.INSTANCE.guess("a@mycompany.in").getImapHost(), "imap.mycompany.in", "guess imap");
+        eq(Providers.INSTANCE.known("a@yahoo.com").getAppPassword(), true, "yahoo needs app password");
+        eq(Providers.INSTANCE.known("a@gmx.de").getAppPassword(), false, "gmx uses normal password");
+        System.out.println(fails == 0 ? "ALL PASSED" : fails + " FAILED"); System.exit(fails == 0 ? 0 : 1);
+    }
+}
+EOF
+CP=$(find /root/.gradle -name "android-mail-1.6.7.jar" | head -1):$(find /root/.gradle -name "android-activation-1.6.7.jar" | head -1)
+javac -cp "$CP" OldCode.java 2>&1 | grep -v "Picked up"; java -Djava.net.preferIPv4Stack=true -cp "$CP:." OldCode 2>&1 | grep -v "Picked up"
+echo "=== providers"
+KC=/home/user/sajeev/mail/app/build/tmp/kotlin-classes/release; STD=$(find /root/.gradle -name "kotlin-stdlib-2.0.21.jar" | head -1)
+javac -cp "$KC:$STD" ProvTest.java 2>&1 | grep -v "Picked up"; java -cp "$KC:$STD:." ProvTest 2>&1 | grep -v "Picked up"
+```
+
+Output:
+
+```
+Exception in thread "main" javax.mail.MessagingException: A1 NO [SERVERBUG] Internal error occurred. Refer to server log for more information. [2026-12-09 18:42:54] (0.001 + 0.000 secs).;
+  nested exception is:
+	com.sun.mail.iap.CommandFailedException: A1 NO [SERVERBUG] Internal error occurred. Refer to server log for more information. [2026-12-09 18:42:54] (0.001 + 0.000 secs).
+	at com.sun.mail.imap.IMAPFolder.open(IMAPFolder.java:1049)
+	at com.sun.mail.imap.IMAPFolder.open(IMAPFolder.java:977)
+	at OldCode.main(OldCode.java:6)
+Caused by: com.sun.mail.iap.CommandFailedException: A1 NO [SERVERBUG] Internal error occurred. Refer to server log for more information. [2026-12-09 18:42:54] (0.001 + 0.000 secs).
+	at com.sun.mail.iap.Protocol.handleResult(Protocol.java:412)
+	at com.sun.mail.imap.protocol.IMAPProtocol.select(IMAPProtocol.java:1230)
+	at com.sun.mail.imap.IMAPFolder.open(IMAPFolder.java:1034)
+	... 2 more
+=== providers
+PASS gmail -> Gmail imap.gmail.com smtp.gmail.com:465
+PASS yahoo.com -> Yahoo Mail imap.mail.yahoo.com smtp.mail.yahoo.com:465
+PASS yahoo.co.in -> Yahoo Mail imap.mail.yahoo.com smtp.mail.yahoo.com:465
+PASS yahoo.fr (was a wrong guess before) -> Yahoo Mail imap.mail.yahoo.com smtp.mail.yahoo.com:465
+PASS yahoo.com.br -> Yahoo Mail imap.mail.yahoo.com smtp.mail.yahoo.com:465
+PASS yahoo.co.jp is Yahoo Japan -> Yahoo! Japan Mail imap.mail.yahoo.co.jp smtp.mail.yahoo.co.jp:465
+PASS aol.co.uk -> AOL Mail imap.aol.com smtp.aol.com:465
+PASS icloud -> iCloud Mail imap.mail.me.com smtp.mail.me.com:587
+PASS gmx.com outgoing server -> GMX imap.gmx.com mail.gmx.com:465
+PASS yahoo.example.com is a company domain, not Yahoo -> null
+PASS unknown domain -> null
+PASS hotmail.com unsupported -> true
+PASS hotmail.co.uk unsupported (was missed before) -> true
+PASS outlook.de unsupported (was missed before) -> true
+PASS live.in unsupported -> true
+PASS proton unsupported -> true
+PASS tuta unsupported -> true
+PASS company subdomain named outlook is allowed -> false
+PASS yahoo allowed -> false
+PASS guess imap -> imap.mycompany.in
+PASS yahoo needs app password -> true
+PASS gmx uses normal password -> false
+ALL PASSED
+Shell cwd was reset to /home/user/sajeev
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-09 18:42 UTC
+
+Provider detection passes. The old-code check hit a server-side error; checking the log:
+
+<details><summary>🔧 Show test server errors</summary>
+
+```bash
+grep -i "error" /tmp/claude-0/s/835631861002/scratchpad/dovecot/dovecot.log | tail -3
+```
+
+Output:
+
+```
+Dec 09 18:42:54 imap(old1958246000317)<5671><PRa10zdictR/AAAB>: Error: stat(/tmp/claude-0/s/835631861002/scratchpad/dovecot/home/old1958246000317/Maildir/tmp) failed: Permission denied (euid=103(dovecot) egid=105(dovecot) missing +x perm: /tmp/claude-0, dir owned by 0:0 mode=0700)
+Dec 09 18:42:54 imap(old1958246000317)<5671><PRa10zdictR/AAAB>: Error: stat(/tmp/claude-0/s/835631861002/scratchpad/dovecot/home/old1958246000317/Maildir) failed: Permission denied (euid=103(dovecot) egid=105(dovecot) missing +x perm: /tmp/claude-0, dir owned by 0:0 mode=0700)
+Dec 09 18:42:54 imap(old1958246000317)<5671><PRa10zdictR/AAAB>: Error: stat(/tmp/claude-0/s/835631861002/scratchpad/dovecot/home/old1958246000317/Maildir) failed: Permission denied (euid=103(dovecot) egid=105(dovecot) missing +x perm: /tmp/claude-0, dir owned by 0:0 mode=0700)
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-09 18:43 UTC
+
+The scratchpad's parent folders went back to private permissions, so the server can't reach its mail folders there. Moving its mail storage to a separate folder:
+
+<details><summary>🔧 Relocate server mail storage and rerun both tests</summary>
+
+```bash
+S=/tmp/claude-0/s/835631861002/scratchpad/dovecot; H=/var/tmp/imaptest-home; mkdir -p $H && chown dovecot:dovecot $H && chmod 755 $H && doveadm -c $S/dovecot.conf stop 2>/dev/null; sleep 1; sed -i "s#home=$S/home/%u#home=$H/%u#" $S/dovecot.conf && grep -n "home=" $S/dovecot.conf && dovecot -c $S/dovecot.conf && sleep 1 && cd /tmp/claude-0/s/835631861002/scratchpad/imaptest && CP=$(find /root/.gradle -name "android-mail-1.6.7.jar" | head -1):$(find /root/.gradle -name "android-activation-1.6.7.jar" | head -1) && echo "=== old code on this server" && java -Djava.net.preferIPv4Stack=true -cp "$CP:." OldCode 2>&1 | grep -v "Picked up" && echo "=== new logic" && java -Djava.net.preferIPv4Stack=true -cp "$CP:." ImapTest 2>&1 | grep -v "Picked up" | tail -4
+```
+
+Output:
+
+```
+30:  args = uid=103 gid=105 home=/var/tmp/imaptest-home/%u
+=== old code on this server
+old expunge(messages) FAILS: UID EXPUNGE not supported
+moveMessages without MOVE FAILS: MOVE not supported
+old top-level create: FAILS (not created)
+=== new logic
+PASS Sent copy is marked read
+PASS STARTTLS (imap protocol, starttls.required) signs in on the plain port
+PASS store closed from another thread
+ALL PASSED
+Shell cwd was reset to /home/user/sajeev
+[This command modified 1 file you've previously read: ../../../tmp/claude-0/s/835631861002/scratchpad/dovecot/dovecot.log. Call Read before editing.]
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-09 18:43 UTC
+
+Confirmed: the old code fails on such servers (Archive and Delete would error) and the new logic passes. Let me review the final versions of the changed sections.
+
+<details><summary>🔧 Review connection handling code</summary>
+
+```bash
+cd /home/user/sajeev/mail/app/src/main/java/com/sajeev/mail && sed -n 17,30p Imap.kt && echo ... && sed -n 74,135p Imap.kt
+```
+
+Output:
+
+```
+object Imap {
+    @Volatile private var store: Store? = null
+    @Volatile private var storeUser: String? = null
+    /**
+     * Guards [store], [storeUser] and the folder names in [special] for a moment only. It is never held during a
+     * network call: switching account (on the main thread) must never wait for a slow server.
+     */
+    private val lock = Any()
+    private val special = HashMap<String, String>()
+    /** The connection [special]'s folder names were looked up on. */
+    private var specialFor: Store? = null
+
+    /**
+     * Connection settings for [s]. IMAP port 143 and SMTP ports 587 / 25 switch to TLS (STARTTLS) before signing
+...
+        val host = if (imap) s.imapHost else s.smtpHost; val port = if (imap) s.imapPort else s.smtpPort
+        if (!Account.google(c)) {
+            val pass = Account.password(c) ?: throw MessagingException("Not signed in")
+            return make(Session.getInstance(props(s)), s).also { it.connect(host, port, email, pass) }
+        }
+        val token = GoogleAuth.token(c)
+        try {
+            return make(Session.getInstance(props(s, true)), s).also { it.connect(host, port, email, token) }
+        } catch (e: AuthenticationFailedException) {
+            GoogleAuth.invalidate(c, token)
+            return make(Session.getInstance(props(s, true)), s).also { it.connect(host, port, email, GoogleAuth.token(c)) }
+        }
+    }
+
+    private fun store(c: Context): Store {
+        val email = Account.email(c) ?: throw MessagingException("Not signed in")
+        val seen = synchronized(lock) { store.takeIf { storeUser == email } }
+        // isConnected asks the server (NOOP), so it runs outside the lock.
+        if (seen != null && seen.isConnected) return seen
+        val fresh = login(c, true) { ss, s -> ss.getStore(imapProtocol(s)) }
+        var drop: Store? = null
+        val use = synchronized(lock) {
+            val now = store
+            if (now != null && now !== seen && storeUser == email) { drop = fresh; now }   // another thread connected meanwhile
+            else { drop = now; store = fresh; storeUser = email; fresh }
+        }
+        drop?.let { closeLater(it) }
+        return use
+    }
+
+    /** Drops the connection (signing out / switching account): work still using it stops at its next step. */
+    fun disconnect() {
+        val old = synchronized(lock) { store.also { store = null; storeUser = null } }
+        old?.let { closeLater(it) }
+    }
+
+    /** Closing says goodbye to the server, which can take a while on a bad connection: done on its own thread. */
+    private fun closeLater(s: Store) { Thread { runCatching { s.close() } }.start() }
+
+    /** Real folder name for inbox / spam / all / trash (Gmail names them per language, so look up by IMAP attribute). */
+    private val knownNames = mapOf(
+        "trash" to listOf("[Gmail]/Trash", "[Gmail]/Bin", "[Google Mail]/Trash", "[Google Mail]/Bin",
+            "Trash", "Deleted Messages", "Deleted Items", "Deleted", "Bin", "INBOX.Trash"),
+        "spam" to listOf("[Gmail]/Spam", "[Google Mail]/Spam", "Spam", "Junk", "Bulk", "Bulk Mail", "Junk E-mail", "Junk Email", "INBOX.Spam", "INBOX.Junk"),
+        "all" to listOf("[Gmail]/All Mail", "[Google Mail]/All Mail"),
+… (16 more lines)
+```
+
+</details>
+<details><summary>🔧 Review diff of delete and body changes</summary>
+
+```bash
+cd /home/user/sajeev && git diff --stat && git diff mail/app/src/main/java/com/sajeev/mail/Imap.kt | sed -n '/fun delete/,/^@@/p;/fun body/,/^@@/p' | head -80
+```
+
+Output:
+
+```
+ mail/app/src/main/java/com/sajeev/mail/Actions.kt  |   3 +-
+ .../main/java/com/sajeev/mail/ComposeActivity.kt   |   4 +-
+ mail/app/src/main/java/com/sajeev/mail/Images.kt   |   4 +-
+ mail/app/src/main/java/com/sajeev/mail/Imap.kt     | 194 +++++++++++++++------
+ .../src/main/java/com/sajeev/mail/LoginActivity.kt |  87 +++++----
+ mail/app/src/main/java/com/sajeev/mail/Mailbox.kt  |  10 +-
+ .../src/main/java/com/sajeev/mail/MainActivity.kt  |   7 +-
+ .../app/src/main/java/com/sajeev/mail/Providers.kt |  83 ++++++---
+ .../src/main/java/com/sajeev/mail/ReadActivity.kt  |   4 +-
+ mail/app/src/main/java/com/sajeev/mail/Ui.kt       |   4 +-
+ 10 files changed, 286 insertions(+), 114 deletions(-)
+     fun delete(c: Context, key: String, uids: Collection<Long>, force: Boolean = false): Int {
+         // [force]: you confirmed it's you and chose to delete a locked email anyway.
+         val locked = if (force) emptySet() else Mailbox.locked(c)
+         val lockedSenders = if (force) emptySet() else Mailbox.lockedSenders(c)
+-        val trash = findFolder(store(c), "trash")
++        val gmail = Account.gmail(c)
++        // An account with no Trash folder gets one (Gmail's may only be hidden from IMAP: see gmailTrash).
++        val trash = store(c).let { s -> findFolder(s, "trash") ?: if (gmail) null else makeFolder(s, "Trash") }
+         val kept = HashSet<Long>()
+         withFolder(c, key, Folder.READ_WRITE) { f ->
+             for (chunk in uids.toList().chunked(500)) {
+@@ -337,8 +393,7 @@ object Imap {
+-    fun body(c: Context, key: String, uid: Long): Body = withFolder(c, key, Folder.READ_WRITE) { f ->
++    fun body(c: Context, key: String, uid: Long): Body {
++        val account = Accounts.active(c)
++        return readBody(c, key, uid).also {
++            // Switched account while it loaded: these numbers belong to the other account's cache.
++            if (Accounts.active(c) == account) {
++                Mailbox.setSeen(c, key, listOf(uid), true); it.messageId?.let { id -> Mailbox.setMsgId(c, key, uid, id.trim()) }
++            }
++        }
++    }
++
++    private fun readBody(c: Context, key: String, uid: Long): Body = withFolder(c, key, Folder.READ_WRITE) { f ->
+         val m = f.getMessageByUID(uid) ?: throw MessagingException("This email is no longer in the folder.")
+         val sc = scan(m, true)
+         val html = sc.html; val plain = sc.plain; val inline = sc.inline
+@@ -518,18 +589,26 @@ object Imap {
+```
+
+</details>
+<details><summary>🔧 Match folder names inside INBOX; review sign-in code</summary>
+
+```bash
+cd /home/user/sajeev/mail/app/src/main/java/com/sajeev/mail && python3 - <<'EOF'
+p='Imap.kt'; s=open(p).read()
+for a,b in [
+('''    /** Real folder name for inbox / spam / all / trash (Gmail names them per language, so look up by IMAP attribute). */
+    private val knownNames = mapOf(
+        "trash" to listOf("[Gmail]/Trash", "[Gmail]/Bin", "[Google Mail]/Trash", "[Google Mail]/Bin",
+            "Trash", "Deleted Messages", "Deleted Items", "Deleted", "Bin", "INBOX.Trash"),
+        "spam" to listOf("[Gmail]/Spam", "[Google Mail]/Spam", "Spam", "Junk", "Bulk", "Bulk Mail", "Junk E-mail", "Junk Email", "INBOX.Spam", "INBOX.Junk"),
+        "all" to listOf("[Gmail]/All Mail", "[Google Mail]/All Mail"),
+        "sent" to listOf("[Gmail]/Sent Mail", "[Google Mail]/Sent Mail", "Sent", "Sent Messages", "Sent Items", "Sent Mail", "INBOX.Sent"),
+        "archive" to listOf("Archive", "Archives", "INBOX.Archive"),
+    )
+''','''    /**
+     * Usual folder names, for servers that don't mark their special folders (Gmail names them per language, so it
+     * is looked up by IMAP attribute first). Each name also counts directly inside INBOX ("INBOX.Sent Items"),
+     * where some servers keep every folder.
+     */
+    private val knownNames = mapOf(
+        "trash" to listOf("[Gmail]/Trash", "[Gmail]/Bin", "[Google Mail]/Trash", "[Google Mail]/Bin",
+            "Trash", "Deleted Messages", "Deleted Items", "Deleted", "Bin"),
+        "spam" to listOf("[Gmail]/Spam", "[Google Mail]/Spam", "Spam", "Junk", "Bulk", "Bulk Mail", "Junk E-mail", "Junk Email"),
+        "all" to listOf("[Gmail]/All Mail", "[Google Mail]/All Mail"),
+        "sent" to listOf("[Gmail]/Sent Mail", "[Google Mail]/Sent Mail", "Sent", "Sent Messages", "Sent Items", "Sent Mail"),
+        "archive" to listOf("Archive", "Archives"),
+    ).mapValues { (_, names) -> names + names.flatMap { listOf("INBOX.$it", "INBOX/$it") } }
+'''),
+]:
+    assert s.count(a)==1; s=s.replace(a,b)
+open(p,'w').write(s)
+EOF
+sed -n '/^        val email = field("Email address"/,/^    private fun googleBusy/p' LoginActivity.kt | sed -n 95,175p
+```
+
+Output:
+
+```
+            }
+        }
+
+        /** "host" or "host:port" (a leading "imaps://" or similar is ignored); null if it doesn't look like a server. */
+        fun hostPort(t: String, port: Int): Pair<String, Int>? {
+            val v = t.trim().lowercase().substringAfter("://").removeSuffix("/")
+            val h = v.substringBefore(':'); val pn = v.substringAfter(':', "").let { if (it.isEmpty()) port else it.toIntOrNull() }
+            return if (pn != null && pn in 1..65535 && Regex("[a-z0-9.-]+\\.[a-z]{2,}").matches(h)) h to pn else null
+        }
+
+        signIn.setOnClickListener {
+            describeNow()
+            val e = email.text.toString().trim().lowercase()
+            val known = Providers.known(e)
+            // App passwords are shown in groups with spaces (or dashes for iCloud); a normal password is used as typed.
+            val p = if (known?.appPassword == true) pass.text.toString().replace(" ", "") else pass.text.toString()
+            fun err(s: String) { showError(s) }
+            if ('@' !in e || '.' !in Providers.domain(e) || p.isEmpty()) { err("Enter your email address and password."); return@setOnClickListener }
+            Providers.unsupported(e)?.let { err(it); return@setOnClickListener }
+            // Gmail app passwords are exactly 16 letters. Anything else is probably the normal Google password:
+            // refuse it here so it is never sent anywhere.
+            if (known?.gmail == true && !Regex("[a-zA-Z]{16}").matches(p)) {
+                pass.setText("")
+                err("That isn't an app password. A Gmail app password is exactly 16 letters, like abcd efgh ijkl mnop. " +
+                    "Don't use your normal Google password here.")
+                return@setOnClickListener
+            }
+            val base = known ?: Providers.guess(e)
+            val server = if (servers.visibility != View.VISIBLE) base else {
+                val i = hostPort(imapHost.text.toString(), 993); val o = hostPort(smtpHost.text.toString(), 465)
+                if (i == null || o == null) { err("Check the server names, like imap.example.com and smtp.example.com."); return@setOnClickListener }
+                base.copy(imapHost = i.first, imapPort = i.second, smtpHost = o.first, smtpPort = o.second)
+            }
+            val app = applicationContext
+            fun save() = switchAccount(Accounts.idFor(this, e), after = { Account.save(app, e, p, server) }, label = "Signing in")
+            signIn.isEnabled = false; signIn.text = "Signing in…"
+            // Not on the mail worker: a long refresh of the current account mustn't keep this waiting.
+            bg({ Imap.test(e, p, server = server) }, { x ->
+                signIn.isEnabled = true; signIn.text = "Sign in"
+                if (x is Imap.OutgoingFailed) {
+                    // Reading works; sending doesn't. Show the servers, and let mail be read and cleaned up anyway.
+                    servers.visibility = View.VISIBLE; editServers.visibility = View.GONE
+                    popup(R.drawable.ic_warning, "Sending won't work yet",
+                        "Reading mail works, but the outgoing server ${server.smtpHost} (port ${server.smtpPort}) didn't: " +
+                            Imap.explain(x.cause ?: x, server.name, google = false) +
+                            "\n\nCheck the outgoing server and port (465 or 587), or sign in anyway to read and clean up your mail.", cRed)
+                        .secondary("Check settings").primary("Sign in anyway") { save() }.show()
+                    return@bg
+                }
+                val noHost = generateSequence(x) { it.cause }.any { it is java.net.UnknownHostException }
+                err(if (noHost && servers.visibility == View.VISIBLE)
+                    "Couldn't find the server ${server.imapHost}. Check the server settings (your provider's help pages list them) and your connection."
+                else if (known == null && x is javax.mail.AuthenticationFailedException)
+                    "${server.name} refused the sign-in. Check the password and the server settings, and that IMAP access is on in your email settings."
+                else Imap.explain(x, server.name, google = false))
+            }, reader) { save() }
+        }
+    }
+
+    private fun googleBusy(on: Boolean) {
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-09 18:44 UTC
+
+The sign-in logic reads correctly. Recompiling:
+
+<details><summary>🔧 Compile the app</summary>
+
+```bash
+cd /home/user/sajeev/mail && timeout 900 gradle :app:assembleRelease -q --console=plain -Pkotlin.compiler.execution.strategy=in-process 2>&1 | grep -v "^w:\|JAVA_TOOL\|_JAVA_OPTIONS" | head -20; echo "exit=${PIPESTATUS[0]}"
+```
+
+Output:
+
+```
+exit=0
+```
+
+</details>
+<details><summary>🔧 Save sent copy in the background</summary>
+
+```bash
+cd /home/user/sajeev/mail/app/src/main/java/com/sajeev/mail && python3 - <<'EOF'
+p='Imap.kt'; s=open(p).read()
+for a,b in [
+('''        login(c, false) { ss, s -> ss.getTransport(smtpProtocol(s)) }.use { t -> t.sendMessage(msg, msg.allRecipients) }
+        // Gmail files sent mail in Sent by itself; many others don't, so put a copy there unless it's already there.
+        if (!Account.gmail(c)) runCatching { saveToSent(c, msg) }
+    }''','''        login(c, false) { ss, s -> ss.getTransport(smtpProtocol(s)) }.use { t -> t.sendMessage(msg, msg.allRecipients) }
+        // Gmail files sent mail in Sent by itself; many others don't. A moment later (so a provider that does has
+        // done it), a copy goes there unless it's already there: in the background, so sending doesn't wait. Not
+        // if you've switched account by then (it would land in the other account's Sent).
+        if (!Account.gmail(c)) {
+            val app = c.applicationContext; val account = Accounts.active(app)
+            BaseActivity.main.postDelayed({
+                BaseActivity.worker.execute { if (Accounts.active(app) == account) runCatching { saveToSent(app, msg) } }
+            }, 2500)
+        }
+    }'''),
+('''        val id = msg.messageID ?: return
+        Thread.sleep(3000)   // give the provider time to file its own copy first
+        withFolder''','''        val id = msg.messageID ?: return
+        withFolder'''),
+]:
+    assert s.count(a)==1,a[:60]; s=s.replace(a,b)
+open(p,'w').write(s)
+EOF
+grep -n "refreshSoon" ComposeActivity.kt Mailbox.kt | head -3
+```
+
+Output:
+
+```
+ComposeActivity.kt:462:                Mailbox.refreshSoon(applicationContext, "sent")   // the Sent tab shows it without a manual refresh
+Mailbox.kt:48:    fun refreshSoon(c: Context, folder: String, delayMs: Long = 3000) {
+```
+
+</details>
+<details><summary>🔧 Compile the app</summary>
+
+```bash
+cd /home/user/sajeev/mail && timeout 900 gradle :app:assembleRelease -q --console=plain -Pkotlin.compiler.execution.strategy=in-process 2>&1 | grep -v "^w:\|JAVA_TOOL\|_JAVA_OPTIONS" | head -20; echo "exit=${PIPESTATUS[0]}"
+```
+
+Output:
+
+```
+exit=0
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-09 18:46 UTC
+
+Compiles. A final scan of places that depend on the active account's provider name:
+
+<details><summary>🔧 List provider-name and explain usages</summary>
+
+```bash
+cd /home/user/sajeev/mail/app/src/main/java/com/sajeev/mail && grep -n "Account.label\|Account.googleMode\|explain(" *.kt | grep -v "fun explain"
+```
+
+Output:
+
+```
+ComposeActivity.kt:459:            }, { e -> if (e is TooBig) tooBig() else toast(Imap.explain(e)) }, pool = reader) {   // not behind a long refresh
+Imap.kt:756:            e is com.google.android.gms.common.api.ApiException -> GoogleAuth.explain(e)
+LoginActivity.kt:222:                            Imap.explain(x.cause ?: x, server.name, google = false) +
+LoginActivity.kt:232:                else Imap.explain(x, server.name, google = false))
+LoginActivity.kt:243:        showError(Imap.explain(e, "Gmail", google = true) + if (sha != GoogleAuth.EXPECTED_SHA1)
+MainActivity.kt:467:            if (!swipe.isRefreshing) loader.show(if (firstLoad) "Connecting to ${Account.label}" else if (now) "Refreshing" else "Checking for new mail",
+MainActivity.kt:478:                if (folder == f) syncError = Imap.explain(e)
+MainActivity.kt:486:                syncError = Imap.explain(e); refresh()
+MainActivity.kt:490:                popup(R.drawable.ic_warning, "Sign-in failed", Imap.explain(e), cRed)
+ReadActivity.kt:219:            else showError(Imap.explain(e), "Try again" to { recreate() })
+SenderActivity.kt:97:            if (e is GoogleAuth.NeedsConsent) askGoogle(e) { refreshSender() } else toast(Imap.explain(e))
+Ui.kt:297:                        else -> toast(Imap.explain(e))
+Ui.kt:342:                else -> toast(Imap.explain(e))
+Ui.kt:409:            catch (x: com.google.android.gms.common.api.ApiException) { toast(GoogleAuth.explain(x)); return }
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-09 18:46 UTC
+
+All remaining uses refer to the active account, which is refreshed before any mail operation. Committing and pushing with the chat log:
+
+<details><summary>🔧 Commit fixes, update chat log, push</summary>
+
+```bash
+cd /home/user/sajeev && git add mail/app && git commit -q -m "Mail: fix bugs found in a full review
+
+- Switching account no longer freezes the app while a slow server is
+  connecting (the account switch waited on a lock held during network calls).
+- Archive and Delete work on servers without IMAP MOVE / UIDPLUS, and on
+  servers that keep folders inside INBOX (Archive / Trash made there).
+- Accounts without a Trash folder get one instead of failing to delete;
+  blocked-sender cleanup can no longer fail a whole refresh.
+- Sign-in: errors describe the account being added (not the current one),
+  the outgoing server is checked too (with 'Sign in anyway'), saved server
+  settings are kept when signing in again, the provider help doesn't flicker
+  while typing, and sign-in / sending don't wait behind a long refresh.
+- Signing out of the first account also removes its blocked / locked lists,
+  so the next account to sign in doesn't inherit them.
+- Providers: country domains (yahoo.fr, hotmail.co.uk...), Yahoo Japan, Zoho
+  EU, correct GMX outgoing server and per-provider password notes; Outlook,
+  Proton and Tuta explained as not possible. IMAP port 143 (STARTTLS) works.
+- Archive confirmation is right for non-Gmail accounts; Mark unread waits for
+  the email to load; one-click unsubscribe only calls public servers;
+  Message-IDs use your own domain; sent copies are filed in the background.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && python3 /tmp/claude-0/s/835631861002/scratchpad/tools/chat2md.py /root/.claude/projects/-home-user-sajeev/f9980611-3be7-5afc-bf66-a85d6ba6f286.jsonl mail/CHAT.md && ! grep -rqF -f /tmp/claude-0/s/835631861002/scratchpad/tools/secrets.nonempty mail/CHAT.md mail/chat && git add mail/CHAT.md mail/chat && git commit -q -m "Mail: update chat log
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8"; for i in 1 2 3 4; do git push -q -u origin ccr-0ad41868-k71xph && break; sleep $((2**i)); done; git log --oneline -3; git status --short | head
+```
+
 </details>
 
 ---
