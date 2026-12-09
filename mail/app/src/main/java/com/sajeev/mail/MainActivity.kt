@@ -389,11 +389,7 @@ class MainActivity : BaseActivity() {
     private fun version(): String = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "?"
 
     private fun about() {
-        popup(R.drawable.ic_mail, "Mail", "Version ${version()}\n\nGmail, grouped by sender. Clean up in bulk: delete, archive, unsubscribe, block.\n\n" +
-            "No ads, no tracking. Emails come straight from Gmail and are kept only on this phone.")
-            .item("Source code", R.drawable.ic_link, sub = "github.com/sajeevur/sajeev") {
-                runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/sajeevur/sajeev/tree/ccr-0ad41868-k71xph/mail"))) }
-            }
+        popup(R.drawable.ic_mail, "Mail", "Version ${version()}\n\nDeveloper: Sajeev Kumar\nsajeevur@gmail.com")
             .primary("Close").show()
     }
 
