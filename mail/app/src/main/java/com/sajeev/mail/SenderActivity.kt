@@ -31,7 +31,7 @@ class SenderActivity : BaseActivity() {
         key = intent.getStringExtra("key") ?: ""
         byDomain = intent.getBooleanExtra("byDomain", false)
 
-        header.addView(headerButton("←") { finish() })
+        header.addView(headerIcon(R.drawable.ic_back) { finish() })
         title = headerTitle("", key).first
 
         val top = LinearLayout(this).apply {
@@ -39,9 +39,10 @@ class SenderActivity : BaseActivity() {
         }
         info = text("", 13.5f, cSub)
         top.addView(info)
-        actions = LinearLayout(this).apply { setPadding(0, px(10), 0, 0) }
-        top.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(actions) })
         root.addView(top)
+        actions = LinearLayout(this)
+        root.addView(View(this).apply { setBackgroundColor(cLine) }, lp(h = 1))
+        root.addView(actions)
         root.addView(View(this).apply { setBackgroundColor(cLine) }, lp(h = 1))
 
         val list = ListView(this).apply {
@@ -72,13 +73,15 @@ class SenderActivity : BaseActivity() {
         actions.removeAllViews()
         val gs = listOf(g)
         val after = { load() }
-        fun act(label: String, bg: Int, fg: Int, f: () -> Unit) = actions.addView(pill(label, bg, fg, f), lp(-2, -2, r = 8))
-        act("🗑 Delete all", cRed, Color.WHITE) { deleteGroups(folder, gs, byDomain, after) }
-        if (folder == "inbox") act("Archive all", cBlueSoft, cAccent) { archiveGroups(gs, byDomain, after) }
-        if (folder == "spam") act("Not spam", cBlueSoft, cAccent) { notSpamGroups(gs, after) }
-        if (mails.any { it.unsub.isNotEmpty() }) act("Unsubscribe", cBlueSoft, cAccent) { unsubscribeGroups(folder, gs, byDomain, after) }
-        act("Block", cRedSoft, cRed) { blockGroups(folder, gs, byDomain, after) }
-        if (g.unread > 0) act("Mark all read", cBlueSoft, cAccent) { readGroups(folder, gs, after) }
+        val acts = mutableListOf(Act(R.drawable.ic_delete, "Delete all", cRed) { deleteGroups(folder, gs, byDomain, after) })
+        if (folder == "inbox") acts += Act(R.drawable.ic_archive, "Archive", cAccent) { archiveGroups(gs, byDomain, after) }
+        if (folder == "spam") acts += Act(R.drawable.ic_inbox, "Not spam", cAccent) { notSpamGroups(gs, after) }
+        if (mails.any { it.unsub.isNotEmpty() }) acts += Act(R.drawable.ic_unsub, "Unsub", cAccent) { unsubscribeGroups(folder, gs, byDomain, after) }
+        acts += Act(R.drawable.ic_block, "Block", cRed) { blockGroups(folder, gs, byDomain, after) }
+        if (g.unread > 0) acts += Act(R.drawable.ic_done, "Read", cAccent) { readGroups(folder, gs, after) }
+        val addrs = mails.map { it.addr }.distinct()
+        if (addrs.size == 1) acts += Act(R.drawable.ic_mail, "Email", cAccent) { ComposeActivity.open(this, to = addrs[0]) }
+        actions.addView(actionRow(acts), lp())
         adapter.notifyDataSetChanged()
     }
 

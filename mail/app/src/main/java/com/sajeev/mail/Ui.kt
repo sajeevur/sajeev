@@ -82,6 +82,39 @@ open class BaseActivity : Activity() {
         setOnClickListener { onClick() }
     }
 
+    /** Touch ripple for custom buttons. */
+    fun ripple(borderless: Boolean = false): android.graphics.drawable.Drawable? {
+        val tv = android.util.TypedValue()
+        theme.resolveAttribute(if (borderless) android.R.attr.selectableItemBackgroundBorderless
+            else android.R.attr.selectableItemBackground, tv, true)
+        return getDrawable(tv.resourceId)
+    }
+
+    fun icon(res: Int, color: Int, sizeDp: Int = 24) = android.widget.ImageView(this).apply {
+        setImageResource(res); imageTintList = android.content.res.ColorStateList.valueOf(color)
+        layoutParams = LinearLayout.LayoutParams(px(sizeDp), px(sizeDp))
+    }
+
+    /** White icon button for the blue header. */
+    fun headerIcon(res: Int, onClick: () -> Unit) = icon(res, Color.WHITE).apply {
+        layoutParams = LinearLayout.LayoutParams(px(48), px(48))
+        setPadding(px(12), px(12), px(12), px(12)); background = ripple(true)
+        setOnClickListener { onClick() }
+    }
+
+    class Act(val icon: Int, val label: String, val color: Int, val onClick: () -> Unit)
+
+    /** A bar of equal-width buttons, icon above label (like Gmail's bottom actions). */
+    fun actionRow(acts: List<Act>) = LinearLayout(this).apply {
+        setBackgroundColor(cCard); setPadding(px(4), px(4), px(4), px(4))
+        for (a in acts) addView(LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+            setPadding(0, px(8), 0, px(8)); background = ripple(); setOnClickListener { a.onClick() }
+            addView(icon(a.icon, a.color, 22))
+            addView(text(a.label, 11.5f, a.color, true, 1).apply { gravity = Gravity.CENTER; setPadding(0, px(3), 0, 0) })
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+    }
+
     /** White text button for the blue header. */
     fun headerButton(label: String, onClick: () -> Unit) = text(label, 20f, Color.WHITE).apply {
         gravity = Gravity.CENTER; minWidth = px(44); setPadding(px(10), px(4), px(10), px(4))

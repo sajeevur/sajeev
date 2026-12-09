@@ -65,13 +65,14 @@ object Imap {
         "trash" to listOf("[Gmail]/Trash", "[Gmail]/Bin", "[Google Mail]/Trash", "[Google Mail]/Bin"),
         "spam" to listOf("[Gmail]/Spam", "[Google Mail]/Spam"),
         "all" to listOf("[Gmail]/All Mail", "[Google Mail]/All Mail"),
+        "sent" to listOf("[Gmail]/Sent Mail", "[Google Mail]/Sent Mail"),
     )
 
     /** Real folder name, found by IMAP attribute or by Gmail's usual names; null if Gmail doesn't show it over IMAP. */
     private fun findFolder(s: Store, key: String): String? {
         if (key == "inbox") return "INBOX"
         special[key]?.let { return it }
-        val attr = when (key) { "spam" -> "\\Junk"; "all" -> "\\All"; "trash" -> "\\Trash"; else -> return null }
+        val attr = when (key) { "spam" -> "\\Junk"; "all" -> "\\All"; "trash" -> "\\Trash"; "sent" -> "\\Sent"; else -> return null }
         val all = s.defaultFolder.list("*").mapNotNull { it as? IMAPFolder }
         val hit = all.firstOrNull { f -> runCatching { f.attributes }.getOrNull()?.any { it.equals(attr, true) } == true }
             ?: all.firstOrNull { f -> knownNames[key].orEmpty().any { it.equals(f.fullName, true) } }
@@ -235,7 +236,13 @@ object Imap {
 
     // ---- reading ----
 
-    class Body(val html: String, val attachments: List<String>, val to: String)
+    class Body(
+        val html: String, val attachments: List<String>, val to: String,
+        /** Plain text of the email, for quoting in a reply / forward. */
+        val plain: String,
+        val messageId: String?, val references: String?,
+        val replyTo: List<String>, val toList: List<String>, val ccList: List<String>, val from: String,
+    )
 
     /** Downloads one email's text and marks it read. */
     fun body(c: Context, key: String, uid: Long): Body = withFolder(c, key, Folder.READ_WRITE) { f ->
@@ -265,12 +272,72 @@ object Imap {
         walk(m)
         if (!m.isSet(Flags.Flag.SEEN)) m.setFlag(Flags.Flag.SEEN, true)
         val to = runCatching { m.getRecipients(Message.RecipientType.TO)?.joinToString(", ") { (it as? InternetAddress)?.toUnicodeString() ?: it.toString() } }.getOrNull() ?: ""
+        fun addrs(a: Array<Address>?) = a.orEmpty().mapNotNull { (it as? InternetAddress)?.address?.lowercase() }
+        fun header(n: String) = runCatching { m.getHeader(n)?.firstOrNull() }.getOrNull()
+        val quote = (plain ?: html?.let {
+            android.text.Html.fromHtml(it.replace(Regex("(?is)<(style|script|head)[^>]*>.*?</\\1>"), ""),
+                android.text.Html.FROM_HTML_MODE_COMPACT).toString().replace('\uFFFC', ' ')
+        } ?: "").trim().take(20000)
+        val fromAddr = (m.from?.firstOrNull() as? InternetAddress)
         val page = html ?: plain?.let {
             "<pre style=\"white-space:pre-wrap;word-wrap:break-word;font-family:sans-serif;font-size:15px\">" +
                 it.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;") + "</pre>"
         } ?: "<p style=\"color:#888\">(no text)</p>"
-        Body(page, atts, to)
+        Body(page, atts, to, quote, header("Message-ID"), header("References"),
+            runCatching { addrs(m.replyTo) }.getOrDefault(emptyList()),
+            runCatching { addrs(m.getRecipients(Message.RecipientType.TO)) }.getOrDefault(emptyList()),
+            runCatching { addrs(m.getRecipients(Message.RecipientType.CC)) }.getOrDefault(emptyList()),
+            fromAddr?.toUnicodeString() ?: "")
     }.also { Mailbox.setSeen(c, key, listOf(uid), true) }
+
+    // ---- writing ----
+
+    class Attachment(val name: String, val mime: String, val bytes: ByteArray)
+
+    /** Sends through Gmail (smtp.gmail.com); Gmail keeps a copy in Sent. */
+    fun send(
+        c: Context, to: List<String>, cc: List<String>, bcc: List<String>, subject: String, text: String,
+        inReplyTo: String?, references: String?, files: List<Attachment>,
+    ) {
+        val email = Account.email(c) ?: throw MessagingException("Not signed in")
+        val msg = MimeMessage(Session.getInstance(props())).apply {
+            setFrom(InternetAddress(email))
+            if (to.isNotEmpty()) setRecipients(Message.RecipientType.TO, to.map { InternetAddress(it) }.toTypedArray())
+            if (cc.isNotEmpty()) setRecipients(Message.RecipientType.CC, cc.map { InternetAddress(it) }.toTypedArray())
+            if (bcc.isNotEmpty()) setRecipients(Message.RecipientType.BCC, bcc.map { InternetAddress(it) }.toTypedArray())
+            setSubject(subject, "UTF-8")
+            inReplyTo?.let { setHeader("In-Reply-To", it) }
+            (listOfNotNull(references, inReplyTo).joinToString(" ").ifBlank { null })?.let { setHeader("References", it) }
+            sentDate = java.util.Date()
+            if (files.isEmpty()) setText(text, "UTF-8")
+            else setContent(javax.mail.internet.MimeMultipart().apply {
+                addBodyPart(javax.mail.internet.MimeBodyPart().apply { setText(text, "UTF-8") })
+                for (f in files) addBodyPart(javax.mail.internet.MimeBodyPart().apply {
+                    dataHandler = javax.activation.DataHandler(javax.mail.util.ByteArrayDataSource(f.bytes, f.mime))
+                    fileName = javax.mail.internet.MimeUtility.encodeText(f.name, "UTF-8", null)
+                    disposition = Part.ATTACHMENT
+                })
+            })
+        }
+        login(c, "smtp.gmail.com") { it.getTransport("smtps") }.use { t -> t.sendMessage(msg, msg.allRecipients) }
+    }
+
+    /** People you've written to, from the newest 1,500 emails in Sent (for address suggestions). */
+    fun sentContacts(c: Context): List<Contact> = withFolder(c, "sent", Folder.READ_ONLY) { f ->
+        val all = f.messages
+        val recent = if (all.size > 1500) all.copyOfRange(all.size - 1500, all.size) else all
+        f.fetch(recent, FetchProfile().apply { add(FetchProfile.Item.ENVELOPE) })
+        val count = HashMap<String, Int>(); val names = HashMap<String, String>()
+        for (m in recent) for (t in arrayOf(Message.RecipientType.TO, Message.RecipientType.CC, Message.RecipientType.BCC)) {
+            for (a in runCatching { m.getRecipients(t) }.getOrNull().orEmpty()) {
+                val ia = a as? InternetAddress ?: continue
+                val addr = ia.address?.lowercase() ?: continue
+                count[addr] = (count[addr] ?: 0) + 1
+                ia.personal?.takeIf { it.isNotBlank() }?.let { names[addr] = it }
+            }
+        }
+        count.map { (a, n) -> Contact(a, names[a] ?: "", n) }
+    }
 
     // ---- unsubscribe ----
 

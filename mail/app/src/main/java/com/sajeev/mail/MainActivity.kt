@@ -35,6 +35,7 @@ class MainActivity : BaseActivity() {
     private lateinit var selBar: LinearLayout
     private lateinit var selText: TextView
     private lateinit var selActions: LinearLayout
+    private lateinit var fab: View
     private val adapter = GroupAdapter()
 
     private val sorts = listOf("Most emails", "Newest", "Unread", "A–Z")
@@ -45,8 +46,7 @@ class MainActivity : BaseActivity() {
         byDomain = Mailbox.byDomain(this); sort = Mailbox.sort(this)
 
         subTitle = headerTitle("Mail", Account.email(this)).second
-        header.addView(headerButton("⟳") { sync(force = true) })
-        header.addView(headerButton("⚙") { settings() })
+        header.addView(headerIcon(R.drawable.ic_settings) { settings() })
 
         // ---- folder tabs ----
         tabs = LinearLayout(this).apply { setBackgroundColor(cCard); setPadding(px(8), px(6), px(8), px(6)) }
@@ -56,7 +56,9 @@ class MainActivity : BaseActivity() {
         val search = EditText(this).apply {
             hint = "Search senders, addresses, subjects"; setSingleLine(); textSize = 15f
             setTextColor(cText); setHintTextColor(cSub); background = round(cCard, 22, cLine)
-            setPadding(px(16), px(10), px(16), px(10))
+            setPadding(px(14), px(10), px(16), px(10))
+            setCompoundDrawablesRelativeWithIntrinsicBounds(getDrawable(R.drawable.ic_search)!!.mutate().apply { setTint(cSub) }, null, null, null)
+            compoundDrawablePadding = px(10)
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
                 override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
@@ -66,8 +68,8 @@ class MainActivity : BaseActivity() {
         root.addView(search, lp(l = 12, t = 10, r = 12))
 
         // ---- sort / grouping chips ----
-        chips = LinearLayout(this).apply { setPadding(px(12), px(8), px(12), px(4)) }
-        root.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(chips) })
+        chips = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(px(12), px(8), px(12), px(4)) }
+        root.addView(chips)
 
         status = text("", 12.5f, cSub, lines = 2).apply { setPadding(px(16), px(4), px(16), px(6)) }
         root.addView(status)
@@ -96,7 +98,21 @@ class MainActivity : BaseActivity() {
             setOnChildScrollUpCallback { _, _ -> list.canScrollVertically(-1) }
             setOnRefreshListener { if (syncing) Unit else sync(force = true) }
         }
-        root.addView(swipe, lp(h = 0, weight = 1f))
+        // Compose button floating over the list.
+        val listArea = FrameLayout(this)
+        listArea.addView(swipe)
+        fab = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL; background = round(cAccent, 28); elevation = px(6).toFloat()
+            setPadding(px(18), px(14), px(22), px(14)); isClickable = true
+            foreground = ripple()
+            addView(icon(R.drawable.ic_edit, Color.WHITE, 22))
+            addView(text("Compose", 15f, Color.WHITE, true), lp(-2, -2, l = 10))
+            setOnClickListener { ComposeActivity.open(this@MainActivity) }
+        }
+        listArea.addView(fab, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply {
+            setMargins(px(16), px(16), px(16), px(20))
+        })
+        root.addView(listArea, lp(h = 0, weight = 1f))
 
         // ---- selection bar ----
         selBar = LinearLayout(this).apply {
@@ -109,12 +125,13 @@ class MainActivity : BaseActivity() {
         selTop.addView(text("Select all", 14f, cAccent, true).apply {
             setPadding(px(10), px(6), px(10), px(6)); setOnClickListener { shown.forEach { selected += it.key }; refresh() }
         })
-        selTop.addView(text("✕", 18f, cSub).apply {
-            setPadding(px(12), px(4), px(8), px(4)); setOnClickListener { selected.clear(); refresh() }
+        selTop.addView(icon(R.drawable.ic_close, cSub).apply {
+            layoutParams = LinearLayout.LayoutParams(px(40), px(40)); setPadding(px(8), px(8), px(8), px(8))
+            background = ripple(true); setOnClickListener { selected.clear(); refresh() }
         })
         selBar.addView(selTop)
-        selActions = LinearLayout(this).apply { setPadding(0, px(8), 0, 0) }
-        selBar.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(selActions) })
+        selActions = LinearLayout(this)
+        selBar.addView(selActions, lp(t = 4))
         root.addView(selBar)
 
         buildTabs(); buildChips(); refresh()
@@ -157,11 +174,30 @@ class MainActivity : BaseActivity() {
 
     private fun buildChips() {
         chips.removeAllViews()
-        chips.addView(chip("By sender", !byDomain) { setMode(false) }, lp(-2, -2, r = 6))
-        chips.addView(chip("By domain", byDomain) { setMode(true) }, lp(-2, -2, r = 14))
-        sorts.forEachIndexed { i, s ->
-            chips.addView(chip(s, sort == i) { sort = i; Mailbox.setSort(this, i); buildChips(); refresh() }, lp(-2, -2, r = 6))
+        // Segmented "By sender | By domain".
+        val seg = LinearLayout(this).apply { background = round(cCard, 18, cLine); setPadding(px(3), px(3), px(3), px(3)) }
+        for ((label, domain) in listOf("By sender" to false, "By domain" to true)) {
+            val on = byDomain == domain
+            seg.addView(text(label, 13.5f, if (on) Color.WHITE else cText, on).apply {
+                background = if (on) round(cAccent, 15) else null
+                setPadding(px(14), px(6), px(14), px(6)); setOnClickListener { setMode(domain) }
+            })
         }
+        chips.addView(seg)
+        chips.addView(View(this), lp(0, 1, 1f))
+        // One "Sort" button instead of four chips.
+        chips.addView(LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL; background = round(cCard, 18, cLine); setPadding(px(10), px(6), px(12), px(6))
+            foreground = ripple()
+            addView(icon(R.drawable.ic_sort, cSub, 18))
+            addView(text(sorts[sort], 13.5f, cText), lp(-2, -2, l = 6))
+            setOnClickListener {
+                AlertDialog.Builder(this@MainActivity).setTitle("Sort by")
+                    .setSingleChoiceItems(sorts.toTypedArray(), sort) { d, i ->
+                        d.dismiss(); sort = i; Mailbox.setSort(this@MainActivity, i); buildChips(); refresh()
+                    }.show()
+            }
+        })
     }
 
     private fun setMode(domain: Boolean) {
@@ -205,19 +241,19 @@ class MainActivity : BaseActivity() {
         }
 
         // selection bar
-        if (selected.isEmpty()) { selBar.visibility = View.GONE; return }
-        selBar.visibility = View.VISIBLE
+        if (selected.isEmpty()) { selBar.visibility = View.GONE; fab.visibility = View.VISIBLE; return }
+        selBar.visibility = View.VISIBLE; fab.visibility = View.GONE
         val sel = selectedGroups()
         selText.text = "${plural(sel.size, if (byDomain) "domain" else "sender")} · ${plural(sel.sumOf { it.count }, "email")}"
         selActions.removeAllViews()
         val done = { selected.clear(); refresh() }
-        fun act(label: String, bg: Int, fg: Int, f: () -> Unit) = selActions.addView(pill(label, bg, fg, f), lp(-2, -2, r = 8))
-        act("🗑 Delete", cRed, Color.WHITE) { deleteGroups(folder, sel, byDomain, done) }
-        if (folder == "inbox") act("Archive", cBlueSoft, cAccent) { archiveGroups(sel, byDomain, done) }
-        if (folder == "spam") act("Not spam", cBlueSoft, cAccent) { notSpamGroups(sel, done) }
-        act("Unsubscribe", cBlueSoft, cAccent) { unsubscribeGroups(folder, sel, byDomain, done) }
-        act("Block", cRedSoft, cRed) { blockGroups(folder, sel, byDomain, done) }
-        act("Mark read", cBlueSoft, cAccent) { readGroups(folder, sel, done) }
+        val acts = mutableListOf(Act(R.drawable.ic_delete, "Delete", cRed) { deleteGroups(folder, sel, byDomain, done) })
+        if (folder == "inbox") acts += Act(R.drawable.ic_archive, "Archive", cAccent) { archiveGroups(sel, byDomain, done) }
+        if (folder == "spam") acts += Act(R.drawable.ic_inbox, "Not spam", cAccent) { notSpamGroups(sel, done) }
+        acts += Act(R.drawable.ic_unsub, "Unsub", cAccent) { unsubscribeGroups(folder, sel, byDomain, done) }
+        acts += Act(R.drawable.ic_block, "Block", cRed) { blockGroups(folder, sel, byDomain, done) }
+        acts += Act(R.drawable.ic_done, "Read", cAccent) { readGroups(folder, sel, done) }
+        selActions.addView(actionRow(acts).apply { setPadding(0, 0, 0, 0) }, lp())
     }
 
     private fun selectedGroups() = shown.filter { it.key in selected }
