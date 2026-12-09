@@ -218,12 +218,25 @@ class ComposeActivity : BaseActivity() {
             try {
                 if (cutFrom >= 0 && cutTo <= e.length && cutFrom < cutTo) { e.delete(cutFrom, cutTo); cutFrom = -1 }
                 for (c in e.getSpans(0, e.length, ChipSpan::class.java)) e.removeSpan(c)
+                // Addresses already in the other boxes, and in this one so far: no duplicates anywhere.
+                val seen = HashSet<String>()
+                for (o in listOf(if (this@ComposeActivity::to.isInitialized) to else null, if (this@ComposeActivity::cc.isInitialized) cc else null,
+                        if (this@ComposeActivity::bcc.isInitialized) bcc else null)) {
+                    if (o == null || o === f) continue
+                    for (part in o.text.split(',', ';')) runCatching { InternetAddress(part.trim(), true).address.lowercase() }
+                        .getOrNull()?.let { seen += it }
+                }
+                var dup: String? = null
                 var i = 0
                 while (true) {
                     val comma = e.indexOf(',', i).takeIf { it >= 0 } ?: break
                     var end = comma + 1; if (end < e.length && e[end] == ' ') end++
                     val token = e.substring(i, comma).trim()
                     val a = runCatching { InternetAddress(token, true) }.getOrNull()
+                    if (a != null && '@' in a.address && !seen.add(a.address.lowercase())) {
+                        // Already added: drop this copy.
+                        dup = a.address; e.delete(i, end); continue
+                    }
                     if (a != null && '@' in a.address) {
                         val from = i + (e.substring(i, comma).length - e.substring(i, comma).trimStart().length)
                         val name = a.personal?.takeIf { it.isNotBlank() } ?: suggest.nameOf(a.address)
@@ -231,6 +244,7 @@ class ComposeActivity : BaseActivity() {
                     }
                     i = end
                 }
+                if (dup != null && f.hasFocus()) { val d = dup; main.post { toast("$d is already added") } }
             } finally { busy = false }
         }
     }
