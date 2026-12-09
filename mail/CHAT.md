@@ -2889,3 +2889,23 @@ Say "Build" for a signed APK.
 ### You · 2026-12-09 17:44 UTC
 
 And once the mail sent the mail sent tab should be refreshed automatically
+
+---
+
+### Claude · 2026-12-09 17:45 UTC
+
+The Sent tab now updates by itself after you send an email. It compiles and is pushed; I haven't tried it on a phone yet.
+
+- **How:** about 3 seconds after "Sent" appears, the app quietly checks Gmail's Sent folder in the background, with no popup. The wait gives Gmail time to file the email.
+- **If you're looking at Sent:** the new email appears in the list once you stop touching the screen, and your scroll position stays where it was.
+- **Otherwise:** it's already there when you next open the Sent tab.
+- **Sent never opened:** if you haven't opened the Sent tab since installing, nothing is fetched in the background. The full Sent folder loads the first time you open it.
+- **One limit:** if the person's own page within Sent is open while this happens, that page shows the new email only after you go back and open it again.
+
+Say "Build" for a signed APK with the Sent tab and this.
+
+---
+
+### You · 2026-12-09 17:46 UTC
+
+Build

@@ -5084,6 +5084,79 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && for i in 1 2 3 4; do git push -q -u origin ccr-0ad41868-k71xph && break; sleep $((2**i)); done; git log --oneline -2
 ```
 
+Output:
+
+```
+283 messages, 363 steps, 3 detail parts
+2a73de6 Mail: update chat log
+f222b4d Mail: Sent tab updates by itself after sending
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-09 17:45 UTC
+
+The Sent tab now updates by itself after you send an email. It compiles and is pushed; I haven't tried it on a phone yet.
+
+- **How:** about 3 seconds after "Sent" appears, the app quietly checks Gmail's Sent folder in the background, with no popup. The wait gives Gmail time to file the email.
+- **If you're looking at Sent:** the new email appears in the list once you stop touching the screen, and your scroll position stays where it was.
+- **Otherwise:** it's already there when you next open the Sent tab.
+- **Sent never opened:** if you haven't opened the Sent tab since installing, nothing is fetched in the background. The full Sent folder loads the first time you open it.
+- **One limit:** if the person's own page within Sent is open while this happens, that page shows the new email only after you go back and open it again.
+
+Say "Build" for a signed APK with the Sent tab and this.
+
+
+---
+
+### You · 2026-12-09 17:46 UTC
+
+Build
+
+<details><summary>🔧 Get latest CI run number</summary>
+
+```bash
+git status --short | head -3; gh api "repos/sajeevur/sajeev/actions/workflows/mail.yml/runs?per_page=2" --jq '.workflow_runs[] | "\(.run_number) \(.head_sha[0:7]) \(.status)"'
+```
+
+Output:
+
+```
+39 2a73de6 in_progress
+38 bbe7d07 completed
+```
+
+</details>
+<details><summary>🔧 Build signed release APK</summary>
+
+```bash
+cd /home/user/sajeev/mail && S=/tmp/claude-0/s/835631861002/scratchpad && cp $S/key/mail.keystore app/release.keystore && MAIL_SIGNING_PASSWORD=$(cat $S/key/password.txt) GITHUB_RUN_NUMBER=39 timeout 900 gradle clean :app:assembleRelease -q --console=plain -Pkotlin.compiler.execution.strategy=in-process 2>&1 | grep -v '^w:\|Picked up' | head; rm -f app/release.keystore; $S/sdk/build-tools/34.0.0/apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk | grep SHA-1; $S/sdk/build-tools/34.0.0/aapt dump badging app/build/outputs/apk/release/app-release.apk | head -1 | cut -c1-90; cp app/build/outputs/apk/release/app-release.apk $S/out/Mail.apk; git -C .. status --short | head -3
+```
+
+Output:
+
+```
+Signer #1 certificate SHA-1 digest: 65c33625fa4dd7e91cba5d398b13e1ca1e2d6300
+package: name='com.sajeev.mail' versionCode='139' versionName='1.39' platformBuildVersionN
+```
+
+</details>
+<details><summary>🔧 Sent you: Mail.apk</summary>
+
+Mail 1.39: signed with your key, installs over 1.37
+
+</details>
+<details><summary>🔧 Update chat log and push</summary>
+
+```bash
+cd /home/user/sajeev && python3 /tmp/claude-0/s/835631861002/scratchpad/tools/chat2md.py /root/.claude/projects/-home-user-sajeev/f9980611-3be7-5afc-bf66-a85d6ba6f286.jsonl mail/CHAT.md && ! grep -rqF -f /tmp/claude-0/s/835631861002/scratchpad/tools/secrets.nonempty mail/CHAT.md mail/chat && git add mail/CHAT.md mail/chat && git commit -q -m "Mail: update chat log
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && for i in 1 2 3 4; do git push -q -u origin ccr-0ad41868-k71xph && break; sleep $((2**i)); done; git log --oneline -1
+```
+
 </details>
 
 ---
