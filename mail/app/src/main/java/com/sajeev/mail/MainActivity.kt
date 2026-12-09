@@ -49,6 +49,7 @@ class MainActivity : BaseActivity() {
         byDomain = Mailbox.byDomain(this); sort = NEWEST   // newest emails on top, always
 
         subTitle = headerTitle("Mail", Account.email(this)).second
+        header.addView(headerIcon(R.drawable.ic_refresh) { if (!syncing) sync(force = true) })
         header.addView(headerIcon(R.drawable.ic_settings) { settings() })
 
         // ---- folder tabs ----
@@ -146,7 +147,8 @@ class MainActivity : BaseActivity() {
         root.addView(selBar)
 
         buildTabs(); buildChips(); refresh()
-        sync(force = true)
+        // Opening the app only fetches if the last fetch was over 10 minutes ago.
+        syncIfStale()
     }
 
     private var firstResume = true
@@ -155,8 +157,8 @@ class MainActivity : BaseActivity() {
         super.onResume()
         if (!::list.isInitialized) return
         refresh()
-        // Coming back to the app after a while: fetch new mail automatically.
-        if (!firstResume && System.currentTimeMillis() - Mailbox.cache(this, folder).updated > 2 * 60_000) sync()
+        // Coming back to the app: fetch only if the last fetch was over 10 minutes ago.
+        if (!firstResume) syncIfStale()
         firstResume = false
     }
 
@@ -172,7 +174,7 @@ class MainActivity : BaseActivity() {
                 setOnClickListener {
                     if (folder == k) return@setOnClickListener
                     folder = k; selected.clear(); syncError = null; sort = NEWEST; buildTabs(); buildChips(); refresh()
-                    if (System.currentTimeMillis() - Mailbox.cache(this@MainActivity, k).updated > 2 * 60_000) sync()
+                    syncIfStale()
                 }
             }, lp(0, -2, 1f, l = 2, r = 2))
         }
@@ -277,9 +279,12 @@ class MainActivity : BaseActivity() {
 
     private fun toggle(key: String) { if (!selected.remove(key)) selected += key; refresh() }
 
-    /** You switched tabs while another folder was loading: refresh this one now if it's out of date. */
+    /**
+     * Fetches only when this folder was last fetched over [Mailbox.STALE_MS] (10 minutes) ago, or never.
+     * Pull-down and the ⟳ button always fetch.
+     */
     private fun syncIfStale() {
-        if (System.currentTimeMillis() - Mailbox.cache(this, folder).updated > 2 * 60_000) sync()
+        if (System.currentTimeMillis() - Mailbox.cache(this, folder).updated > Mailbox.STALE_MS) sync()
     }
 
     private fun sync(force: Boolean = false) {

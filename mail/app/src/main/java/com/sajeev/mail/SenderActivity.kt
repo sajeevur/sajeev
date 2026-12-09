@@ -32,6 +32,7 @@ class SenderActivity : BaseActivity() {
 
         header.addView(headerIcon(R.drawable.ic_back) { finish() })
         title = headerTitle("", key).first
+        header.addView(headerIcon(R.drawable.ic_refresh) { if (!swipe.isRefreshing) { swipe.isRefreshing = true; refreshSender() } })
 
         val top = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setBackgroundColor(cCard); setPadding(px(16), px(12), px(16), px(12))
@@ -60,8 +61,10 @@ class SenderActivity : BaseActivity() {
             setOnRefreshListener { refreshSender() }
         }
         root.addView(swipe, lp(h = 0, weight = 1f))
-        // First visit: fetch everything from this sender once, quietly.
-        if (Mailbox.scanLimit(this) > 0) { swipe.isRefreshing = true; refreshSender(quiet = true) }
+        // Fetch this sender's emails by itself only on the first visit, or if that was over 10 minutes ago.
+        if (Mailbox.scanLimit(this) > 0 && System.currentTimeMillis() - Mailbox.senderFetched(this, folder, key) > Mailbox.STALE_MS) {
+            swipe.isRefreshing = true; refreshSender(quiet = true)
+        }
     }
 
     private lateinit var swipe: androidx.swiperefreshlayout.widget.SwipeRefreshLayout
@@ -75,6 +78,7 @@ class SenderActivity : BaseActivity() {
             if (e is GoogleAuth.NeedsConsent) askGoogle(e) { refreshSender() } else toast(Imap.explain(e))
         }) { (newMail, older) ->
             swipe.isRefreshing = false
+            Mailbox.setSenderFetched(this, folder, key)
             load()
             if (!quiet || older > 0) toast(listOfNotNull(
                 if (newMail > 0) plural(newMail, "new email") else null,

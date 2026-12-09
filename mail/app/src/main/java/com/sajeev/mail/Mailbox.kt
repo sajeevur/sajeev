@@ -108,6 +108,14 @@ object Mailbox {
 
     private fun settings(c: Context) = c.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
+    /** Automatic fetches wait at least this long after the last one; pull-down / ⟳ always fetch. */
+    const val STALE_MS = 10 * 60_000L
+
+    fun senderFetched(c: Context, folder: String, key: String) =
+        c.getSharedPreferences("sender_fetch", Context.MODE_PRIVATE).getLong("$folder|$key", 0L)
+    fun setSenderFetched(c: Context, folder: String, key: String) =
+        c.getSharedPreferences("sender_fetch", Context.MODE_PRIVATE).edit().putLong("$folder|$key", System.currentTimeMillis()).apply()
+
     /** How many of the newest emails per folder to scan. 0 = all. */
     fun scanLimit(c: Context) = settings(c).getInt("scan", 10000)
     fun setScanLimit(c: Context, n: Int) { settings(c).edit().putInt("scan", n).apply() }
