@@ -2601,3 +2601,25 @@ Compiles. Checking the result in a mobile-sized browser with an email laid out l
 ### Claude · 2026-12-09 17:13 UTC
 
 The test confirms it: on the left is how the app shows that kind of email now, on the right with the change. Text stays full size and nothing runs off the right edge. Committing.
+
+---
+
+### Claude · 2026-12-09 17:13 UTC
+
+Emails now open at a readable size. It compiles and is pushed; I checked it in a phone-sized browser, not on a real phone.
+
+**Why the text was small:** that Google email is designed for a 640-pixel-wide column, much wider than a phone screen. The app used to zoom the whole email out until it fit, which shrank the text by about a third.
+
+**What it does now:** only the parts of an email that are wider than the screen are narrowed to fit, so the text keeps its real size and wraps onto more lines. I tested a copy of that Google email's layout: the text is about 1.5× bigger than before and nothing runs off the right edge. Emails that already fit your screen look the same as before.
+
+**New in the ⋮ menu of an opened email:**
+- **Text size:** Small, Normal, Large, Larger or Largest. It applies to every email, on top of your phone's own font size setting. Pinch-to-zoom still works.
+- **Original layout:** if an email looks wrong after being narrowed, for example a newsletter with several columns, this shows it the old way, as the sender designed it. Android enlarges the long paragraphs a little. Tap "Fit to screen" to go back.
+
+Say "Build" for a signed APK.
+
+---
+
+### You · 2026-12-09 17:13 UTC
+
+From and to also should be clearly visible and exact /proper mail id should be displayed ...

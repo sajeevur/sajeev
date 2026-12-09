@@ -3479,6 +3479,316 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && for i in 1 2 3 4; do git push -q -u origin ccr-0ad41868-k71xph && break; sleep $((2**i)); done; git log --oneline -2
 ```
 
+Output:
+
+```
+257 messages, 325 steps, 3 detail parts
+4dbf096 Mail: update chat log
+95fa300 Mail: emails open at a readable size
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-09 17:13 UTC
+
+Emails now open at a readable size. It compiles and is pushed; I checked it in a phone-sized browser, not on a real phone.
+
+**Why the text was small:** that Google email is designed for a 640-pixel-wide column, much wider than a phone screen. The app used to zoom the whole email out until it fit, which shrank the text by about a third.
+
+**What it does now:** only the parts of an email that are wider than the screen are narrowed to fit, so the text keeps its real size and wraps onto more lines. I tested a copy of that Google email's layout: the text is about 1.5× bigger than before and nothing runs off the right edge. Emails that already fit your screen look the same as before.
+
+**New in the ⋮ menu of an opened email:**
+- **Text size:** Small, Normal, Large, Larger or Largest. It applies to every email, on top of your phone's own font size setting. Pinch-to-zoom still works.
+- **Original layout:** if an email looks wrong after being narrowed, for example a newsletter with several columns, this shows it the old way, as the sender designed it. Android enlarges the long paragraphs a little. Tap "Fit to screen" to go back.
+
+Say "Build" for a signed APK.
+
+
+---
+
+### You · 2026-12-09 17:13 UTC
+
+From and to also should be clearly visible and exact /proper mail id should be displayed ...
+
+<details><summary>🔧 Inspect address block and body parsing</summary>
+
+```bash
+cd /home/user/sajeev/mail/app/src/main/java/com/sajeev/mail && grep -n "fun addressBlock" -A45 ReadActivity.kt; grep -n "class Body" -A12 Imap.kt; grep -n "from = \|\.to = \|ccList\|fun addrList\|toList" Imap.kt | head
+```
+
+Output:
+
+```
+233:    private fun addressBlock(m: Mail, b: Imap.Body): View {
+234-        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+235-        val all = (listOf(m.addr) + b.toList + b.ccList).distinct()
+236-        fun line(label: String, addrs: List<Pair<String, String>>) {
+237-            if (addrs.isEmpty()) return
+238-            val sb = android.text.SpannableStringBuilder()
+239-            addrs.forEachIndexed { i, (shown, addr) ->
+240-                if (i > 0) sb.append(",  ")
+241-                val st = sb.length; sb.append(shown)
+242-                sb.setSpan(object : android.text.style.ClickableSpan() {
+243-                    override fun onClick(v: View) { addressMenu(addr, all) }
+244-                    override fun updateDrawState(ds: android.text.TextPaint) { ds.color = cAccent; ds.isUnderlineText = false }
+245-                }, st, sb.length, 0)
+246-            }
+247-            val row = LinearLayout(this).apply { setPadding(0, px(2), 0, px(2)) }
+248-            row.addView(text(label, 13.5f, cSub).apply { minWidth = px(44) })
+249-            row.addView(text(sb, 13.5f, cAccent).apply {
+250-                movementMethod = android.text.method.LinkMovementMethod.getInstance(); highlightColor = cBlueSoft
+251-            }, lp(0, -2, 1f))
+252-            col.addView(row)
+253-        }
+254-        line("From", listOf((if (m.name.isNotBlank()) "${m.name} <${m.addr}>" else m.addr) to m.addr))
+255-        line("To", b.toList.map { it to it })
+256-        line("Cc", b.ccList.map { it to it })
+257-        return col
+258-    }
+259-
+260-    private fun addressMenu(addr: String, all: List<String>) {
+261-        val p = popup(R.drawable.ic_mail, addr)
+262-            .item("Copy address", R.drawable.ic_copy) { copy(addr, "Copied $addr") }
+263-            .item("Write email", R.drawable.ic_edit, sub = "New email to this address") { ComposeActivity.open(this, to = addr) }
+264-        if (all.size > 1) p.item("Copy all addresses", R.drawable.ic_copy, sub = "${all.size} addresses in this email") {
+265-            copy(all.joinToString(", "), "Copied ${all.size} addresses")
+266-        }
+267-        p.secondary("Close").show()
+268-    }
+269-
+270-    // ---- attachments ----
+271-
+272-    private fun attDir() = java.io.File(cacheDir, "attachments")
+273-    private fun fileUri(f: java.io.File) = androidx.core.content.FileProvider.getUriForFile(this, "com.sajeev.mail.files", f)
+274-
+275-    private fun sizeText(n: Int) = when {
+276-        n < 0 -> ""
+277-        n < 1024 -> "$n B"
+278-        n < 1024 * 1024 -> "${n / 1024} KB"
+367:    class Body(
+368-        val html: String, val attachments: List<Att>, val to: String,
+369-        /** Plain text of the email, for quoting in a reply / forward. */
+370-        val plain: String,
+371-        val messageId: String?, val references: String?,
+372-        val replyTo: List<String>, val toList: List<String>, val ccList: List<String>, val from: String,
+373-        /** Images inside the email (Content-ID -> data URI), for <img src="cid:…">. */
+374-        val inline: Map<String, String> = emptyMap(),
+375-    )
+376-
+377-    /** What's inside an email: its text, its attachments (in a fixed order) and inline images. */
+378-    private class Scan {
+379-        var html: String? = null; var plain: String? = null
+272:        if (Mailbox.scanLimit(c) == 0) return out.toList()
+… (9 more lines)
+```
+
+</details>
+<details><summary>🔧 Find how To/Cc lists are built</summary>
+
+```bash
+grep -n "toList = \|ccList = \|replyTo = \|Body(" Imap.kt | head; grep -n "fun body" -A40 Imap.kt | grep -n "to\b\|InternetAddress\|toList\|ccList\|from" | head -20
+```
+
+Output:
+
+```
+367:    class Body(
+466:        Body(page, atts, to, quote, header("Message-ID"), header("References"),
+7:454-        val to = runCatching { m.getRecipients(Message.RecipientType.TO)?.joinToString(", ") { (it as? InternetAddress)?.toUnicodeString() ?: it.toString() } }.getOrNull() ?: ""
+8:455-        fun addrs(a: Array<Address>?) = a.orEmpty().mapNotNull { (it as? InternetAddress)?.address?.lowercase() }
+11:458-            android.text.Html.fromHtml(it.replace(Regex("(?is)<(style|script|head)[^>]*>.*?</\\1>"), ""),
+14:461-        val fromAddr = (m.from?.firstOrNull() as? InternetAddress)
+19:466-        Body(page, atts, to, quote, header("Message-ID"), header("References"),
+23:470-            fromAddr?.toUnicodeString() ?: "", inline)
+32:479-        c: Context, to: List<String>, cc: List<String>, bcc: List<String>, subject: String, text: String, html: String?,
+37:484-            if (to.isNotEmpty()) setRecipients(Message.RecipientType.TO, to.map { InternetAddress(it) }.toTypedArray())
+38:485-            if (cc.isNotEmpty()) setRecipients(Message.RecipientType.CC, cc.map { InternetAddress(it) }.toTypedArray())
+39:486-            if (bcc.isNotEmpty()) setRecipients(Message.RecipientType.BCC, bcc.map { InternetAddress(it) }.toTypedArray())
+```
+
+</details>
+<details><summary>🔧 View body construction and caller</summary>
+
+```bash
+sed -n 450,472p Imap.kt; sed -n 225,234p ReadActivity.kt; grep -n "addressBlock" ReadActivity.kt
+```
+
+Output:
+
+```
+        val sc = scan(m, true)
+        val html = sc.html; val plain = sc.plain; val inline = sc.inline
+        val atts = sc.atts.mapIndexed { i, p -> Att(attName(p, i), attMime(p), runCatching { p.size }.getOrDefault(-1)) }
+        if (!m.isSet(Flags.Flag.SEEN)) m.setFlag(Flags.Flag.SEEN, true)
+        val to = runCatching { m.getRecipients(Message.RecipientType.TO)?.joinToString(", ") { (it as? InternetAddress)?.toUnicodeString() ?: it.toString() } }.getOrNull() ?: ""
+        fun addrs(a: Array<Address>?) = a.orEmpty().mapNotNull { (it as? InternetAddress)?.address?.lowercase() }
+        fun header(n: String) = runCatching { m.getHeader(n)?.firstOrNull() }.getOrNull()
+        val quote = (plain ?: html?.let {
+            android.text.Html.fromHtml(it.replace(Regex("(?is)<(style|script|head)[^>]*>.*?</\\1>"), ""),
+                android.text.Html.FROM_HTML_MODE_COMPACT).toString().replace('\uFFFC', ' ')
+        } ?: "").trim().take(20000)
+        val fromAddr = (m.from?.firstOrNull() as? InternetAddress)
+        val page = html ?: plain?.let {
+            "<pre style=\"white-space:pre-wrap;word-wrap:break-word;font-family:sans-serif;font-size:15px\">" +
+                it.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;") + "</pre>"
+        } ?: "<p style=\"color:#888\">(no text)</p>"
+        Body(page, atts, to, quote, header("Message-ID"), header("References"),
+            runCatching { addrs(m.replyTo) }.getOrDefault(emptyList()),
+            runCatching { addrs(m.getRecipients(Message.RecipientType.TO)) }.getOrDefault(emptyList()),
+            runCatching { addrs(m.getRecipients(Message.RecipientType.CC)) }.getOrDefault(emptyList()),
+            fromAddr?.toUnicodeString() ?: "", inline)
+    }.also { Mailbox.setSeen(c, key, listOf(uid), true); it.messageId?.let { id -> Mailbox.setMsgId(c, key, uid, id.trim()) } }
+
+    private lateinit var showBody: (Imap.Body) -> Unit
+    private var authedOpen = false
+    private var authPending = false
+    private var waiting: Imap.Body? = null
+
+
+    // ---- addresses (tap to copy / write) ----
+
+    private fun addressBlock(m: Mail, b: Imap.Body): View {
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+201:            top.addView(addressBlock(m, b), 2, lp(t = 8))
+233:    private fun addressBlock(m: Mail, b: Imap.Body): View {
+```
+
+</details>
+<details><summary>🔧 Redesign From/To block with exact addresses</summary>
+
+```bash
+python3 - <<'EOF'
+def edit(p, pairs):
+    s=open(p).read()
+    for a,b in pairs:
+        assert s.count(a)==1,(p,a[:70],s.count(a)); s=s.replace(a,b)
+    open(p,'w').write(s)
+edit('Imap.kt',[
+('''        val inline: Map<String, String> = emptyMap(),
+    )''','''        val inline: Map<String, String> = emptyMap(),
+        /** Exactly as in the email's headers: (name, address) for the sender, To, Cc and Reply-To. */
+        val people: Map<String, List<Pair<String, String>>> = emptyMap(),
+    )'''),
+('''        fun addrs(a: Array<Address>?) = a.orEmpty().mapNotNull { (it as? InternetAddress)?.address?.lowercase() }''',
+'''        fun addrs(a: Array<Address>?) = a.orEmpty().mapNotNull { (it as? InternetAddress)?.address?.lowercase() }
+        fun named(a: () -> Array<Address>?) = runCatching { a() }.getOrNull().orEmpty().mapNotNull { x ->
+            (x as? InternetAddress)?.let { ia -> (ia.personal?.trim().orEmpty()) to ia.toUnicodeString().substringAfterLast('<').removeSuffix(">").trim() }
+                ?.takeIf { it.second.isNotEmpty() }
+        }
+        val people = mapOf("From" to named { m.from }, "To" to named { m.getRecipients(Message.RecipientType.TO) },
+            "Cc" to named { m.getRecipients(Message.RecipientType.CC) }, "Reply-To" to named { m.replyTo })'''),
+('''            fromAddr?.toUnicodeString() ?: "", inline)''','''            fromAddr?.toUnicodeString() ?: "", inline, people)'''),
+])
+edit('ReadActivity.kt',[
+('''    private fun addressBlock(m: Mail, b: Imap.Body): View {
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val all = (listOf(m.addr) + b.toList + b.ccList).distinct()
+        fun line(label: String, addrs: List<Pair<String, String>>) {
+            if (addrs.isEmpty()) return
+            val sb = android.text.SpannableStringBuilder()
+            addrs.forEachIndexed { i, (shown, addr) ->
+                if (i > 0) sb.append(",  ")
+                val st = sb.length; sb.append(shown)
+                sb.setSpan(object : android.text.style.ClickableSpan() {
+                    override fun onClick(v: View) { addressMenu(addr, all) }
+                    override fun updateDrawState(ds: android.text.TextPaint) { ds.color = cAccent; ds.isUnderlineText = false }
+                }, st, sb.length, 0)
+            }
+            val row = LinearLayout(this).apply { setPadding(0, px(2), 0, px(2)) }
+            row.addView(text(label, 13.5f, cSub).apply { minWidth = px(44) })
+            row.addView(text(sb, 13.5f, cAccent).apply {
+                movementMethod = android.text.method.LinkMovementMethod.getInstance(); highlightColor = cBlueSoft
+            }, lp(0, -2, 1f))
+            col.addView(row)
+        }
+        line("From", listOf((if (m.name.isNotBlank()) "${m.name} <${m.addr}>" else m.addr) to m.addr))
+        line("To", b.toList.map { it to it })
+        line("Cc", b.ccList.map { it to it })
+        return col
+    }''','''    /**
+     * Who sent it and who got it, one person per line: the name in bold, and under it the full address exactly
+     * as in the email (never shortened). Your own address says "(you)". Reply-To shows only when replies would go
+     * somewhere other than the sender, a common sign of a fake email. Tap a person to copy or write to them.
+     */
+    private fun addressBlock(m: Mail, b: Imap.Body): View {
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; background = round(if (dark) 0xFF0E0F11.toInt() else 0xFFF6F8FB.toInt(), 14, cLine)
+            setPadding(px(12), px(8), px(12), px(8))
+        }
+        val me = Account.email(this)?.lowercase()
+        val from = b.people["From"].orEmpty().ifEmpty { listOf(m.name to m.addr) }
+        val replyTo = b.people["Reply-To"].orEmpty().filter { r -> from.none { it.second.equals(r.second, true) } }
+        val groups = listOf("From" to from, "To" to b.people["To"].orEmpty(), "Cc" to b.people["Cc"].orEmpty(), "Reply-To" to replyTo)
+        val all = groups.flatMap { g -> g.second.map { it.second.lowercase() } }.distinct()
+        var first = true
+        for ((label, list) in groups) {
+            if (list.isEmpty()) continue
+            val people = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            fun person(name: String, addr: String) {
+                val you = addr.equals(me, true)
+                val p = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL; setPadding(px(6), px(4), px(6), px(4)); background = ripple()
+                    setOnClickListener { addressMenu(addr.lowercase(), all) }
+                }
+                val title = when { you -> "You"; name.isNotBlank() && !name.equals(addr, true) -> name; else -> null }
+                if (title != null) p.addView(text(title, 15.5f, cText, true, 2))
+                p.addView(text(addr + if (you && title == null) " (you)" else "", if (title == null) 15.5f else 14.5f,
+                    if (label == "Reply-To") cRed else if (title == null) cText else cAccent, title == null).apply {
+                    setTextIsSelectable(false); breakStrategy = android.text.Layout.BREAK_STRATEGY_SIMPLE
+                })
+                people.addView(p)
+            }
+            val shownMax = if (list.size > 4) 3 else list.size
+            list.take(shownMax).forEach { (n, a) -> person(n, a) }
+            if (list.size > shownMax) {
+                val more = text("+ ${list.size - shownMax} more", 14.5f, cAccent, true).apply {
+                    setPadding(px(6), px(6), px(6), px(6)); background = ripple()
+                }
+                more.setOnClickListener { people.removeView(more); list.drop(shownMax).forEach { (n, a) -> person(n, a) } }
+                people.addView(more)
+            }
+            if (!first) col.addView(View(this).apply { setBackgroundColor(cLine) }, lp(h = 1, t = 4, b = 4))
+            first = false
+            val row = LinearLayout(this)
+            row.addView(text(label, 13.5f, if (label == "Reply-To") cRed else cSub, true).apply {
+                minWidth = px(70); setPadding(0, px(6), px(4), 0)
+            })
+            row.addView(people, lp(0, -2, 1f))
+            col.addView(row)
+        }
+        return col
+    }'''),
+])
+EOF
+cd /home/user/sajeev/mail && timeout 600 gradle :app:assembleRelease -q --console=plain -Pkotlin.compiler.execution.strategy=in-process 2>&1 | grep -v 'Picked up\|^w:' | head
+```
+
+Output:
+
+```
+(Bash completed with no output)
+```
+
+</details>
+<details><summary>🔧 Commit, update chat log, push</summary>
+
+```bash
+cd /home/user/sajeev && git add mail/app && git commit -q -m "Mail: clearer From / To / Cc in the reader
+
+One person per line, name in bold and the full address underneath, exactly as
+in the email's headers (not shortened, not lowercased). Your own address shows
+as You. Reply-To appears (in red) only when replies would go somewhere other
+than the sender. Long recipient lists show 3 and '+ N more'.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && python3 /tmp/claude-0/s/835631861002/scratchpad/tools/chat2md.py /root/.claude/projects/-home-user-sajeev/f9980611-3be7-5afc-bf66-a85d6ba6f286.jsonl mail/CHAT.md && ! grep -rqF -f /tmp/claude-0/s/835631861002/scratchpad/tools/secrets.nonempty mail/CHAT.md mail/chat && git add mail/CHAT.md mail/chat && git commit -q -m "Mail: update chat log
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && for i in 1 2 3 4; do git push -q -u origin ccr-0ad41868-k71xph && break; sleep $((2**i)); done; git log --oneline -2
+```
+
 </details>
 
 ---
