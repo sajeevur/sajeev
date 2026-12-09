@@ -2,6 +2,8 @@
 
 The conversation that built this app, oldest first. Updated with every push. Passwords and the email address are replaced with [REDACTED] / [your Gmail]; screenshots are noted as [screenshot].
 
+**Detailed log** with every step of the work in between (commands, outputs, files): [part 1](chat/details-01.md) · [part 2](chat/details-02.md) · [part 3](chat/details-03.md)
+
 ---
 
 ### You · 2026-12-09 08:00 UTC
@@ -2438,3 +2440,34 @@ Make the app little smart. But keep it simple.
 ### Claude · 2026-12-09 14:01 UTC
 
 Learning code is written; now wiring it into the action buttons, Compose button and Settings.
+
+---
+
+### Claude · 2026-12-09 14:02 UTC
+
+The app now learns which hand you use and moves the action buttons to that side, a bit bigger. It compiles and is pushed, but I haven't tried it on a phone yet.
+
+**How it learns:**
+- **Which hand:** every touch below the top bar is counted. A right thumb mostly lands on the right half of the screen, a left thumb on the left. After about 40 touches the app makes its guess. If your touches stay near the middle, it decides you use both hands and keeps the normal layout.
+- **Which buttons:** it also counts which action buttons you tap. Only those counts and a running average of where your touches land are stored, on the phone.
+
+**What changes when it decides you use one hand:**
+- **Bigger buttons:** the action rows switch to larger tile buttons. That covers the row at the bottom of an opened email, the sender page, and the bar that appears when you select groups.
+- **Most-used first:** the buttons you use most move next to your thumb, so for a right-hander the most-used one is at the far right. The order only changes when a screen opens, never while you're using it.
+- **Compose button:** it moves to the bottom-left for left-handers and stays at the bottom-right otherwise.
+
+**Settings → Button side** lets you override the guess: Automatic (it shows what it has learned, e.g. "You use your right hand"), Left hand, Right hand, or Both hands. Both hands keeps today's layout.
+
+Say "Build" for a signed APK.
+
+---
+
+### You · 2026-12-09 14:02 UTC
+
+Keep all the details of char writing in github
+
+---
+
+### Claude · 2026-12-09 14:03 UTC
+
+No secrets found (that hit was a blank line in my check list). Excluding the new folder from the CI build trigger, then committing.

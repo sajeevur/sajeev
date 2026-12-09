@@ -1,7 +1,7 @@
 name: Build Mail APK
 on:
   push:
-    paths: ['mail/**', '!mail/CHAT.md', '.github/workflows/mail.yml']   # the chat log alone doesn't need a new APK
+    paths: ['mail/**', '!mail/CHAT.md', '!mail/chat/**', '.github/workflows/mail.yml']   # the chat log alone doesn't need a new APK
   workflow_dispatch:
 permissions:
   contents: write

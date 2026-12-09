@@ -1,0 +1,1959 @@
+# Mail app — detailed log, part 3 of 3
+
+Every message and every step of the work (commands and their output, files written, files sent), oldest first. Click a 🔧 line to open it. Long outputs are shortened; passwords and the email address are redacted. [Back to the chat](../CHAT.md)
+
+[Part 1](details-01.md) · [Part 2](details-02.md) · **Part 3**
+
+---
+
+### You · 2026-12-09 13:47 UTC
+
+If user is swiping or scrolling or using the app except clicking on refresh button dont auto update mails. If it is idle then can do. If possible update it from the backend and refresh the list and group.
+
+<details><summary>🔧 View sync code in main screen</summary>
+
+```bash
+cd /home/user/sajeev/mail/app/src/main/java/com/sajeev/mail && grep -n 'syncIfStale\|firstResume\|setOnRefreshListener\|private fun sync' MainActivity.kt; sed -n '/private fun sync(force/,/^    }/p' MainActivity.kt
+```
+
+Output:
+
+```
+125:            setOnRefreshListener { if (syncing) Unit else sync(force = true) }
+167:        syncIfStale()
+170:    private var firstResume = true
+177:        if (!firstResume) syncIfStale()
+178:        firstResume = false
+199:                    syncIfStale()
+314:    private fun syncIfStale() {
+326:    private fun sync(force: Boolean = false, now: Boolean = false) {
+346:            else syncIfStale()
+353:            if (folder != f) syncIfStale()
+    private fun sync(force: Boolean = false, now: Boolean = false) {
+        if (syncing) return
+        syncing = true
+        val f = folder
+        val firstLoad = Mailbox.cache(this, f).mails.isEmpty()
+        refresh()
+        // Pull-to-refresh already shows its own spinner; otherwise the animated popup.
+        if (!swipe.isRefreshing) loader.show(if (firstLoad) "Connecting to Gmail" else if (now) "Refreshing" else "Checking for new mail",
+            if (firstLoad) "The first time can take a minute for a big mailbox." else if (now) "Checking for new mail" else "",
+            delayMs = if (now) 0 else 600)
+        bg({
+            Imap.sync(this, f) { msg -> main.post { if (!isDestroyed && folder == f) loader.progress(msg.trimEnd('…')) } }
+        }, { e ->
+            syncing = false; syncMsg = null; swipe.isRefreshing = false; loader.hide(); refresh()
+            if (e is GoogleAuth.NeedsConsent) { askGoogle(e) { sync(force = true) }; return@bg }
+            // Only show it if you're still on the folder that failed.
+            if (folder == f) {
+                syncError = Imap.explain(e); refresh()
+                if (e !is javax.mail.AuthenticationFailedException) showSyncError(syncError!!)
+            }
+            else syncIfStale()
+            if (e is javax.mail.AuthenticationFailedException) {
+                popup(R.drawable.ic_warning, "Sign-in failed", Imap.explain(e), cRed)
+                    .secondary("Close").primary("Sign in again") { startActivity(Intent(this, LoginActivity::class.java)) }.show()
+            }
+        }) { r ->
+            syncing = false; syncMsg = null; if (folder == f) syncError = null; swipe.isRefreshing = false; loader.hide(); refresh()
+            if (folder != f) syncIfStale()
+            val bits = mutableListOf<String>()
+            if (r.added > 0 && !firstLoad) bits += plural(r.added, "new email")
+            if (r.autoDeleted > 0) bits += "${plural(r.autoDeleted, "email")} from blocked senders moved to Trash"
+            if (bits.isNotEmpty()) toast(bits.joinToString(" · "))
+        }
+    }
+```
+
+</details>
+<details><summary>🔧 Silent idle-only auto refresh on main screen</summary>
+
+```bash
+python3 - <<'EOF'
+p='MainActivity.kt'; s=open(p).read()
+i=s.index('    /**\n     * Fetches only when this folder was last fetched')
+j=s.index('    /** A failed refresh, as a modal.')
+s=s[:i]+'''    /**
+     * Automatic refresh: only when this folder was last fetched over [Mailbox.STALE_MS] (10 minutes) ago, and
+     * only while you're not using the screen (no touch or scroll for a few seconds). It runs silently in the
+     * background, and the list is updated once you're idle again, keeping your place. A folder that was never
+     * loaded loads at once (there is nothing to show yet). Pull-down and ⟳ always fetch, with the popup.
+     */
+    private fun autoSync() {
+        if (syncing || isFinishing || isDestroyed) return
+        val cache = Mailbox.cache(this, folder)
+        if (cache.updated == 0L && cache.mails.isEmpty()) { sync(); return }
+        if (System.currentTimeMillis() - cache.updated <= Mailbox.STALE_MS) return
+        if (idleFor() < IDLE_MS || scrolling) return
+        sync(quiet = true)
+    }
+
+    /** Checks every 15 seconds while the screen is open whether a silent refresh is due. */
+    private val autoTick = object : Runnable {
+        override fun run() { autoSync(); main.postDelayed(this, 15_000) }
+    }
+
+    override fun onPause() { super.onPause(); main.removeCallbacks(autoTick) }
+
+'''+s[j:]
+i=s.index('    private fun sync(force: Boolean = false, now: Boolean = false) {')
+j=s.index('    // ---- settings ----')
+s=s[:i]+'''    /** The running refresh is a silent background one (no popup, no messages). ⟳ / pull-down make it visible. */
+    private var quietRun = false
+
+    private fun sync(force: Boolean = false, now: Boolean = false, quiet: Boolean = false) {
+        if (syncing) return
+        syncing = true; quietRun = quiet
+        val f = folder
+        val firstLoad = Mailbox.cache(this, f).mails.isEmpty()
+        if (!quiet) {
+            refresh()
+            // Pull-to-refresh already shows its own spinner; otherwise the animated popup.
+            if (!swipe.isRefreshing) loader.show(if (firstLoad) "Connecting to Gmail" else if (now) "Refreshing" else "Checking for new mail",
+                if (firstLoad) "The first time can take a minute for a big mailbox." else if (now) "Checking for new mail" else "",
+                delayMs = if (now) 0 else 600)
+        }
+        bg({
+            Imap.sync(this, f) { msg -> main.post { if (!isDestroyed && folder == f && !quietRun) loader.progress(msg.trimEnd('…')) } }
+        }, { e ->
+            val quietNow = quietRun
+            syncing = false; quietRun = false; syncMsg = null; swipe.isRefreshing = false; loader.hide()
+            if (quietNow) {
+                // Silent refresh failed: no popups; the next one (or ⟳) tries again.
+                if (folder == f) syncError = Imap.explain(e)
+                whenIdle { refresh(keepPlace = true) }
+                return@bg
+            }
+            refresh()
+            if (e is GoogleAuth.NeedsConsent) { askGoogle(e) { sync(force = true) }; return@bg }
+            // Only show it if you're still on the folder that failed.
+            if (folder == f) {
+                syncError = Imap.explain(e); refresh()
+                if (e !is javax.mail.AuthenticationFailedException) showSyncError(syncError!!)
+            }
+            if (e is javax.mail.AuthenticationFailedException) {
+                popup(R.drawable.ic_warning, "Sign-in failed", Imap.explain(e), cRed)
+                    .secondary("Close").primary("Sign in again") { startActivity(Intent(this, LoginActivity::class.java)) }.show()
+            }
+        }) { r ->
+            val quietNow = quietRun
+            syncing = false; quietRun = false; syncMsg = null; if (folder == f) syncError = null
+            swipe.isRefreshing = false; loader.hide()
+            if (quietNow) { whenIdle { refresh(keepPlace = true) }; return@bg }   // update the list once you're idle
+            refresh()
+            val bits = mutableListOf<String>()
+            if (r.added > 0 && !firstLoad) bits += plural(r.added, "new email")
+            if (r.autoDeleted > 0) bits += "${plural(r.autoDeleted, "email")} from blocked senders moved to Trash"
+            if (bits.isNotEmpty()) toast(bits.joinToString(" · "))
+        }
+    }
+
+'''+s[j:]
+pairs=[
+('''        // Opening the app only fetches if the last fetch was over 10 minutes ago.
+        syncIfStale()''','''        // Opening the app: a folder never loaded loads now; otherwise a silent refresh once you're idle.
+        autoSync()'''),
+('''        if (!firstResume) syncIfStale()
+        firstResume = false''','''        firstResume = false
+        main.removeCallbacks(autoTick); main.postDelayed(autoTick, 15_000)'''),
+('''                    syncIfStale()''','''                    autoSync()'''),
+('''            setOnRefreshListener { if (syncing) Unit else sync(force = true) }''','''            setOnRefreshListener { if (syncing) quietRun = false else sync(force = true) }'''),
+('''            if (syncing) loader.show("Refreshing", "Checking for new mail", delayMs = 0) else sync(force = true, now = true)''',
+'''            if (syncing) { quietRun = false; loader.show("Refreshing", "Checking for new mail", delayMs = 0) } else sync(force = true, now = true)'''),
+('''    private fun refresh() {
+        val cache = Mailbox.cache(this, folder)''','''    /** [keepPlace]: after a silent refresh, keep the sender you were looking at in the same spot. */
+    private fun refresh(keepPlace: Boolean = false) {
+        val anchorPos = list.firstVisiblePosition
+        val anchorKey = if (keepPlace) shown.getOrNull(anchorPos)?.key else null
+        val anchorTop = list.getChildAt(0)?.top ?: 0
+        val cache = Mailbox.cache(this, folder)'''),
+('''        adapter.notifyDataSetChanged()
+
+        val mails = cache.mails.size''','''        adapter.notifyDataSetChanged()
+        if (anchorKey != null) shown.indexOfFirst { it.key == anchorKey }.takeIf { it >= 0 }?.let { list.setSelectionFromTop(it, anchorTop) }
+
+        val mails = cache.mails.size'''),
+]
+for a,b in pairs:
+    assert s.count(a)==1,(a[:60],s.count(a)); s=s.replace(a,b)
+# track scrolling
+a='''            setOnItemLongClickListener { _, _, pos, _ -> toggle(shown[pos].key); true }
+        }'''
+assert s.count(a)==1
+s=s.replace(a,'''            setOnItemLongClickListener { _, _, pos, _ -> toggle(shown[pos].key); true }
+            setOnScrollListener(object : AbsListView.OnScrollListener {
+                override fun onScrollStateChanged(v: AbsListView?, state: Int) { scrolling = state != AbsListView.OnScrollListener.SCROLL_STATE_IDLE }
+                override fun onScroll(v: AbsListView?, a: Int, b: Int, c: Int) {}
+            })
+        }''')
+s=s.replace('''    private var syncing = false''','''    private var syncing = false
+    private var scrolling = false''',1)
+open(p,'w').write(s)
+
+p='Ui.kt'; s=open(p).read()
+a='''    fun px(dp: Int) ='''
+b='''    /** Every touch counts as using the app: automatic refreshes wait until you've been idle a while. */
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        lastTouch = System.currentTimeMillis()
+        return super.dispatchTouchEvent(ev)
+    }
+    fun idleFor() = System.currentTimeMillis() - lastTouch
+
+    /** Runs [block] once you haven't touched the screen for [ms] (checks every second; dropped if the screen closes). */
+    fun whenIdle(ms: Long = 1500, block: () -> Unit) {
+        if (isDestroyed) return
+        if (idleFor() >= ms) block() else main.postDelayed({ whenIdle(ms, block) }, 1000)
+    }
+
+    fun px(dp: Int) ='''
+assert s.count(a)==1; s=s.replace(a,b)
+a='''        const val REQ_AUTH = 42'''
+s=s.replace(a, a+'''
+        /** Automatic (silent) refreshes start only after this long without a touch. */
+        const val IDLE_MS = 8_000L
+        @Volatile private var lastTouch = 0L''')
+open(p,'w').write(s)
+EOF
+grep -n 'syncIfStale' *.kt
+```
+
+Output:
+
+```
+(Bash completed with no output)
+```
+
+</details>
+<details><summary>🔧 Quiet idle refresh on sender screen; compile</summary>
+
+```bash
+python3 - <<'EOF'
+p='SenderActivity.kt'; s=open(p).read()
+pairs=[('''        if (Mailbox.scanLimit(this) > 0 && System.currentTimeMillis() - Mailbox.senderFetched(this, folder, key) > Mailbox.STALE_MS) {
+            swipe.isRefreshing = true; refreshSender()
+        }''','''        // Silently, once you stop touching the screen for a few seconds; the list updates when you're idle.
+        if (Mailbox.scanLimit(this) > 0 && System.currentTimeMillis() - Mailbox.senderFetched(this, folder, key) > Mailbox.STALE_MS) {
+            whenIdle(IDLE_MS) { refreshSender(quiet = true) }
+        }'''),
+('''    private fun refreshSender() {
+        if (refreshing) return
+        refreshing = true''','''    private var quietRun = false
+
+    private fun refreshSender(quiet: Boolean = false) {
+        if (refreshing) { if (!quiet) quietRun = false; return }
+        refreshing = true; quietRun = quiet'''),
+('''            refreshing = false; swipe.isRefreshing = false; loader.hide()
+            if (e is GoogleAuth.NeedsConsent)''','''            refreshing = false; swipe.isRefreshing = false; loader.hide()
+            if (quietRun) return@bg
+            if (e is GoogleAuth.NeedsConsent)'''),
+('''            refreshing = false; swipe.isRefreshing = false; loader.hide()
+            Mailbox.setSenderFetched(this, folder, key)
+            load()''','''            refreshing = false; swipe.isRefreshing = false; loader.hide()
+            Mailbox.setSenderFetched(this, folder, key)
+            if (quietRun) { whenIdle { load() }; return@bg }
+            load()'''),
+]
+for a,b in pairs:
+    assert s.count(a)==1,(a[:60],s.count(a)); s=s.replace(a,b)
+open(p,'w').write(s)
+EOF
+cd /home/user/sajeev/mail && timeout 600 gradle :app:assembleRelease -q --console=plain -Pkotlin.compiler.execution.strategy=in-process 2>&1 | grep -v '^w:\|Picked up' | head -20
+```
+
+Output:
+
+```
+(Bash completed with no output)
+```
+
+</details>
+<details><summary>🔧 Compile, commit, refresh chat log, push</summary>
+
+```bash
+cd /home/user/sajeev/mail/app/src/main/java/com/sajeev/mail && python3 - <<'EOF'
+p='SenderActivity.kt'; s=open(p).read()
+a='''            if (!refreshing) refreshSender()'''
+assert s.count(a)==1; s=s.replace(a,'''            refreshSender()'''); open(p,'w').write(s)
+EOF
+cd /home/user/sajeev/mail && timeout 600 gradle :app:assembleRelease -q --console=plain -Pkotlin.compiler.execution.strategy=in-process 2>&1 | grep -v '^w:\|Picked up' | head; cd /home/user/sajeev && git add -A mail && git commit -q -m "Mail: automatic refreshes only when idle, silently in the background; list updates keep your place
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && python3 /tmp/claude-0/s/835631861002/scratchpad/tools/chat2md.py /root/.claude/projects/-home-user-sajeev/f9980611-3be7-5afc-bf66-a85d6ba6f286.jsonl mail/CHAT.md && ! grep -q "$(head -1 /tmp/claude-0/s/835631861002/scratchpad/tools/secrets.txt)\|[REDACTED]" mail/CHAT.md && git add mail/CHAT.md && git commit -q -m "Mail: update chat log
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8"; for i in 1 2 3 4; do git push -u origin ccr-0ad41868-k71xph -q && break || sleep $((i*2)); done; git status -sb | head -1
+```
+
+Output:
+
+```
+228 messages
+## ccr-0ad41868-k71xph...origin/ccr-0ad41868-k71xph
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-09 13:50 UTC
+
+Automatic updates now wait until you stop using the app, and they happen silently in the background.
+
+- **While you're using the app** (tapping, swiping or scrolling), no automatic update starts.
+- **Once you've been idle for about 8 seconds**, and it's been more than 10 minutes since the last fetch, Mail checks Gmail quietly. There's no popup, spinner or "new emails" message.
+- **The list then updates by itself** with new emails, re-grouped and re-counted. It waits until you've stopped touching the screen, and keeps the sender you were looking at in the same place, so nothing jumps under your finger.
+- **Pull-down and ⟳** work as before: they fetch right away and show the popup. Tapping ⟳ while a silent update is running turns it into a normal one.
+- **Errors in a silent update** don't pop up; the next update or ⟳ tries again.
+- **First time opening a folder** that has never loaded, it loads right away with the popup, since there's nothing to show yet.
+- **Sender screen:** loading that sender's older emails also waits until you're idle and happens silently.
+
+It compiles, but I haven't tried it on a phone. It's pushed and the chat log on GitHub is updated. Say **Build** for a signed APK.
+
+**Updating while the app is closed** is also possible: Android can run a check about every 30–60 minutes on Wi-Fi, so the list is already fresh when you open the app. It uses a little battery and data even when you're not using Mail. Do you want that too?
+
+
+---
+
+### You · 2026-12-09 13:50 UTC
+
+Hey. Where it is stored the Locked mails
+
+
+---
+
+### Claude · 2026-12-09 13:50 UTC
+
+The emails themselves never move. They stay in your Gmail exactly where they were (Inbox, All mail and so on). A lock is only a small note that Mail keeps on your phone.
+
+- **Where:** in Mail's private settings file, `/data/data/com.sajeev.mail/shared_prefs/settings.xml`. It holds two lists:
+  - **Locked emails:** each email's Message-ID, a unique tag every email carries. That's how the lock follows the email between Inbox, Spam and All mail.
+  - **Locked senders and domains:** addresses like `someone@x.com` and domains like `amazon.in`.
+- **Who can read it:** only Mail. Other apps can't open it without root access.
+- **Backups:** it isn't copied to Google backups or to a new phone, because backup is switched off for Mail.
+
+What that means:
+- Locks **survive** app updates and signing out and back in.
+- Locks are **lost** if you uninstall Mail or tap "Clear data" in Android settings.
+- Gmail on the web, the Gmail app and other phones **don't know** about the locks, so an email can still be deleted from there.
+
+**Possible change:** I can also mark locked emails in Gmail itself, with a Gmail label called "Locked". Then:
+- Locks would survive reinstalling Mail or moving to a new phone.
+- You'd see them labelled in Gmail.
+- This wouldn't stop Gmail web or the Gmail app from deleting them, though; only Mail would refuse.
+
+Do you want that?
+
+
+---
+
+### You · 2026-12-09 13:51 UTC
+
+Its not showing in the list
+
+<details><summary>🔧 Add Settings → Locked emails list; compile</summary>
+
+```bash
+cd /home/user/sajeev/mail/app/src/main/java/com/sajeev/mail && python3 - <<'EOF'
+p='MainActivity.kt'; s=open(p).read()
+pairs=[('''            .item("Locked senders", R.drawable.ic_lock,''','''            .item("Locked emails", R.drawable.ic_lock, sub = Mailbox.locked(this).let { if (it.isEmpty()) "None" else plural(it.size, "email") }) { lockedEmails() }
+            .item("Locked senders", R.drawable.ic_lock,'''),
+('''    private fun lockedList() {''','''    /** Every locked email this phone knows about; tap one to open it (after fingerprint / screen lock). */
+    private fun lockedEmails() {
+        val ids = Mailbox.locked(this)
+        if (ids.isEmpty()) { toast("No locked emails. Open an email and use ⋮ → Lock."); return }
+        val found = LinkedHashMap<String, Pair<String, Mail>>()
+        for (f in listOf("inbox", "all", "spam")) for (m in Mailbox.cache(this, f).mails.values)
+            if (m.msgId in ids && m.msgId !in found) found[m.msgId] = f to m
+        val p = popup(R.drawable.ic_lock, "Locked emails")
+        for ((f, m) in found.values.sortedByDescending { it.second.date }) {
+            p.item(m.subject.ifBlank { "(no subject)" }, R.drawable.ic_lock, sub = "${m.name.ifBlank { m.addr }} · ${fmtDate(m.date)}") {
+                authenticate("Open a locked email") {
+                    startActivity(Intent(this, ReadActivity::class.java).putExtra("folder", f).putExtra("uid", m.uid))
+                }
+            }
+        }
+        val missing = ids.size - found.size
+        if (missing > 0) p.view(text("${plural(missing, "more locked email")} not in the emails loaded on this phone.", 13.5f, cSub)
+            .apply { gravity = Gravity.CENTER; setPadding(px(8), px(8), px(8), 0) })
+        p.secondary("Close").show()
+    }
+
+    private fun lockedList() {'''),]
+for a,b in pairs:
+    assert s.count(a)==1,a[:50]; s=s.replace(a,b)
+open(p,'w').write(s)
+EOF
+cd /home/user/sajeev/mail && timeout 600 gradle :app:assembleRelease -q --console=plain -Pkotlin.compiler.execution.strategy=in-process 2>&1 | grep -v '^w:\|Picked up' | head
+```
+
+Output:
+
+```
+(Bash completed with no output)
+```
+
+</details>
+<details><summary>🔧 Commit, refresh chat log, push</summary>
+
+```bash
+cd /home/user/sajeev && git add -A mail && git commit -q -m "Mail: Settings → Locked emails lists every locked email (tap to open after fingerprint / screen lock)
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && python3 /tmp/claude-0/s/835631861002/scratchpad/tools/chat2md.py /root/.claude/projects/-home-user-sajeev/f9980611-3be7-5afc-bf66-a85d6ba6f286.jsonl mail/CHAT.md && ! grep -q "$(head -1 /tmp/claude-0/s/835631861002/scratchpad/tools/secrets.txt)\|[REDACTED]" mail/CHAT.md && git add mail/CHAT.md && git commit -q -m "Mail: update chat log
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8"; for i in 1 2 3 4; do git push -u origin ccr-0ad41868-k71xph -q && break || sleep $((i*2)); done; git status -sb | head -1
+```
+
+Output:
+
+```
+232 messages
+## ccr-0ad41868-k71xph...origin/ccr-0ad41868-k71xph
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-09 13:52 UTC
+
+There was no list of locked emails in Settings, only **Locked senders**. I've added one, assuming that's the list you meant.
+
+**Settings → Locked emails** shows how many emails are locked. Tap it to see them, newest first, each with:
+- 🔒 and the subject
+- the sender's name and the date
+
+Tap an email to open it. It asks for your fingerprint or screen lock first, then you can read it or unlock it from ⋮.
+
+If some locked emails aren't among the emails loaded on this phone (for example, older than the scan limit), the bottom of the list says how many.
+
+If you meant a different list, such as the lock icon not showing on the main list, send me a screenshot.
+
+It compiles but I haven't tried it on a phone. It's pushed and the chat log is updated. The version on your phone (1.24) doesn't have this list yet. Say **Build** for a signed APK with it and the silent idle updates.
+
+
+---
+
+### You · 2026-12-09 13:53 UTC
+
+Got it. But there's no authentication when opening the mail grop or mail
+
+<details><summary>🔧 Locate auth window and group lock checks</summary>
+
+```bash
+cd /home/user/sajeev/mail/app/src/main/java/com/sajeev/mail && grep -n 'authUntil\|isDeviceSecure\|One success' Ui.kt; grep -n 'groupLocked(lockedSenders, g.key)' MainActivity.kt
+```
+
+Output:
+
+```
+284:     * Asks for the phone's fingerprint, face or screen lock (PIN / pattern / password) before [ok]. One success
+288:        if (System.currentTimeMillis() < authUntil) { ok(); return }
+290:        if (km == null || !km.isDeviceSecure) { ok(); return }
+291:        val passed = { authUntil = System.currentTimeMillis() + 120_000; ok() }
+363:        private var authUntil = 0L
+98:                    if (Mailbox.groupLocked(lockedSenders, g.key)) authenticate("Open ${g.label}") { open() } else open()
+539:            h.lock.visibility = if (Mailbox.groupLocked(lockedSenders, g.key)) View.VISIBLE else View.GONE
+```
+
+</details>
+<details><summary>🔧 Stricter auth window, group lock detection, early auth in reader</summary>
+
+```bash
+python3 - <<'EOF'
+def edit(p, pairs):
+    s=open(p).read()
+    for a,b in pairs:
+        assert s.count(a)==1,(p,a[:70],s.count(a)); s=s.replace(a,b)
+    open(p,'w').write(s)
+edit('Ui.kt',[
+('''(PIN / pattern / password) before [ok]. One success
+     * covers the next 2 minutes in the whole app. Phones with no screen lock set have nothing to check: [ok] runs.''',
+'''(PIN / pattern / password) before [ok]. A success
+     * covers only the next few seconds (so one tap doesn't ask twice, e.g. list → email); every new open,
+     * unlock or delete asks again. Phones with no screen lock have nothing to check against: say so, then [ok].'''),
+('''        if (km == null || !km.isDeviceSecure) { ok(); return }
+        val passed = { authUntil = System.currentTimeMillis() + 120_000; ok() }''','''        if (km == null || !km.isDeviceSecure) {
+            if (!noLockWarned) { noLockWarned = true; showError("This phone has no screen lock. Set a PIN, pattern or fingerprint in Android Settings → Security so locked emails ask for it.") }
+            ok(); return
+        }
+        val passed = { authUntil = System.currentTimeMillis() + 15_000; ok() }'''),
+('''        private var authUntil = 0L''','''        private var authUntil = 0L
+        private var noLockWarned = false'''),
+])
+edit('MainActivity.kt',[
+('''                    if (Mailbox.groupLocked(lockedSenders, g.key)) authenticate("Open ${g.label}") { open() } else open()''',
+'''                    if (hasLocks(g)) authenticate("Open ${g.label}") { open() } else open()'''),
+('''            h.lock.visibility = if (Mailbox.groupLocked(lockedSenders, g.key)) View.VISIBLE else View.GONE''',
+'''            h.lock.visibility = if (hasLocks(g)) View.VISIBLE else View.GONE'''),
+('''        lockedSenders = Mailbox.lockedSenders(this)''','''        lockedSenders = Mailbox.lockedSenders(this); lockedIds = Mailbox.locked(this)'''),
+('''    private var lockedSenders = emptySet<String>()''','''    private var lockedSenders = emptySet<String>()
+    private var lockedIds = emptySet<String>()
+
+    /** The sender / domain is locked, or has a locked email (or, by domain, a locked sender) in it. */
+    private fun hasLocks(g: Group) = Mailbox.groupLocked(lockedSenders, g.key) ||
+        (lockedSenders.isNotEmpty() || lockedIds.isNotEmpty()) && g.mails.any { it.msgId in lockedIds || Mailbox.isSenderLocked(lockedSenders, it.addr) }'''),
+])
+edit('ReadActivity.kt',[
+('''        showBody = { b ->''','''        // Known to be locked already: ask before downloading anything.
+        if (Mailbox.isLocked(this, m.msgId) || senderLocked()) {
+            authenticate("Open a locked email", fail = { finish() }) { authedOpen = true }
+        }
+        showBody = { b ->'''),
+('''            if (locked() || senderLocked()) authenticate("Open a locked email", fail = { finish() }) { showBody(b) } else showBody(b)''',
+'''            if ((locked() || senderLocked()) && !authedOpen) authenticate("Open a locked email", fail = { finish() }) { showBody(b) } else showBody(b)'''),
+('''    private lateinit var showBody: (Imap.Body) -> Unit''','''    private lateinit var showBody: (Imap.Body) -> Unit
+    private var authedOpen = false'''),
+])
+EOF
+cd /home/user/sajeev/mail && timeout 600 gradle :app:assembleRelease -q --console=plain -Pkotlin.compiler.execution.strategy=in-process 2>&1 | grep -v '^w:\|Picked up' | head
+```
+
+Output:
+
+```
+(Bash completed with no output)
+```
+
+</details>
+<details><summary>🔧 Review the new auth flow references</summary>
+
+```bash
+cd /home/user/sajeev/mail/app/src/main/java/com/sajeev/mail && grep -n "authedOpen\|showBody\|lockedSenders = \|lockedIds" ReadActivity.kt MainActivity.kt
+```
+
+Output:
+
+```
+ReadActivity.kt:189:            authenticate("Open a locked email", fail = { finish() }) { authedOpen = true }
+ReadActivity.kt:191:        showBody = { b ->
+ReadActivity.kt:212:            if ((locked() || senderLocked()) && !authedOpen) authenticate("Open a locked email", fail = { finish() }) { showBody(b) } else showBody(b)
+ReadActivity.kt:216:    private lateinit var showBody: (Imap.Body) -> Unit
+ReadActivity.kt:217:    private var authedOpen = false
+MainActivity.kt:255:    private var lockedSenders = emptySet<String>()
+MainActivity.kt:256:    private var lockedIds = emptySet<String>()
+MainActivity.kt:260:        (lockedSenders.isNotEmpty() || lockedIds.isNotEmpty()) && g.mails.any { it.msgId in lockedIds || Mailbox.isSenderLocked(lockedSenders, it.addr) }
+MainActivity.kt:273:        lockedSenders = Mailbox.lockedSenders(this); lockedIds = Mailbox.locked(this)
+```
+
+</details>
+<details><summary>🔧 Avoid a double prompt when the body loads during auth</summary>
+
+```bash
+python3 - <<'EOF'
+p='ReadActivity.kt'; s=open(p).read()
+pairs=[
+('''            authenticate("Open a locked email", fail = { finish() }) { authedOpen = true }''',
+'''            authPending = true
+            authenticate("Open a locked email", fail = { finish() }) {
+                authPending = false; authedOpen = true
+                waiting?.let { waiting = null; showBody(it) }
+            }'''),
+('''            if ((locked() || senderLocked()) && !authedOpen) authenticate''',
+'''            if (authPending) waiting = b
+            else if ((locked() || senderLocked()) && !authedOpen) authenticate'''),
+('''    private var authedOpen = false''','''    private var authedOpen = false
+    private var authPending = false
+    private var waiting: Imap.Body? = null'''),
+]
+for a,b in pairs:
+    assert s.count(a)==1,a; s=s.replace(a,b)
+open(p,'w').write(s)
+EOF
+sed -n 183,222p ReadActivity.kt
+cd /home/user/sajeev/mail && timeout 600 gradle :app:assembleRelease -q --console=plain -Pkotlin.compiler.execution.strategy=in-process 2>&1 | grep -v '^w:\|Picked up' | head
+```
+
+Output:
+
+```
+        }
+        root.addView(View(this).apply { setBackgroundColor(cLine) }, lp(h = 1))
+        root.addView(actionRow(acts))
+
+        // Known to be locked already: ask before downloading anything.
+        if (Mailbox.isLocked(this, m.msgId) || senderLocked()) {
+            authPending = true
+            authenticate("Open a locked email", fail = { finish() }) {
+                authPending = false; authedOpen = true
+                waiting?.let { waiting = null; showBody(it) }
+            }
+        }
+        showBody = { b ->
+            progress.visibility = View.GONE
+            top.addView(addressBlock(m, b), 2, lp(t = 8))
+            if (b.attachments.isNotEmpty()) top.addView(attachmentCards(folder, uid, b.attachments), lp(t = 10))
+            // Text first (remote images left out), then again with the images once downloaded.
+            render(Images.inline(b.html, b.inline, remote = false))
+            val hasRemote = Regex("(?is)<img\\b[^>]*\\bsrc\\s*=\\s*[\"']?https?:").containsMatchIn(b.html)
+            if (hasRemote) {
+                if (Mailbox.autoImages(this)) loadImages(b)
+                else images.visibility = View.VISIBLE
+            }
+            web.visibility = View.VISIBLE
+        }
+        bg({ Imap.body(this, folder, uid) }, { e ->
+            progress.visibility = View.GONE
+            if (e is GoogleAuth.NeedsConsent) askGoogle(e) { recreate() }
+            else showError(Imap.explain(e), "Try again" to { recreate() })
+        }, reader) { b ->
+            body = b
+            lockChip.visibility = if (locked() || senderLocked()) View.VISIBLE else View.GONE
+            // A locked email opens only after fingerprint / screen lock.
+            if (authPending) waiting = b
+            else if ((locked() || senderLocked()) && !authedOpen) authenticate("Open a locked email", fail = { finish() }) { showBody(b) } else showBody(b)
+        }
+    }
+
+    private lateinit var showBody: (Imap.Body) -> Unit
+    private var authedOpen = false
+```
+
+</details>
+<details><summary>🔧 Commit, update chat log, push</summary>
+
+```bash
+cd /home/user/sajeev && git add -A mail && git commit -q -m "Mail: always ask for authentication when opening locked emails and groups
+
+- The unlock grace period is now 15 seconds instead of 2 minutes, so every
+  new open asks again (one tap still never asks twice).
+- A group counts as locked when it holds a locked email or, by domain, a
+  locked sender, not only when the sender/domain itself is locked.
+- A known-locked email asks before its body downloads.
+- Phones without a screen lock get a one-time notice instead of silently opening.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && python3 /tmp/claude-0/s/835631861002/scratchpad/tools/chat2md.py /root/.claude/projects/-home-user-sajeev/f9980611-3be7-5afc-bf66-a85d6ba6f286.jsonl mail/CHAT.md && ! grep -q "$(head -1 /tmp/claude-0/s/835631861002/scratchpad/tools/secrets.txt)\|[REDACTED]" mail/CHAT.md && git add mail/CHAT.md && git commit -q -m "Mail: update chat log
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && for i in 1 2 3 4; do git push -q -u origin ccr-0ad41868-k71xph && break; sleep $((2**i)); done; git log --oneline -3
+```
+
+Output:
+
+```
+234 messages
+16fb564 Mail: update chat log
+9fd8d08 Mail: always ask for authentication when opening locked emails and groups
+91b70fd Mail: update chat log
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-09 13:57 UTC
+
+Locked emails and locked groups now ask for your fingerprint or screen lock every time you open them. The changes compile and are pushed. I haven't tested them on a phone.
+
+**Why it didn't ask before:**
+1. **2-minute grace period:** after you unlocked once, nothing asked again for 2 minutes anywhere in the app. That's now 15 seconds, just enough that tapping a group and then an email in it doesn't ask twice.
+2. **Groups with a locked email didn't count as locked:** a group only asked if the sender or domain itself was locked. Now it also asks if it contains an email you locked, or, when grouping by domain, a sender you locked. Those groups show the 🔒 icon in the list too.
+3. **Locked emails asked too late:** an email you knew was locked only asked after its text had downloaded. Now it asks before downloading anything.
+4. **Phones with no screen lock:** if your phone has no PIN, pattern or fingerprint set, there's nothing for the app to check against, so it used to open silently. Now it shows a one-time message: set a lock in Android Settings → Security. If you still see no prompt after updating, this is probably why.
+
+Say "Build" for a signed APK with this fix. It will also include the earlier changes since 1.24 that you haven't installed yet: the quiet refresh when idle and the Locked emails list in Settings.
+
+
+---
+
+### You · 2026-12-09 13:57 UTC
+
+Build
+Mail icon is not showing on top of the app.
+The lock color in blue. Keep it in original color
+
+<details><summary>🔧 Find lock icon and header icon usage</summary>
+
+```bash
+cd /home/user/sajeev/mail/app/src/main && grep -n "ic_lock\|ic_mail\|ic_launcher\|headerTitle(" -r java res/drawable* AndroidManifest.xml | head -40; ls res/drawable* res/mipmap* 2>/dev/null; cat res/drawable/ic_lock.xml
+```
+
+Output:
+
+```
+java/com/sajeev/mail/MainActivity.kt:55:        subTitle = headerTitle("Mail", Account.email(this)).second
+java/com/sajeev/mail/MainActivity.kt:422:            .item("Locked emails", R.drawable.ic_lock, sub = Mailbox.locked(this).let { if (it.isEmpty()) "None" else plural(it.size, "email") }) { lockedEmails() }
+java/com/sajeev/mail/MainActivity.kt:423:            .item("Locked senders", R.drawable.ic_lock, sub = Mailbox.lockedSenders(this).let { if (it.isEmpty()) "None" else plural(it.size, "sender") }) { lockedList() }
+java/com/sajeev/mail/MainActivity.kt:448:        popup(R.drawable.ic_mail, "Mail", "Version ${version()}\n\nDeveloper: Sajeev Kumar\[your Gmail]")
+java/com/sajeev/mail/MainActivity.kt:482:        val p = popup(R.drawable.ic_lock, "Locked emails")
+java/com/sajeev/mail/MainActivity.kt:484:            p.item(m.subject.ifBlank { "(no subject)" }, R.drawable.ic_lock, sub = "${m.name.ifBlank { m.addr }} · ${fmtDate(m.date)}") {
+java/com/sajeev/mail/MainActivity.kt:499:        val p = popup(R.drawable.ic_lock, "Locked senders", "Tap one to unlock it.")
+java/com/sajeev/mail/MainActivity.kt:500:        for (k in b) p.item(if ('@' in k) k else "Everyone at $k", R.drawable.ic_lock) {
+java/com/sajeev/mail/MainActivity.kt:566:            val lock = icon(R.drawable.ic_lock, cAccent, 15)
+java/com/sajeev/mail/Actions.kt:15:    else popup(R.drawable.ic_lock, "Lock $who?", "Their emails can't be deleted, not even with Delete all or Block.")
+java/com/sajeev/mail/Loader.kt:50:            setImageResource(R.drawable.ic_mail); imageTintList = ColorStateList.valueOf(a.cAccent)
+java/com/sajeev/mail/ReadActivity.kt:33:        headerTitle(m.name.ifBlank { m.addr }, m.addr)
+java/com/sajeev/mail/ReadActivity.kt:50:            p.item("Mark unread", R.drawable.ic_mail) {
+java/com/sajeev/mail/ReadActivity.kt:54:            if (locked()) p.item("Unlock", R.drawable.ic_lock_open, sub = "Allow deleting it again") { setLock(false) }
+java/com/sajeev/mail/ReadActivity.kt:55:            else if (!senderLocked()) p.item("Lock", R.drawable.ic_lock, sub = "Protect it from being deleted") { setLock(true) }
+java/com/sajeev/mail/ReadActivity.kt:80:            setCompoundDrawablesRelativeWithIntrinsicBounds(getDrawable(R.drawable.ic_lock)!!.mutate().apply {
+java/com/sajeev/mail/ReadActivity.kt:257:        val p = popup(R.drawable.ic_mail, addr)
+java/com/sajeev/mail/ReadActivity.kt:280:        mime.startsWith("message/") -> R.drawable.ic_mail
+java/com/sajeev/mail/SenderActivity.kt:34:        title = headerTitle("", key).first
+java/com/sajeev/mail/SenderActivity.kt:36:        lockIcon = headerIcon(R.drawable.ic_lock_open) { group?.let { g -> lockGroup(key, g.label, byDomain) { load() } } }
+java/com/sajeev/mail/SenderActivity.kt:123:        lockIcon.setImageResource(if (senderLocked) R.drawable.ic_lock else R.drawable.ic_lock_open)
+java/com/sajeev/mail/SenderActivity.kt:138:        if (addrs.size == 1) acts += Act(R.drawable.ic_mail, "Email", cAccent) { ComposeActivity.open(this, to = addrs[0]) }
+java/com/sajeev/mail/SenderActivity.kt:147:        val p = popup(R.drawable.ic_mail, m.subject.ifBlank { "(no subject)" }, fmtDate(m.date))
+java/com/sajeev/mail/SenderActivity.kt:158:        if (locked) p.item("Unlock", R.drawable.ic_lock_open, sub = "Allow deleting it again") {
+java/com/sajeev/mail/SenderActivity.kt:165:        if (!bySender && !locked && m.msgId.isNotBlank()) p.item("Lock", R.drawable.ic_lock, sub = "Protect it from being deleted") {
+java/com/sajeev/mail/SenderActivity.kt:189:                addView(icon(R.drawable.ic_lock, cAccent, 16), LinearLayout.LayoutParams(px(16), px(16)).apply { leftMargin = px(6) })
+java/com/sajeev/mail/Ui.kt:147:    fun headerTitle(title: String, sub: String?): Pair<TextView, TextView> {
+java/com/sajeev/mail/Ui.kt:180:            ok == "Unlock" -> R.drawable.ic_lock_open to false
+java/com/sajeev/mail/Ui.kt:181:            ok == "Lock" -> R.drawable.ic_lock to false
+java/com/sajeev/mail/ComposeActivity.kt:54:        headerTitle(titleText, null)
+java/com/sajeev/mail/ComposeActivity.kt:282:        val p = popup(R.drawable.ic_mail, c.name.ifBlank { c.addr }, if (c.name.isBlank()) null else c.addr)
+java/com/sajeev/mail/LoginActivity.kt:37:        logo.addView(android.widget.ImageView(this).apply { setImageResource(R.drawable.ic_launcher_foreground) },
+AndroidManifest.xml:12:        android:icon="@mipmap/ic_launcher"
+AndroidManifest.xml:13:        android:roundIcon="@mipmap/ic_launcher"
+res/drawable:
+ic_archive.xml
+ic_attach.xml
+ic_back.xml
+ic_block.xml
+ic_check_circle.xml
+ic_close.xml
+ic_copy.xml
+ic_delete.xml
+ic_done.xml
+ic_edit.xml
+ic_forward.xml
+ic_help.xml
+ic_image.xml
+ic_inbox.xml
+ic_info.xml
+ic_launcher_background.xml
+ic_launcher_foreground.xml
+ic_launcher_monochrome.xml
+ic_link.xml
+ic_list.xml
+ic_lock.xml
+ic_lock_open.xml
+ic_logout.xml
+ic_mail.xml
+ic_more.xml
+… (18 more lines)
+```
+
+</details>
+<details><summary>🔧 Inspect header and icon tinting code</summary>
+
+```bash
+cd /home/user/sajeev/mail/app/src/main/java/com/sajeev/mail && sed -n 140,200p Ui.kt; grep -n "fun headerIcon\|fun icon\|imageTintList\|setTint" *.kt; sed -n 45,62p MainActivity.kt; sed -n 75,90p ReadActivity.kt; grep -n "🔒" *.kt
+```
+
+Output:
+
+```
+    /** White text button for the blue header. */
+    fun headerButton(label: String, onClick: () -> Unit) = text(label, 20f, Color.WHITE).apply {
+        gravity = Gravity.CENTER; minWidth = px(44); setPadding(px(10), px(4), px(10), px(4))
+        setOnClickListener { onClick() }
+    }
+
+    fun headerTitle(title: String, sub: String?): Pair<TextView, TextView> {
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val t = text(title, 20f, Color.WHITE, true, 1)
+        val s = text(sub ?: "", 13f, 0xCCFFFFFF.toInt(), lines = 1)
+        col.addView(t); col.addView(s)
+        if (sub == null) s.visibility = View.GONE
+        // Tap the title or the email address under it to copy the address.
+        col.setOnClickListener { val v = s.text.toString(); if ('@' in v && s.visibility == View.VISIBLE) copy(v, "Copied $v") }
+        header.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
+        return t to s
+    }
+
+    fun lp(w: Int = -1, h: Int = -2, weight: Float = 0f, l: Int = 0, t: Int = 0, r: Int = 0, b: Int = 0) =
+        LinearLayout.LayoutParams(w, h, weight).apply { setMargins(px(l), px(t), px(r), px(b)) }
+
+    fun popup(icon: Int?, title: String, message: CharSequence? = null, tone: Int = cAccent) = Popup(this, icon, title, message, tone)
+
+    /** Copies [text] to the clipboard. */
+    fun copy(text: String, what: String = "Copied") {
+        val cm = getSystemService(android.content.ClipboardManager::class.java)
+        cm.setPrimaryClip(android.content.ClipData.newPlainText("Mail", text))
+        toast(what)
+    }
+
+    /** Yes / Cancel question. The icon and colour follow the action (red for Delete, Block, Sign out…). */
+    fun confirm(title: String, msg: String, ok: String, action: () -> Unit) {
+        val (ic, danger) = when {
+            ok.startsWith("Delete") || ok == "Discard" -> R.drawable.ic_delete to true
+            ok == "Block" -> R.drawable.ic_block to true
+            ok == "Sign out" -> R.drawable.ic_logout to true
+            ok == "Archive" -> R.drawable.ic_archive to false
+            ok == "Unsubscribe" -> R.drawable.ic_unsub to false
+            ok == "Unblock" -> R.drawable.ic_block to false
+            ok == "Unlock" -> R.drawable.ic_lock_open to false
+            ok == "Lock" -> R.drawable.ic_lock to false
+            ok == "Send" -> R.drawable.ic_send to false
+            else -> R.drawable.ic_help to false
+        }
+        popup(ic, title, msg, if (danger) cRed else cAccent).secondary("Cancel").primary(ok, danger) { action() }.show()
+    }
+
+    // ---- short messages: a small popup in the middle of the screen (replaces Android's plain toast) ----
+    private var note: Popup? = null
+
+    /**
+     * Short status message ("Moved 34 emails to Trash", errors…) shown as a small popup in the middle of the
+     * screen, in the same style as every other popup. Closes by itself, or with a tap. If the screen closes
+     * first (e.g. "Sent"), the message carries over to the screen you land on.
+     */
+    fun toast(s: String) {
+        val msg = s.removePrefix("⚠").trim()
+        val bad = s.startsWith("⚠") || Regex("(?i)couldn'?t|can'?t|didn'?t|failed|refused|error|no internet|not found|check this|isn'?t|wasn'?t|denied|invalid|dropped|too big|not enough|hiding|went wrong|no app on").containsMatchIn(s)
+        if (bad) { showError(msg); return }
+        val good = Regex("(?i)^(moved|sent|archived|marked|blocked|unblocked|locked|unlocked|unsubscribed|deleted|saved|copied|images load|access allowed|\\d)").containsMatchIn(s)
+… (42 more lines)
+```
+
+</details>
+<details><summary>🔧 Check history and logo drawable</summary>
+
+```bash
+cd /home/user/sajeev && git log --oneline -S"headerIcon(R.drawable.ic_mail" -- mail | head; git log --oneline -S"ic_mail, Color.WHITE" -- mail | head; cat mail/app/src/main/res/drawable/ic_launcher_foreground.xml | head -20; sed -n 25,45p mail/app/src/main/java/com/sajeev/mail/LoginActivity.kt; grep -n "cRed\b\|val cRed\|cAmber\|cOrange" mail/app/src/main/java/com/sajeev/mail/Ui.kt | head
+```
+
+Output:
+
+```
+701f619 Mail: Save as PDF (with formatting) and Lock to protect an email from deletion
+12670a2 Mail: security fixes, drafts, signature, your name, mark unread, sturdier errors
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Stacks: one pile of letters per sender -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <group android:rotation="-10" android:pivotX="54" android:pivotY="54">
+        <path android:fillColor="#FFF59E0B" android:pathData="M33,30h36a7,7 0 0 1 7,7v20a7,7 0 0 1 -7,7h-36a7,7 0 0 1 -7,-7v-20a7,7 0 0 1 7,-7z" />
+    </group>
+    <group android:rotation="6" android:pivotX="54" android:pivotY="54">
+        <path android:fillColor="#FF10B981" android:pathData="M37,38h36a7,7 0 0 1 7,7v20a7,7 0 0 1 -7,7h-36a7,7 0 0 1 -7,-7v-20a7,7 0 0 1 7,-7z" />
+    </group>
+    <path android:fillColor="#FF1A56DB" android:pathData="M36,46h38a7,7 0 0 1 7,7v22a7,7 0 0 1 -7,7h-38a7,7 0 0 1 -7,-7v-22a7,7 0 0 1 7,-7z" />
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="4" android:strokeLineJoin="round" android:strokeLineCap="round"
+        android:pathData="M31,50L55,66L79,50" />
+</vector>
+            window.statusBarColor = cBg
+            if (!dark) window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+        }
+        val scroll = ScrollView(this).apply { isFillViewport = true }
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(px(28), px(8), px(28), px(28))
+        }
+        scroll.addView(col)
+        root.addView(scroll, lp(h = 0, weight = 1f))
+
+        col.addView(View(this), lp(h = 0, weight = 1f))
+        val logo = android.widget.FrameLayout(this).apply { background = round(Color.WHITE, 30); elevation = px(10).toFloat() }
+        logo.addView(android.widget.ImageView(this).apply { setImageResource(R.drawable.ic_launcher_foreground) },
+            android.widget.FrameLayout.LayoutParams(-1, -1))
+        col.addView(logo, lp(px(112), px(112)))
+        col.addView(text("Mail", 32f, cText, true).apply { gravity = Gravity.CENTER }, lp(-2, -2, t = 24))
+        col.addView(text("Sign in with your Gmail account", 16f, cSub).apply { gravity = Gravity.CENTER }, lp(-2, -2, t = 6))
+        col.addView(View(this), lp(h = 0, weight = 1f))
+
+        googleBtn = pill("Continue with Google", cFill, Color.WHITE) { startGoogle() }.apply { textSize = 16.5f }
+        col.addView(googleBtn, lp(h = px(54), t = 24))
+42:    val cRed = 0xFFD93025.toInt()
+45:    val cRedSoft get() = if (dark) 0xFF3A1D1B.toInt() else 0xFFFCE8E6.toInt()
+185:        popup(ic, title, msg, if (danger) cRed else cAccent).secondary("Cancel").primary(ok, danger) { action() }.show()
+221:        val p = Popup(this, R.drawable.ic_warning, title, body, cRed)
+```
+
+</details>
+<details><summary>🔧 Inspect popup tone and color definitions</summary>
+
+```bash
+cd /home/user/sajeev/mail/app/src/main/java/com/sajeev/mail && grep -n "tone\|fun item" Popup.kt | head -20; sed -n 116,126p Ui.kt; sed -n 36,50p Ui.kt; sed -n 115,128p SenderActivity.kt
+```
+
+Output:
+
+```
+24:    private val tone: Int = a.cAccent, spinner: Boolean = false, compact: Boolean = false,
+46:                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor((tone and 0x00FFFFFF) or 0x24000000) }
+49:                isIndeterminate = true; indeterminateTintList = android.content.res.ColorStateList.valueOf(tone)
+51:            else circle.addView(a.icon(icon!!, tone, 28), FrameLayout.LayoutParams(a.px(28), a.px(28), Gravity.CENTER))
+70:    fun item(label: CharSequence, icon: Int? = null, color: Int = a.cText, sub: String? = null,
+    fun icon(res: Int, color: Int, sizeDp: Int = 24) = android.widget.ImageView(this).apply {
+        setImageResource(res); imageTintList = android.content.res.ColorStateList.valueOf(color)
+        layoutParams = LinearLayout.LayoutParams(px(sizeDp), px(sizeDp))
+    }
+
+    /** White icon button for the blue header. */
+    fun headerIcon(res: Int, onClick: () -> Unit) = icon(res, Color.WHITE).apply {
+        layoutParams = LinearLayout.LayoutParams(px(48), px(48))
+        setPadding(px(12), px(12), px(12), px(12)); background = ripple(true)
+        setOnClickListener { onClick() }
+    }
+    /** Accent for text and icons: a lighter blue in dark mode so it reads well on dark backgrounds. */
+    val cAccent get() = if (dark) 0xFF8AB4F8.toInt() else 0xFF1A56DB.toInt()
+    /** Accent for filled buttons and chips (white text on top). */
+    val cFill get() = if (dark) 0xFF2F64E0.toInt() else 0xFF1A56DB.toInt()
+    /** Top bar: blue in light mode, dark grey in dark mode (the whole screen stays dark). */
+    val cHeader get() = if (dark) Color.BLACK else 0xFF1A56DB.toInt()
+    val cRed = 0xFFD93025.toInt()
+    val cGreen = 0xFF1E8E3E.toInt()
+    val cBlueSoft get() = if (dark) 0xFF1F3354.toInt() else 0xFFE8F0FE.toInt()
+    val cRedSoft get() = if (dark) 0xFF3A1D1B.toInt() else 0xFFFCE8E6.toInt()
+
+    lateinit var header: LinearLayout
+    lateinit var root: LinearLayout
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        val g = Mailbox.groups(all, byDomain).firstOrNull()
+        if (g == null) { finish(); return }
+        group = g; mails = g.mails
+        title.text = g.label
+        // No summary text; only say so when this sender is blocked or locked.
+        val blocked = Mailbox.isBlocked(Mailbox.blocked(this), mails[0].addr)
+        lockedSenders = Mailbox.lockedSenders(this)
+        val senderLocked = Mailbox.groupLocked(lockedSenders, key)
+        lockIcon.setImageResource(if (senderLocked) R.drawable.ic_lock else R.drawable.ic_lock_open)
+        lockIcon.contentDescription = if (senderLocked) "Unlock sender" else "Lock sender"
+        info.text = listOfNotNull(if (senderLocked) "🔒 Locked" else null, if (blocked) "⛔ Blocked" else null).joinToString("   ")
+        (info.parent as View).visibility = if (blocked || senderLocked) View.VISIBLE else View.GONE
+        actions.removeAllViews()
+        val gs = listOf(g)
+```
+
+</details>
+<details><summary>🔧 Inspect popup item function</summary>
+
+```bash
+sed -n 68,90p Popup.kt
+```
+
+Output:
+
+```
+    /** A tappable row: icon, label, optional second line, optional tick. Closes the popup, then runs [onClick]. */
+    fun item(label: CharSequence, icon: Int? = null, color: Int = a.cText, sub: String? = null,
+             checked: Boolean = false, onClick: () -> Unit): Popup {
+        hasItems = true
+        val row = LinearLayout(a).apply {
+            gravity = Gravity.CENTER_VERTICAL; setPadding(a.px(12), a.px(12), a.px(12), a.px(12))
+            background = if (checked) a.round(a.cBlueSoft, 14) else a.ripple()
+            setOnClickListener { dismiss(); onClick() }
+        }
+        if (icon != null) row.addView(a.icon(icon, if (color == a.cText) a.cSub else color, 22),
+            LinearLayout.LayoutParams(a.px(22), a.px(22)).apply { rightMargin = a.px(16) })
+        val col = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+        col.addView(a.text(label, 16f, color, checked))
+        if (!sub.isNullOrEmpty()) col.addView(a.text(sub, 13.5f, a.cSub, lines = 2))
+        row.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
+        if (checked) row.addView(a.icon(R.drawable.ic_done, a.cAccent, 22))
+        items.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = a.px(2) })
+        return this
+    }
+
+    /** Any custom content (e.g. a text field). */
+    fun view(v: View): Popup {
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-09 13:58 UTC
+
+Adding the app logo to the top bar and turning the lock icons gold, then I'll build.
+
+<details><summary>🔧 Add header logo and gold lock colour</summary>
+
+```bash
+python3 - <<'EOF'
+def edit(p, pairs):
+    s=open(p).read()
+    for a,b in pairs:
+        assert s.count(a)==1,(p,a[:70],s.count(a)); s=s.replace(a,b)
+    open(p,'w').write(s)
+edit('Ui.kt',[
+('''    val cRed = 0xFFD93025.toInt()
+''','''    val cRed = 0xFFD93025.toInt()
+    /** The lock's own gold colour (like 🔒), used for every lock icon. */
+    val cLock get() = if (dark) 0xFFFBBF24.toInt() else 0xFFE8A200.toInt()
+    val cLockSoft get() = if (dark) 0xFF3A2E0F.toInt() else 0xFFFFF4D6.toInt()
+'''),
+('''    fun icon(res: Int, color: Int, sizeDp: Int = 24) = android.widget.ImageView(this).apply {
+        setImageResource(res); imageTintList = android.content.res.ColorStateList.valueOf(color)''',
+'''    fun icon(res: Int, color: Int, sizeDp: Int = 24) = android.widget.ImageView(this).apply {
+        setImageResource(res); imageTintList = android.content.res.ColorStateList.valueOf(if (res == R.drawable.ic_lock) cLock else color)'''),
+('''    fun popup(icon: Int?, title: String, message: CharSequence? = null, tone: Int = cAccent) = Popup(this, icon, title, message, tone)''',
+'''    fun popup(icon: Int?, title: String, message: CharSequence? = null, tone: Int = cAccent) =
+        Popup(this, icon, title, message, if (icon == R.drawable.ic_lock && tone == cAccent) cLock else tone)'''),
+('''    fun headerTitle(title: String, sub: String?): Pair<TextView, TextView> {
+        val col''','''    /** The app's logo on a small white tile, for the top bar. */
+    fun headerLogo() = android.widget.FrameLayout(this).apply {
+        background = round(Color.WHITE, 10)
+        addView(android.widget.ImageView(context).apply { setImageResource(R.drawable.ic_launcher_foreground) },
+            android.widget.FrameLayout.LayoutParams(-1, -1))
+        header.addView(this, LinearLayout.LayoutParams(px(36), px(36)).apply { leftMargin = px(6); rightMargin = px(12) })
+    }
+
+    fun headerTitle(title: String, sub: String?): Pair<TextView, TextView> {
+        val col'''),
+])
+edit('MainActivity.kt',[
+('''        subTitle = headerTitle("Mail", Account.email(this)).second''','''        headerLogo()
+        subTitle = headerTitle("Mail", Account.email(this)).second'''),
+])
+edit('ReadActivity.kt',[
+('''        lockChip = text("Locked", 13f, cAccent, true).apply {
+            background = round(cBlueSoft, 14)''','''        lockChip = text("Locked", 13f, cLock, true).apply {
+            background = round(cLockSoft, 14)'''),
+('''                setTint(cAccent); setBounds(0, 0, px(16), px(16)) }, null, null, null)''','''                setTint(cLock); setBounds(0, 0, px(16), px(16)) }, null, null, null)'''),
+])
+edit('SenderActivity.kt',[
+('''        lockIcon.setImageResource(if (senderLocked) R.drawable.ic_lock else R.drawable.ic_lock_open)''',
+'''        lockIcon.setImageResource(if (senderLocked) R.drawable.ic_lock else R.drawable.ic_lock_open)
+        lockIcon.imageTintList = android.content.res.ColorStateList.valueOf(if (senderLocked) cLock else Color.WHITE)'''),
+])
+EOF
+grep -n "^import android.graphics.Color" SenderActivity.kt; sed -n 1,40p MainActivity.kt | grep -n "header\.\|setPadding" | head
+```
+
+Output:
+
+```
+4:import android.graphics.Color
+```
+
+</details>
+<details><summary>🔧 Compile check</summary>
+
+```bash
+cd /home/user/sajeev/mail && timeout 600 gradle :app:assembleRelease -q --console=plain -Pkotlin.compiler.execution.strategy=in-process 2>&1 | grep -v '^w:\|Picked up' | head
+```
+
+Output:
+
+```
+(Bash completed with no output)
+```
+
+</details>
+<details><summary>🔧 Commit, update chat log, push, get run number</summary>
+
+```bash
+cd /home/user/sajeev && git add -A mail && git commit -q -m "Mail: app logo in the top bar; lock icons in gold
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && python3 /tmp/claude-0/s/835631861002/scratchpad/tools/chat2md.py /root/.claude/projects/-home-user-sajeev/f9980611-3be7-5afc-bf66-a85d6ba6f286.jsonl mail/CHAT.md && ! grep -q "$(head -1 /tmp/claude-0/s/835631861002/scratchpad/tools/secrets.txt)\|[REDACTED]" mail/CHAT.md && git add mail/CHAT.md && git commit -q -m "Mail: update chat log
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && for i in 1 2 3 4; do git push -q -u origin ccr-0ad41868-k71xph && break; sleep $((2**i)); done; sleep 8; gh api "repos/sajeevur/sajeev/actions/workflows/mail.yml/runs?per_page=2" --jq '.workflow_runs[] | "\(.run_number) \(.head_sha[0:7]) \(.status)"'; git log --oneline -2
+```
+
+Output:
+
+```
+237 messages
+28 803fdc9 in_progress
+27 16fb564 in_progress
+803fdc9 Mail: update chat log
+f8bc37c Mail: app logo in the top bar; lock icons in gold
+```
+
+</details>
+<details><summary>🔧 Build signed release APK</summary>
+
+```bash
+cd /home/user/sajeev/mail && S=/tmp/claude-0/s/835631861002/scratchpad && cp $S/key/mail.keystore app/release.keystore && MAIL_SIGNING_PASSWORD=$(cat $S/key/password.txt) GITHUB_RUN_NUMBER=28 timeout 900 gradle clean :app:assembleRelease -q --console=plain -Pkotlin.compiler.execution.strategy=in-process 2>&1 | grep -v '^w:\|Picked up' | head; rm -f app/release.keystore; $S/sdk/build-tools/34.0.0/apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk | grep SHA-1; $S/sdk/build-tools/34.0.0/aapt dump badging app/build/outputs/apk/release/app-release.apk | head -1; cp app/build/outputs/apk/release/app-release.apk $S/out/Mail.apk; git -C .. status --short | head
+```
+
+Output:
+
+```
+Signer #1 certificate SHA-1 digest: 65c33625fa4dd7e91cba5d398b13e1ca1e2d6300
+package: name='com.sajeev.mail' versionCode='128' versionName='1.28' platformBuildVersionName='15' platformBuildVersionCode='35' compileSdkVersion='35' compileSdkVersionCodename='15'
+```
+
+</details>
+<details><summary>🔧 Sent you: Mail.apk</summary>
+
+Mail 1.28: signed with your key, installs over 1.24
+
+</details>
+
+---
+
+### Claude · 2026-12-09 13:59 UTC
+
+Here's Mail 1.28. It's signed with your usual key, so it installs over 1.24 without uninstalling. I haven't run it on a phone.
+
+**New in this build:**
+- **Logo in the top bar:** the app's own icon now sits on a small white tile to the left of "Mail" on the main screen.
+- **Gold locks:** every lock icon is now gold, like 🔒, instead of blue. That includes the lock in the email list, the "Locked" chip on an opened email, the lock button at the top of a sender's page when they're locked, and the lock popups.
+
+**Also in this build, since 1.24:**
+- **Locks always ask:** opening a locked email or group now asks for your fingerprint or screen lock every time. If your phone has no screen lock set, the app tells you once instead of opening without asking.
+- **Quiet auto refresh:** new mail is checked only while you're not using the app, and the list keeps its scroll position.
+- **Locked emails list:** Settings → Locked emails shows every email you've locked.
+
+The code changes and the chat log are pushed to GitHub.
+
+
+---
+
+### You · 2026-12-09 14:00 UTC
+
+Learn the pattern of how user is using the mail -with both the hand or left or right. According to that the mail option buttons may located in that side as little big buttons.
+Make the app little smart. But keep it simple.
+
+<details><summary>🔧 Inspect action row and touch tracking</summary>
+
+```bash
+cd /home/user/sajeev/mail/app/src/main/java/com/sajeev/mail && grep -n "fun actionRow" -A30 *.kt; grep -n "actionRow\|class Act\|data class Act" *.kt; grep -n "dispatchTouchEvent" -A8 Ui.kt; wc -l *.kt
+```
+
+Output:
+
+```
+Ui.kt:134:    fun actionRow(acts: List<Act>) = LinearLayout(this).apply {
+Ui.kt-135-        setBackgroundColor(cCard); setPadding(px(4), px(4), px(4), px(4))
+Ui.kt-136-        for (a in acts) addView(LinearLayout(context).apply {
+Ui.kt-137-            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+Ui.kt-138-            setPadding(0, px(8), 0, px(8)); background = ripple(); setOnClickListener { a.onClick() }
+Ui.kt-139-            addView(icon(a.icon, a.color, 22))
+Ui.kt-140-            addView(text(a.label, 11.5f, a.color, true, 1).apply { gravity = Gravity.CENTER; setPadding(0, px(3), 0, 0) })
+Ui.kt-141-        }, LinearLayout.LayoutParams(0, -2, 1f))
+Ui.kt-142-    }
+Ui.kt-143-
+Ui.kt-144-    /** White text button for the blue header. */
+Ui.kt-145-    fun headerButton(label: String, onClick: () -> Unit) = text(label, 20f, Color.WHITE).apply {
+Ui.kt-146-        gravity = Gravity.CENTER; minWidth = px(44); setPadding(px(10), px(4), px(10), px(4))
+Ui.kt-147-        setOnClickListener { onClick() }
+Ui.kt-148-    }
+Ui.kt-149-
+Ui.kt-150-    /** The app's logo on a small white tile, for the top bar. */
+Ui.kt-151-    fun headerLogo() = android.widget.FrameLayout(this).apply {
+Ui.kt-152-        background = round(Color.WHITE, 10)
+Ui.kt-153-        addView(android.widget.ImageView(context).apply { setImageResource(R.drawable.ic_launcher_foreground) },
+Ui.kt-154-            android.widget.FrameLayout.LayoutParams(-1, -1))
+Ui.kt-155-        header.addView(this, LinearLayout.LayoutParams(px(36), px(36)).apply { leftMargin = px(6); rightMargin = px(12) })
+Ui.kt-156-    }
+Ui.kt-157-
+Ui.kt-158-    fun headerTitle(title: String, sub: String?): Pair<TextView, TextView> {
+Ui.kt-159-        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+Ui.kt-160-        val t = text(title, 20f, Color.WHITE, true, 1)
+Ui.kt-161-        val s = text(sub ?: "", 13f, 0xCCFFFFFF.toInt(), lines = 1)
+Ui.kt-162-        col.addView(t); col.addView(s)
+Ui.kt-163-        if (sub == null) s.visibility = View.GONE
+Ui.kt-164-        // Tap the title or the email address under it to copy the address.
+MainActivity.kt:319:        selActions.addView(actionRow(acts).apply { setPadding(0, 0, 0, 0) }, lp())
+ReadActivity.kt:185:        root.addView(actionRow(acts))
+SenderActivity.kt:140:        actions.addView(actionRow(acts), lp())
+Ui.kt:131:    class Act(val icon: Int, val label: String, val color: Int, val onClick: () -> Unit)
+Ui.kt:134:    fun actionRow(acts: List<Act>) = LinearLayout(this).apply {
+76:    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+77-        lastTouch = System.currentTimeMillis()
+78:        return super.dispatchTouchEvent(ev)
+79-    }
+80-    fun idleFor() = System.currentTimeMillis() - lastTouch
+81-
+82-    /** Runs [block] once you haven't touched the screen for [ms] (checks every second; dropped if the screen closes). */
+83-    fun whenIdle(ms: Long = 1500, block: () -> Unit) {
+84-        if (isDestroyed) return
+85-        if (idleFor() >= ms) block() else main.postDelayed({ whenIdle(ms, block) }, 1000)
+86-    }
+    69 Account.kt
+   131 Actions.kt
+   574 ComposeActivity.kt
+    44 Contacts.kt
+    37 Drafts.kt
+    76 GoogleAuth.kt
+    92 Images.kt
+   612 Imap.kt
+   125 Loader.kt
+   162 LoginActivity.kt
+   195 Mailbox.kt
+   586 MainActivity.kt
+   158 Popup.kt
+… (5 more lines)
+```
+
+</details>
+<details><summary>🔧 List actions in each screen</summary>
+
+```bash
+grep -n "acts += \|Act(" ReadActivity.kt SenderActivity.kt MainActivity.kt | head -30; sed -n 300,325p MainActivity.kt
+```
+
+Output:
+
+```
+ReadActivity.kt:143:            Act(R.drawable.ic_reply, "Reply", cAccent) { withBody { b ->
+ReadActivity.kt:147:            Act(R.drawable.ic_reply_all, "Reply all", cAccent) { withBody { b ->
+ReadActivity.kt:153:            Act(R.drawable.ic_forward, "Forward", cAccent) { withBody { b ->
+ReadActivity.kt:163:            Act(R.drawable.ic_delete, "Delete", cRed) {
+ReadActivity.kt:178:        if (folder == "inbox") acts += Act(R.drawable.ic_archive, "Archive", cAccent) {
+ReadActivity.kt:181:        if (folder == "spam") acts += Act(R.drawable.ic_inbox, "Not spam", cAccent) {
+SenderActivity.kt:132:        if (!senderLocked) acts += Act(R.drawable.ic_delete, "Delete all", cRed) { deleteGroups(folder, gs, byDomain, after) }
+SenderActivity.kt:133:        if (folder == "inbox") acts += Act(R.drawable.ic_archive, "Archive", cAccent) { archiveGroups(gs, byDomain, after) }
+SenderActivity.kt:134:        if (folder == "spam") acts += Act(R.drawable.ic_inbox, "Not spam", cAccent) { notSpamGroups(gs, after) }
+SenderActivity.kt:135:        if (mails.any { it.unsub.isNotEmpty() }) acts += Act(R.drawable.ic_unsub, "Unsub", cAccent) { unsubscribeGroups(folder, gs, byDomain, after) }
+SenderActivity.kt:136:        if (!senderLocked) acts += Act(R.drawable.ic_block, "Block", cRed) { blockGroups(folder, gs, byDomain, after) }
+SenderActivity.kt:137:        if (g.unread > 0) acts += Act(R.drawable.ic_done, "Read", cAccent) { readGroups(folder, gs, after) }
+SenderActivity.kt:139:        if (addrs.size == 1) acts += Act(R.drawable.ic_mail, "Email", cAccent) { ComposeActivity.open(this, to = addrs[0]) }
+MainActivity.kt:313:        val acts = mutableListOf(Act(R.drawable.ic_delete, "Delete", cRed) { deleteGroups(folder, sel, byDomain, done) })
+MainActivity.kt:314:        if (folder == "inbox") acts += Act(R.drawable.ic_archive, "Archive", cAccent) { archiveGroups(sel, byDomain, done) }
+MainActivity.kt:315:        if (folder == "spam") acts += Act(R.drawable.ic_inbox, "Not spam", cAccent) { notSpamGroups(sel, done) }
+MainActivity.kt:316:        acts += Act(R.drawable.ic_unsub, "Unsub", cAccent) { unsubscribeGroups(folder, sel, byDomain, done) }
+MainActivity.kt:317:        acts += Act(R.drawable.ic_block, "Block", cRed) { blockGroups(folder, sel, byDomain, done) }
+MainActivity.kt:318:        acts += Act(R.drawable.ic_done, "Read", cAccent) { readGroups(folder, sel, done) }
+        val hideEmpty = syncing && mails == 0
+        for (i in 0 until empty.childCount) empty.getChildAt(i).visibility = if (hideEmpty) View.INVISIBLE else View.VISIBLE
+        emptyIcon.setImageResource(ic); emptyIcon.imageTintList = android.content.res.ColorStateList.valueOf(tone)
+        emptyCircle.background = round((tone and 0x00FFFFFF) or 0x1F000000, 48)
+        emptyTitle.text = t; emptySub.text = sub
+
+        // selection bar
+        if (selected.isEmpty()) { selBar.visibility = View.GONE; fab.visibility = View.VISIBLE; return }
+        selBar.visibility = View.VISIBLE; fab.visibility = View.GONE
+        val sel = selectedGroups()
+        selText.text = "${plural(sel.size, if (byDomain) "domain" else "sender")} · ${plural(sel.sumOf { it.count }, "email")}"
+        selActions.removeAllViews()
+        val done = { selected.clear(); refresh() }
+        val acts = mutableListOf(Act(R.drawable.ic_delete, "Delete", cRed) { deleteGroups(folder, sel, byDomain, done) })
+        if (folder == "inbox") acts += Act(R.drawable.ic_archive, "Archive", cAccent) { archiveGroups(sel, byDomain, done) }
+        if (folder == "spam") acts += Act(R.drawable.ic_inbox, "Not spam", cAccent) { notSpamGroups(sel, done) }
+        acts += Act(R.drawable.ic_unsub, "Unsub", cAccent) { unsubscribeGroups(folder, sel, byDomain, done) }
+        acts += Act(R.drawable.ic_block, "Block", cRed) { blockGroups(folder, sel, byDomain, done) }
+        acts += Act(R.drawable.ic_done, "Read", cAccent) { readGroups(folder, sel, done) }
+        selActions.addView(actionRow(acts).apply { setPadding(0, 0, 0, 0) }, lp())
+    }
+
+    private fun selectedGroups() = shown.filter { it.key in selected }
+
+    private fun toggle(key: String) { if (!selected.remove(key)) selected += key; refresh() }
+```
+
+</details>
+<details><summary>🔧 Inspect settings and fab code</summary>
+
+```bash
+sed -n 405,450p MainActivity.kt; grep -n "fab" MainActivity.kt | head; grep -n "IMAGE_MODES\|fun imageMode\|fun setImageMode\|fun prefs\|getSharedPreferences" Mailbox.kt | head
+```
+
+Output:
+
+```
+    // ---- settings ----
+
+    private fun settings() {
+        val lim = Mailbox.scanLimit(this)
+        val blocked = Mailbox.blocked(this)
+        popup(R.drawable.ic_settings, "Settings")
+            .item("Emails to scan per folder", R.drawable.ic_list, sub = if (lim == 0) "All emails" else "Newest ${n(lim)}") {
+                val opts = intArrayOf(2000, 10000, 50000, 0)
+                val labels = listOf("Newest 2,000" to "Fastest", "Newest 10,000" to "Recommended",
+                    "Newest 50,000" to "Slower first load", "All emails" to "Slow the first time")
+                val p = popup(R.drawable.ic_list, "Emails to scan per folder", "More emails means a slower first load. Later refreshes stay quick.")
+                opts.forEachIndexed { i, o ->
+                    p.item(labels[i].first, sub = labels[i].second, checked = o == lim) { Mailbox.setScanLimit(this, o); sync(force = true) }
+                }
+                p.secondary("Cancel").show()
+            }
+            .item("Blocked senders", R.drawable.ic_block, sub = if (blocked.isEmpty()) "None" else plural(blocked.size, "sender")) { blockedList() }
+            .item("Locked emails", R.drawable.ic_lock, sub = Mailbox.locked(this).let { if (it.isEmpty()) "None" else plural(it.size, "email") }) { lockedEmails() }
+            .item("Locked senders", R.drawable.ic_lock, sub = Mailbox.lockedSenders(this).let { if (it.isEmpty()) "None" else plural(it.size, "sender") }) { lockedList() }
+            .item("Your name", R.drawable.ic_edit, sub = Account.name(this).ifBlank { "Not set" }) { editName() }
+            .item("Signature", R.drawable.ic_text_size, sub = Account.signature(this).lines().firstOrNull()?.ifBlank { null } ?: "None") { editSignature() }
+            .item("Load images automatically", R.drawable.ic_image, sub = Mailbox.IMAGE_MODES[Mailbox.imageMode(this)].first) {
+                val cur = Mailbox.imageMode(this)
+                val p = popup(R.drawable.ic_image, "Load images automatically")
+                Mailbox.IMAGE_MODES.forEachIndexed { i, (label, sub) ->
+                    p.item(label, sub = sub, checked = i == cur) { Mailbox.setImageMode(this, i) }
+                }
+                p.secondary("Cancel").show()
+            }
+            .item("About", R.drawable.ic_info, sub = "Version ${version()}") { about() }
+            .item("Sign out", R.drawable.ic_logout, color = cRed, sub = Account.email(this)) {
+                confirm("Sign out?", "Removes your sign-in and cached emails from this phone.", "Sign out") {
+                    worker.execute { Imap.disconnect() }
+                    Account.clear(this); Mailbox.clearAll(this)
+                    startActivity(Intent(this, LoginActivity::class.java)); finish()
+                }
+            }
+            .secondary("Close").show()
+    }
+
+    private fun version(): String = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "?"
+
+    private fun about() {
+        popup(R.drawable.ic_mail, "Mail", "Version ${version()}\n\nDeveloper: Sajeev Kumar\[your Gmail]")
+            .primary("Close").show()
+44:    private lateinit var fab: View
+136:        fab = LinearLayout(this).apply {
+144:        listArea.addView(fab, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply {
+307:        if (selected.isEmpty()) { selBar.visibility = View.GONE; fab.visibility = View.VISIBLE; return }
+308:        selBar.visibility = View.VISIBLE; fab.visibility = View.GONE
+86:        c.getSharedPreferences("sender_fetch", Context.MODE_PRIVATE).edit().clear().apply()
+128:    private fun settings(c: Context) = c.getSharedPreferences("settings", Context.MODE_PRIVATE)
+134:        c.getSharedPreferences("sender_fetch", Context.MODE_PRIVATE).getLong("$folder|$key", 0L)
+136:        c.getSharedPreferences("sender_fetch", Context.MODE_PRIVATE).edit().putLong("$folder|$key", System.currentTimeMillis()).apply()
+144:    fun imageMode(c: Context): Int = settings(c).let { s ->
+147:    fun setImageMode(c: Context, m: Int) { settings(c).edit().putInt("images", m).apply() }
+148:    val IMAGE_MODES = listOf("Never" to "Tap \"Show images\" in an email", "On Wi-Fi only" to "Not on mobile data", "Always" to "Wi-Fi and mobile data")
+```
+
+</details>
+<details><summary>🔧 Show fab code and create Hand.kt</summary>
+
+```bash
+sed -n 130,150p MainActivity.kt && cat > Hand.kt <<'EOF'
+package com.sajeev.mail
+
+import android.content.Context
+
+/**
+ * Learns which hand you hold the phone with, so the action buttons sit under your thumb.
+ *
+ * Every touch below the top bar counts: a right thumb mostly lands on the right half of the screen, a left thumb
+ * on the left. A slow running average of where touches land (0 = left edge, 1 = right edge) tells the two apart;
+ * when it stays near the middle you use both hands (or a finger), and nothing moves. Only that average and a
+ * count are kept, on this phone. The app also counts which action buttons you tap, so the ones you use most sit
+ * nearest your thumb.
+ */
+object Hand {
+    const val BOTH = 0; const val LEFT = 1; const val RIGHT = 2
+    val MODES = listOf("Automatic" to "Learns from how you hold the phone", "Left hand" to "Buttons on the left",
+        "Right hand" to "Buttons on the right", "Both hands" to "Buttons spread across")
+
+    private const val NEED = 40          // touches before guessing
+    private const val RATE = 0.03f       // how fast the average follows new touches
+    private var avg = -1f
+    private var count = 0
+    private var unsaved = 0
+    private var uses: MutableMap<String, Int>? = null
+
+    private fun prefs(c: Context) = c.getSharedPreferences("hand", Context.MODE_PRIVATE)
+
+    private fun load(c: Context) {
+        if (avg >= 0) return
+        prefs(c).let { avg = it.getFloat("avg", 0.5f); count = it.getInt("count", 0) }
+    }
+
+    /** One touch at [x], [y] (fractions of the screen). */
+    fun touch(c: Context, x: Float, y: Float) {
+        if (y < 0.18f || x !in 0f..1f) return     // the top bar is reached by stretching, not by the thumb
+        load(c)
+        avg += (x - avg) * RATE; count++
+        if (++unsaved >= 20) save(c)
+    }
+
+    fun save(c: Context) {
+        if (avg < 0 || unsaved == 0) return
+        unsaved = 0
+        prefs(c).edit().putFloat("avg", avg).putInt("count", count).apply()
+    }
+
+    fun mode(c: Context) = prefs(c).getInt("mode", 0)
+    fun setMode(c: Context, m: Int) { prefs(c).edit().putInt("mode", m).apply() }
+
+    /** What automatic mode has learned so far. */
+    fun learned(c: Context): Int {
+        load(c)
+        return when {
+            count < NEED -> BOTH
+            avg > 0.57f -> RIGHT
+            avg < 0.43f -> LEFT
+            else -> BOTH
+        }
+    }
+
+    /** The side to put buttons on: [LEFT], [RIGHT] or [BOTH]. */
+    fun side(c: Context) = when (mode(c)) { 1 -> LEFT; 2 -> RIGHT; 3 -> BOTH; else -> learned(c) }
+
+    fun learnedText(c: Context) = when {
+        run { load(c); count < NEED } -> "Still learning"
+        else -> when (learned(c)) { LEFT -> "You use your left hand"; RIGHT -> "You use your right hand"; else -> "You use both hands" }
+    }
+
+    // ---- which buttons you use ----
+
+    private fun usesMap(c: Context) = uses ?: prefs(c).getStringSet("uses", emptySet())!!.mapNotNull { e ->
+        e.substringBeforeLast('=').takeIf { it.isNotEmpty() }?.let { it to (e.substringAfterLast('=').toIntOrNull() ?: 0) }
+    }.toMap().toMutableMap().also { uses = it }
+
+    fun used(c: Context, label: String) {
+        val m = usesMap(c); m[label] = (m[label] ?: 0) + 1
+        prefs(c).edit().putStringSet("uses", m.map { "${it.key}=${it.value}" }.toSet()).apply()
+    }
+
+    fun uses(c: Context, label: String) = usesMap(c)[label] ?: 0
+}
+EOF
+```
+
+Output:
+
+```
+            setOnChildScrollUpCallback { _, _ -> list.canScrollVertically(-1) }
+            setOnRefreshListener { if (syncing) quietRun = false else sync(force = true) }
+        }
+        // Compose button floating over the list.
+        val listArea = FrameLayout(this)
+        listArea.addView(swipe)
+        fab = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL; background = round(cFill, 28); elevation = px(6).toFloat()
+            setPadding(px(18), px(14), px(22), px(14)); isClickable = true
+            foreground = ripple()
+            addView(icon(R.drawable.ic_edit, Color.WHITE, 22))
+            addView(text("Compose", 15f, Color.WHITE, true), lp(-2, -2, l = 10))
+            setOnClickListener { ComposeActivity.open(this@MainActivity) }
+        }
+        listArea.addView(fab, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply {
+            setMargins(px(16), px(16), px(16), px(20))
+        })
+        loader = Loader(this, listArea)
+        root.addView(listArea, lp(h = 0, weight = 1f))
+
+        // ---- selection bar ----
+```
+
+</details>
+<details><summary>🔧 Check lifecycle overrides; add swap icon</summary>
+
+```bash
+cd /home/user/sajeev/mail/app/src/main && grep -n "override fun onPause\|override fun onResume" java/com/sajeev/mail/Ui.kt java/com/sajeev/mail/MainActivity.kt; cat > res/drawable/ic_swap.xml <<'EOF'
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FF000000" android:pathData="M6.99,11L3,15l3.99,4v-3H14v-2H6.99v-3zM21,9l-3.99,-4v3H10v2h7.01v3L21,9z" />
+</vector>
+EOF
+```
+
+Output:
+
+```
+java/com/sajeev/mail/Ui.kt:250:    override fun onResume() {
+java/com/sajeev/mail/MainActivity.kt:178:    override fun onResume() {
+java/com/sajeev/mail/MainActivity.kt:346:    override fun onPause() { super.onPause(); main.removeCallbacks(autoTick) }
+```
+
+</details>
+<details><summary>🔧 View onResume bodies</summary>
+
+```bash
+cd /home/user/sajeev/mail/app/src/main/java/com/sajeev/mail && sed -n 248,256p Ui.kt; sed -n 176,184p MainActivity.kt
+```
+
+Output:
+
+```
+    }
+
+    override fun onResume() {
+        super.onResume()
+        pendingNote?.let { if (note == null) { pendingNote = null; toast(it) } }
+    }
+
+    override fun onDestroy() {
+        // Keep an unread message for the next screen; close the popup so it doesn't leak.
+    private var firstResume = true
+
+    override fun onResume() {
+        super.onResume()
+        if (!::list.isInitialized) return
+        refresh()
+        // Coming back to the app: fetch only if the last fetch was over 10 minutes ago.
+        firstResume = false
+        main.removeCallbacks(autoTick); main.postDelayed(autoTick, 15_000)
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-09 14:01 UTC
+
+Learning code is written; now wiring it into the action buttons, Compose button and Settings.
+
+<details><summary>🔧 Wire hand detection into UI and compile</summary>
+
+```bash
+python3 - <<'EOF'
+def edit(p, pairs):
+    s=open(p).read()
+    for a,b in pairs:
+        assert s.count(a)==1,(p,a[:70],s.count(a)); s=s.replace(a,b)
+    open(p,'w').write(s)
+edit('Ui.kt',[
+('''        lastTouch = System.currentTimeMillis()
+        return super.dispatchTouchEvent(ev)''','''        lastTouch = System.currentTimeMillis()
+        if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) resources.displayMetrics.let { dm ->
+            if (dm.heightPixels > dm.widthPixels) Hand.touch(this, ev.rawX / dm.widthPixels, ev.rawY / dm.heightPixels)
+        }
+        return super.dispatchTouchEvent(ev)'''),
+('''    override fun onResume() {
+        super.onResume()
+        pendingNote''','''    override fun onPause() { super.onPause(); Hand.save(this) }
+
+    override fun onResume() {
+        super.onResume()
+        pendingNote'''),
+('''    fun actionRow(acts: List<Act>) = LinearLayout(this).apply {
+        setBackgroundColor(cCard); setPadding(px(4), px(4), px(4), px(4))
+        for (a in acts) addView(LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+            setPadding(0, px(8), 0, px(8)); background = ripple(); setOnClickListener { a.onClick() }
+            addView(icon(a.icon, a.color, 22))
+            addView(text(a.label, 11.5f, a.color, true, 1).apply { gravity = Gravity.CENTER; setPadding(0, px(3), 0, 0) })
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+    }''','''    /**
+     * The bottom row of action buttons. Used with one hand (see [Hand]) the buttons get bigger and the ones you
+     * tap most move next to your thumb; with both hands they stay in their usual order across the row.
+     */
+    fun actionRow(acts: List<Act>) = LinearLayout(this).apply {
+        setBackgroundColor(cCard)
+        val side = Hand.side(context)
+        val big = side != Hand.BOTH
+        val order = if (!big) acts else acts.withIndex()
+            .sortedWith(compareByDescending<IndexedValue<Act>> { Hand.uses(context, it.value.label) }.thenBy { it.index })
+            .map { it.value }.let { if (side == Hand.RIGHT) it.reversed() else it }
+        setPadding(px(4), px(if (big) 6 else 4), px(4), px(if (big) 8 else 4))
+        for (a in order) addView(LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+            setOnClickListener { Hand.used(context, a.label); a.onClick() }
+            if (big) {
+                setPadding(0, px(12), 0, px(10))
+                background = round((a.color and 0x00FFFFFF) or 0x1F000000, 16); foreground = ripple()
+                addView(icon(a.icon, a.color, 26))
+                addView(text(a.label, 12.5f, a.color, true, 1).apply { gravity = Gravity.CENTER; setPadding(0, px(4), 0, 0) })
+            } else {
+                setPadding(0, px(8), 0, px(8)); background = ripple()
+                addView(icon(a.icon, a.color, 22))
+                addView(text(a.label, 11.5f, a.color, true, 1).apply { gravity = Gravity.CENTER; setPadding(0, px(3), 0, 0) })
+            }
+        }, LinearLayout.LayoutParams(0, -2, 1f).apply { if (big) setMargins(px(3), 0, px(3), 0) })
+    }'''),
+])
+edit('MainActivity.kt',[
+('''        if (!::list.isInitialized) return
+        refresh()''','''        if (!::list.isInitialized) return
+        placeFab()
+        refresh()'''),
+('''    private fun selectedGroups() =''','''    /** Compose sits on the side of the hand you use (right unless you use your left). */
+    private fun placeFab() {
+        (fab.layoutParams as FrameLayout.LayoutParams).gravity =
+            Gravity.BOTTOM or if (Hand.side(this) == Hand.LEFT) Gravity.START else Gravity.END
+        fab.requestLayout()
+    }
+
+    private fun selectedGroups() ='''),
+('''            .item("About", R.drawable.ic_info''','''            .item("Button side", R.drawable.ic_swap, sub = Hand.mode(this).let { m ->
+                if (m == 0) "Automatic · ${Hand.learnedText(this)}" else Hand.MODES[m].first }) {
+                val cur = Hand.mode(this)
+                val p = popup(R.drawable.ic_swap, "Button side", "Action buttons move next to your thumb and get bigger. The ones you use most come first.")
+                Hand.MODES.forEachIndexed { i, (label, sub) ->
+                    p.item(label, sub = if (i == 0) "$sub · ${Hand.learnedText(this)}" else sub, checked = i == cur) {
+                        Hand.setMode(this, i); placeFab(); refresh()
+                    }
+                }
+                p.secondary("Cancel").show()
+            }
+            .item("About", R.drawable.ic_info'''),
+])
+EOF
+cd /home/user/sajeev/mail && timeout 600 gradle :app:assembleRelease -q --console=plain -Pkotlin.compiler.execution.strategy=in-process 2>&1 | grep -v '^w:\|Picked up' | head
+```
+
+Output:
+
+```
+(Bash completed with no output)
+```
+
+</details>
+<details><summary>🔧 Commit, update chat log, push</summary>
+
+```bash
+cd /home/user/sajeev && git add -A mail && git commit -q -m "Mail: learn which hand you use and put bigger action buttons under your thumb
+
+- Hand.kt keeps a running average of where touches land (left/right half) and
+  counts which action buttons you tap; nothing else is stored.
+- One-handed: action rows get bigger tiled buttons, most-used nearest the thumb;
+  Compose moves to the left for left-handers.
+- Settings -> Button side: Automatic / Left hand / Right hand / Both hands.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && python3 /tmp/claude-0/s/835631861002/scratchpad/tools/chat2md.py /root/.claude/projects/-home-user-sajeev/f9980611-3be7-5afc-bf66-a85d6ba6f286.jsonl mail/CHAT.md && ! grep -q "$(head -1 /tmp/claude-0/s/835631861002/scratchpad/tools/secrets.txt)\|[REDACTED]" mail/CHAT.md && git add mail/CHAT.md && git commit -q -m "Mail: update chat log
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && for i in 1 2 3 4; do git push -q -u origin ccr-0ad41868-k71xph && break; sleep $((2**i)); done; git log --oneline -2
+```
+
+Output:
+
+```
+240 messages
+15302b9 Mail: update chat log
+19b3b5b Mail: learn which hand you use and put bigger action buttons under your thumb
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-09 14:02 UTC
+
+The app now learns which hand you use and moves the action buttons to that side, a bit bigger. It compiles and is pushed, but I haven't tried it on a phone yet.
+
+**How it learns:**
+- **Which hand:** every touch below the top bar is counted. A right thumb mostly lands on the right half of the screen, a left thumb on the left. After about 40 touches the app makes its guess. If your touches stay near the middle, it decides you use both hands and keeps the normal layout.
+- **Which buttons:** it also counts which action buttons you tap. Only those counts and a running average of where your touches land are stored, on the phone.
+
+**What changes when it decides you use one hand:**
+- **Bigger buttons:** the action rows switch to larger tile buttons. That covers the row at the bottom of an opened email, the sender page, and the bar that appears when you select groups.
+- **Most-used first:** the buttons you use most move next to your thumb, so for a right-hander the most-used one is at the far right. The order only changes when a screen opens, never while you're using it.
+- **Compose button:** it moves to the bottom-left for left-handers and stays at the bottom-right otherwise.
+
+**Settings → Button side** lets you override the guess: Automatic (it shows what it has learned, e.g. "You use your right hand"), Left hand, Right hand, or Both hands. Both hands keeps today's layout.
+
+Say "Build" for a signed APK.
+
+
+---
+
+### You · 2026-12-09 14:02 UTC
+
+Keep all the details of char writing in github
+
+<details><summary>🔧 Inspect chat log generator and output</summary>
+
+```bash
+cat /tmp/claude-0/s/835631861002/scratchpad/tools/chat2md.py; head -c 3000 /home/user/sajeev/mail/CHAT.md; wc -c /home/user/sajeev/mail/CHAT.md; ls -la /root/.claude/projects/-home-user-sajeev/
+```
+
+Output:
+
+```
+"""Turns this session's transcript into a readable Markdown chat log (user + assistant text only), with secrets redacted."""
+import json, re, sys, os
+src, out = sys.argv[1], sys.argv[2]
+secrets = [l.strip() for l in open(os.path.join(os.path.dirname(__file__), 'secrets.txt')) if l.strip()]
+def redact(s):
+    for x in secrets:
+        s = s.replace(x, '[REDACTED]')
+        if len(x) == 16: s = re.sub(r'\b' + r'\s?'.join(re.escape(x[i:i+4]) for i in range(0, 16, 4)) + r'\b', '[REDACTED]', s)
+    s = re.sub(r'[A-Za-z0-9._%+-]+@gmail\.com', '[your Gmail]', s)
+    return s
+rows, seen = [], set()
+for line in open(src):
+    try: o = json.loads(line)
+    except Exception: continue
+    if o.get('isSidechain') or o.get('isCompactSummary') or o.get('isMeta'): continue
+    t = o.get('type'); m = o.get('message') or {}
+    if t == 'user':
+        if (o.get('origin') or {}).get('kind') not in (None, 'human'): continue
+        c = m.get('content')
+        parts = []
+        if isinstance(c, str): parts.append(c)
+        elif isinstance(c, list):
+            if any(b.get('type') == 'tool_result' for b in c if isinstance(b, dict)): continue
+            for b in c:
+                if b.get('type') == 'text': parts.append(b['text'])
+                elif b.get('type') == 'image': parts.append('[screenshot]')
+        text = '\n'.join(parts)
+        text = re.sub(r'(?s)', '', text)
+        text = re.sub(r'(?s)<local-command-[a-z]+>.*?</local-command-[a-z]+>|<command-[a-z]+>.*?</command-[a-z]+>', '', text)
+        text = re.sub(r'(?s)<pasted_content[^>]*>(.*?)</pasted_content[^>]*>', r'\1', text)
+        text = re.sub(r'@"?/root/\.claude/uploads/\S+', '[attached file]', text)
+        text = re.sub(r'The attached image, named .*?$', '', text, flags=re.M)
+        text = text.strip()
+        if not text or text.startswith('This session is being continued') or 'Stop hook feedback' in text: continue
+        if 'worker process was restarted' in text: continue
+        rows.append(('You', o.get('timestamp', ''), text))
+    elif t == 'assistant':
+        for b in m.get('content') or []:
+            if b.get('type') != 'text' or not b['text'].strip(): continue
+            key = (m.get('id'), b['text'])
+            if key in seen: continue
+            seen.add(key)
+            rows.append(('Claude', o.get('timestamp', ''), b['text'].strip()))
+with open(out, 'w') as f:
+    f.write('# Mail app — full chat\n\nThe conversation that built this app, oldest first. Updated with every push. '
+            'Passwords and the email address are replaced with [REDACTED] / [your Gmail]; screenshots are noted as [screenshot].\n')
+    for who, ts, text in rows:
+        f.write(f'\n---\n\n### {who} · {ts[:16].replace("T", " ")} UTC\n\n{redact(text)}\n')
+print(len(rows), 'messages')
+# Mail app — full chat
+
+The conversation that built this app, oldest first. Updated with every push. Passwords and the email address are replaced with [REDACTED] / [your Gmail]; screenshots are noted as [screenshot].
+
+---
+
+### You · 2026-12-09 08:00 UTC
+
+I need a mail client! You may wonder why it is. Lot of juck mails are receiving in gmail. Many mail apps i have checked no apps have grouping of mails by its ID ....
+
+---
+… (72 more lines)
+```
+
+</details>
+<details><summary>🔧 Measure transcript composition</summary>
+
+```bash
+cd /tmp/claude-0/s/835631861002/scratchpad/tools && python3 - <<'EOF'
+import json,collections
+c=collections.Counter(); sz=collections.Counter()
+for line in open('/root/.claude/projects/-home-user-sajeev/f9980611-3be7-5afc-bf66-a85d6ba6f286.jsonl'):
+    o=json.loads(line)
+    if o.get('isSidechain'): continue
+    m=o.get('message') or {}
+    cont=m.get('content')
+    if isinstance(cont,list):
+        for b in cont:
+            if isinstance(b,dict):
+                k=b.get('type'); 
+                if k=='tool_use': k='tool_use:'+b['name']
+                c[k]+=1; sz[k]+=len(json.dumps(b))
+print(c); print(sz)
+EOF
+```
+
+Output:
+
+```
+Counter({'tool_result': 287, 'tool_use:Bash': 272, 'thinking': 269, 'text': 193, 'image': 19, 'tool_use:SendUserFile': 11, 'tool_use:Read': 4, 'tool_use:Write': 1})
+Counter({'image': 7652026, 'tool_result': 1704375, 'thinking': 722614, 'tool_use:Bash': 582749, 'text': 105269, 'tool_use:SendUserFile': 3613, 'tool_use:Write': 1825, 'tool_use:Read': 813})
+Shell cwd was reset to /home/user/sajeev
+```
+
+</details>
+<details><summary>🔧 Generate detailed chat log and check redaction</summary>
+
+````bash
+cd /tmp/claude-0/s/835631861002/scratchpad/tools && cp chat2md.py chat2md_v1.py && cat > chat2md.py <<'PYEOF'
+"""Turns this session's transcript into Markdown, secrets redacted:
+   - <out> (mail/CHAT.md): the conversation (your messages + Claude's replies), with links to the detailed log;
+   - <out dir>/chat/details-NN.md: the same conversation with every step of the work in between
+     (each command and its output, files written or read, files sent), split into parts GitHub can show."""
+import json, re, sys, os
+src, out = sys.argv[1], sys.argv[2]
+ddir = os.path.join(os.path.dirname(out), 'chat')
+secrets = [l.strip() for l in open(os.path.join(os.path.dirname(__file__), 'secrets.txt')) if l.strip()]
+def redact(s):
+    for x in secrets:
+        s = s.replace(x, '[REDACTED]')
+        if len(x) == 16: s = re.sub(r'\b' + r'\s?'.join(re.escape(x[i:i+4]) for i in range(0, 16, 4)) + r'\b', '[REDACTED]', s)
+    s = re.sub(r'[A-Za-z0-9._%+-]+@gmail\.com', '[your Gmail]', s)
+    s = re.sub(r'(?m)^Picked up (JAVA_TOOL_OPTIONS|_JAVA_OPTIONS):.*\n?', '', s)
+    s = re.sub(r'(?s)', '', s)
+    return s
+def clip(s, n):
+    lines = s.rstrip().split('\n')
+    return '\n'.join(lines[:n]) + (f'\n… ({len(lines) - n} more lines)' if len(lines) > n else '')
+def fence(s, lang=''):
+    t = '````' if '```' in s else '```'
+    return f'{t}{lang}\n{s}\n{t}'
+
+chat, steps = [], []            # chat: (who, ts, text); steps: (kind, ts, payload)
+seen, pending = set(), {}
+for line in open(src):
+    try: o = json.loads(line)
+    except Exception: continue
+    if o.get('isSidechain') or o.get('isCompactSummary') or o.get('isMeta'): continue
+    t = o.get('type'); m = o.get('message') or {}; ts = o.get('timestamp', '')
+    if t == 'user':
+        c = m.get('content')
+        if isinstance(c, list) and any(isinstance(b, dict) and b.get('type') == 'tool_result' for b in c):
+            for b in c:
+                if not isinstance(b, dict) or b.get('type') != 'tool_result': continue
+                r = b.get('content')
+                if isinstance(r, list):
+                    r = '\n'.join(x.get('text', '') if x.get('type') == 'text' else '[image]' for x in r if isinstance(x, dict))
+                use = pending.pop(b.get('tool_use_id'), None)
+                if use is not None: use['result'] = str(r or ''); use['error'] = b.get('is_error')
+            continue
+        if (o.get('origin') or {}).get('kind') not in (None, 'human'): continue
+        parts = []
+        if isinstance(c, str): parts.append(c)
+        elif isinstance(c, list):
+            for b in c:
+                if b.get('type') == 'text': parts.append(b['text'])
+                elif b.get('type') == 'image': parts.append('[screenshot]')
+        text = '\n'.join(parts)
+        text = re.sub(r'(?s)', '', text)
+        text = re.sub(r'(?s)<local-command-[a-z]+>.*?</local-command-[a-z]+>|<command-[a-z]+>.*?</command-[a-z]+>', '', text)
+        text = re.sub(r'(?s)<pasted_content[^>]*>(.*?)</pasted_content[^>]*>', r'\1', text)
+        text = re.sub(r'@"?/root/\.claude/uploads/\S+', '[attached file]', text)
+        text = re.sub(r'The attached image, named .*?$', '', text, flags=re.M)
+        text = text.strip()
+        if not text or text.startswith('This session is being continued') or 'Stop hook feedback' in text: continue
+        if 'worker process was restarted' in text: continue
+        chat.append(('You', ts, text)); steps.append(('msg', ts, ('You', text)))
+    elif t == 'assistant':
+        for b in m.get('content') or []:
+            key = (m.get('id'), json.dumps(b, sort_keys=True)[:2000])
+            if key in seen: continue
+            seen.add(key)
+            if b.get('type') == 'text' and b['text'].strip():
+                chat.append(('Claude', ts, b['text'].strip())); steps.append(('msg', ts, ('Claude', b['text'].strip())))
+            elif b.get('type') == 'tool_use':
+                use = {'name': b['name'], 'input': b.get('input') or {}, 'result': None}
+                pending[b.get('id')] = use; steps.append(('tool', ts, use))
+
+def when(ts): return ts[:16].replace('T', ' ') + ' UTC'
+def tool_md(u):
+    n, i = u['name'], u['input']; r = u['result'] or ''
+    if n == 'Bash':
+        head = i.get('description') or 'Command'
+        body = fence(clip(i.get('command', ''), 400), 'bash')
+        if r.strip(): body += '\n\nOutput:\n\n' + fence(clip(r, 60))
+    elif n == 'Write':
+        head = f"Wrote `{i.get('file_path', '')}`"; body = fence(clip(i.get('content', ''), 400))
+    elif n == 'Edit':
+        head = f"Edited `{i.get('file_path', '')}`"
+        body = 'Replaced:\n\n' + fence(clip(i.get('old_string', ''), 80)) + '\n\nWith:\n\n' + fence(clip(i.get('new_string', ''), 120))
+    elif n == 'Read':
+        head = f"Read `{i.get('file_path', '')}`"; body = ''
+    elif n == 'SendUserFile':
+        head = 'Sent you: ' + ', '.join(os.path.basename(f) for f in i.get('files', []))
+        body = i.get('caption', '')
+    else:
+        head = n; body = fence(clip(json.dumps(i, indent=1), 60))
+        if r.strip(): body += '\n\nResult:\n\n' + fence(clip(r, 40))
+    if u.get('error'): head += ' — failed'
+    return f'<details><summary>🔧 {redact(head)}</summary>\n\n{redact(body)}\n\n</details>\n'
+
+# ---- detailed log, in parts of about 400 KB ----
+os.makedirs(ddir, exist_ok=True)
+for f in os.listdir(ddir):
+    if re.fullmatch(r'details-\d+\.md', f): os.remove(os.path.join(ddir, f))
+parts, cur = [], ''
+for kind, ts, p in steps:
+    if kind == 'msg':
+        who, text = p
+        block = f'\n---\n\n### {who} · {when(ts)}\n\n{redact(text)}\n\n'
+        if len(cur) > 400_000 and who == 'You': parts.append(cur); cur = ''
+    else:
+        block = tool_md(p)
+    cur += block
+if cur: parts.append(cur)
+names = [f'details-{k + 1:02d}.md' for k in range(len(parts))]
+for k, body in enumerate(parts):
+    nav = ' · '.join((f'**Part {j + 1}**' if j == k else f'[Part {j + 1}]({names[j]})') for j in range(len(parts)))
+    with open(os.path.join(ddir, names[k]), 'w') as f:
+        f.write(f'# Mail app — detailed log, part {k + 1} of {len(parts)}\n\n'
+                f'Every message and every step of the work (commands and their output, files written, files sent), '
+                f'oldest first. Click a 🔧 line to open it. Long outputs are shortened; passwords and the email address '
+                f'are redacted. [Back to the chat](../CHAT.md)\n\n{nav}\n{body}\n---\n\n{nav}\n')
+
+# ---- the conversation ----
+with open(out, 'w') as f:
+    f.write('# Mail app — full chat\n\nThe conversation that built this app, oldest first. Updated with every push. '
+            'Passwords and the email address are replaced with [REDACTED] / [your Gmail]; screenshots are noted as [screenshot].\n\n'
+            '**Detailed log** with every step of the work in between (commands, outputs, files): '
+            + ' · '.join(f'[part {k + 1}](chat/{n})' for k, n in enumerate(names)) + '\n')
+    for who, ts, text in chat:
+        f.write(f'\n---\n\n### {who} · {when(ts)}\n\n{redact(text)}\n')
+print(len(chat), 'messages,', sum(1 for s in steps if s[0] == 'tool'), 'steps,', len(parts), 'detail parts')
+PYEOF
+cd /home/user/sajeev && python3 /tmp/claude-0/s/835631861002/scratchpad/tools/chat2md.py /root/.claude/projects/-home-user-sajeev/f9980611-3be7-5afc-bf66-a85d6ba6f286.jsonl mail/CHAT.md && ls -la mail/chat && S=$(head -1 /tmp/claude-0/s/835631861002/scratchpad/tools/secrets.txt); grep -rlc "$S\|[REDACTED]\|@gmail.com" mail/CHAT.md mail/chat; grep -c "BEGIN\|PRIVATE KEY" mail/chat/*.md; wc -l /tmp/claude-0/s/835631861002/scratchpad/tools/secrets.txt
+````
+
+Output:
+
+```
+242 messages, 289 steps, 3 detail parts
+total 912
+drwxr-xr-x 2 root root   4096 Dec  9 14:03 .
+drwxr-xr-x 7 root root   4096 Dec  9 14:03 ..
+-rw-r--r-- 1 root root 404427 Dec  9 14:03 details-01.md
+-rw-r--r-- 1 root root 413832 Dec  9 14:03 details-02.md
+-rw-r--r-- 1 root root  98457 Dec  9 14:03 details-03.md
+mail/CHAT.md
+mail/chat/details-02.md
+mail/chat/details-03.md
+mail/chat/details-01.md:0
+mail/chat/details-02.md:0
+mail/chat/details-03.md:1
+3 /tmp/claude-0/s/835631861002/scratchpad/tools/secrets.txt
+```
+
+</details>
+<details><summary>🔧 Find what matched the secret checks</summary>
+
+```bash
+S=$(head -1 /tmp/claude-0/s/835631861002/scratchpad/tools/secrets.txt); for p in "$S" [REDACTED] "@gmail.com"; do echo "== pattern $( [ "$p" = "$S" ] && echo secret1 || echo "$p")"; grep -on "$p.\{0,30\}" mail/CHAT.md mail/chat/*.md | head -5; done; while read x; do grep -lF "$x" mail/CHAT.md mail/chat/*.md; done < /tmp/claude-0/s/835631861002/scratchpad/tools/secrets.txt; grep -n "BEGIN\|PRIVATE KEY" mail/chat/details-03.md | head
+```
+
+Output:
+
+```
+== pattern secret1
+== pattern [REDACTED]
+== pattern @gmail.com
+mail/CHAT.md:2029:@gmail.com". Tapping the "Mail" title ab
+mail/chat/details-02.md:6290:@gmail.com". Tapping the "Mail" title ab
+mail/chat/details-03.md:1858:@gmail.com" mail/CHAT.md mail/chat; grep
+mail/CHAT.md
+mail/chat/details-01.md
+mail/chat/details-02.md
+mail/chat/details-03.md
+1858:cd /home/user/sajeev && python3 /tmp/claude-0/s/835631861002/scratchpad/tools/chat2md.py /root/.claude/projects/-home-user-sajeev/f9980611-3be7-5afc-bf66-a85d6ba6f286.jsonl mail/CHAT.md && ls -la mail/chat && S=$(head -1 /tmp/claude-0/s/835631861002/scratchpad/tools/secrets.txt); grep -rlc "$S\|[REDACTED]\|@gmail.com" mail/CHAT.md mail/chat; grep -c "BEGIN\|PRIVATE KEY" mail/chat/*.md; wc -l /tmp/claude-0/s/835631861002/scratchpad/tools/secrets.txt
+```
+
+</details>
+<details><summary>🔧 Identify which secret line matches (masked)</summary>
+
+```bash
+n=0; while read x; do n=$((n+1)); echo "line $n len ${#x}: $(grep -cF "$x" mail/CHAT.md) hits"; grep -oF "$x" mail/CHAT.md | head -1 | sed 's/./*/g'; done < /tmp/claude-0/s/835631861002/scratchpad/tools/secrets.txt; grep -n '@gmail.com"' mail/CHAT.md | cut -c1-200
+```
+
+Output:
+
+```
+line 1 len 20: 0 hits
+line 2 len 0: 2467 hits
+line 3 len 16: 0 hits
+2029:Done. Tapping your email address at the top of the main screen copies it, and a small popup with a green tick says "Copied …@gmail.com". Tapping the "Mail" title above it does the same.
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-09 14:03 UTC
+
+No secrets found (that hit was a blank line in my check list). Excluding the new folder from the CI build trigger, then committing.
+
+<details><summary>🔧 Exclude chat folder from CI; verify no secrets</summary>
+
+```bash
+grep -n "CHAT.md" .github/workflows/mail.yml && sed -i "s#'!mail/CHAT.md',#'!mail/CHAT.md', '!mail/chat/**',#" .github/workflows/mail.yml && grep -n "CHAT" .github/workflows/mail.yml && grep -v '^$' /tmp/claude-0/s/835631861002/scratchpad/tools/secrets.txt > /tmp/claude-0/s/835631861002/scratchpad/tools/secrets.nonempty && ! grep -rqF -f /tmp/claude-0/s/835631861002/scratchpad/tools/secrets.nonempty mail/CHAT.md mail/chat && echo CLEAN
+```
+
+Output:
+
+```
+4:    paths: ['mail/**', '!mail/CHAT.md', '.github/workflows/mail.yml']   # the chat log alone doesn't need a new APK
+4:    paths: ['mail/**', '!mail/CHAT.md', '!mail/chat/**', '.github/workflows/mail.yml']   # the chat log alone doesn't need a new APK
+CLEAN
+```
+
+</details>
+<details><summary>🔧 Regenerate, commit and push detailed log</summary>
+
+```bash
+python3 /tmp/claude-0/s/835631861002/scratchpad/tools/chat2md.py /root/.claude/projects/-home-user-sajeev/f9980611-3be7-5afc-bf66-a85d6ba6f286.jsonl mail/CHAT.md && ! grep -rqF -f /tmp/claude-0/s/835631861002/scratchpad/tools/secrets.nonempty mail/CHAT.md mail/chat && git add mail/CHAT.md mail/chat .github/workflows/mail.yml && git commit -q -m "Mail: detailed chat log with every step of the work
+
+mail/chat/details-NN.md holds the whole conversation with each command, its
+output and each file written or sent in between (secrets redacted). CHAT.md
+links to it. The chat folder doesn't trigger an APK build.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && for i in 1 2 3 4; do git push -q -u origin ccr-0ad41868-k71xph && break; sleep $((2**i)); done; git log --oneline -1
+```
+
+</details>
+
+---
+
+[Part 1](details-01.md) · [Part 2](details-02.md) · **Part 3**
