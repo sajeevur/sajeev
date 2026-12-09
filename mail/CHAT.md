@@ -2408,3 +2408,33 @@ The lock color in blue. Keep it in original color
 ### Claude · 2026-12-09 13:58 UTC
 
 Adding the app logo to the top bar and turning the lock icons gold, then I'll build.
+
+---
+
+### Claude · 2026-12-09 13:59 UTC
+
+Here's Mail 1.28. It's signed with your usual key, so it installs over 1.24 without uninstalling. I haven't run it on a phone.
+
+**New in this build:**
+- **Logo in the top bar:** the app's own icon now sits on a small white tile to the left of "Mail" on the main screen.
+- **Gold locks:** every lock icon is now gold, like 🔒, instead of blue. That includes the lock in the email list, the "Locked" chip on an opened email, the lock button at the top of a sender's page when they're locked, and the lock popups.
+
+**Also in this build, since 1.24:**
+- **Locks always ask:** opening a locked email or group now asks for your fingerprint or screen lock every time. If your phone has no screen lock set, the app tells you once instead of opening without asking.
+- **Quiet auto refresh:** new mail is checked only while you're not using the app, and the list keeps its scroll position.
+- **Locked emails list:** Settings → Locked emails shows every email you've locked.
+
+The code changes and the chat log are pushed to GitHub.
+
+---
+
+### You · 2026-12-09 14:00 UTC
+
+Learn the pattern of how user is using the mail -with both the hand or left or right. According to that the mail option buttons may located in that side as little big buttons.
+Make the app little smart. But keep it simple.
+
+---
+
+### Claude · 2026-12-09 14:01 UTC
+
+Learning code is written; now wiring it into the action buttons, Compose button and Settings.
