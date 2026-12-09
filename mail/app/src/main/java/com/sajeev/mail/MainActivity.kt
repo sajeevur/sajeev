@@ -322,6 +322,7 @@ class MainActivity : BaseActivity() {
         val items = arrayOf(
             "Emails to scan per folder: ${if (lim == 0) "all" else "newest " + n(lim)}",
             "Blocked senders (${blocked.size})",
+            "Load images in emails automatically: ${if (Mailbox.autoImages(this)) "On" else "Off"}",
             "Sign out (${Account.email(this)})",
         )
         AlertDialog.Builder(this).setTitle("Settings").setItems(items) { _, which ->
@@ -335,7 +336,11 @@ class MainActivity : BaseActivity() {
                         }.show()
                 }
                 1 -> blockedList()
-                2 -> confirm("Sign out?", "Removes the app password and cached emails from this phone.", "Sign out") {
+                2 -> {
+                    val on = !Mailbox.autoImages(this); Mailbox.setAutoImages(this, on)
+                    toast(if (on) "Images load automatically" else "Images load only when you tap \"Show images\" (blocks trackers)")
+                }
+                3 -> confirm("Sign out?", "Removes the app password and cached emails from this phone.", "Sign out") {
                     worker.execute { Imap.disconnect() }
                     Account.clear(this); Mailbox.clearAll(this)
                     startActivity(Intent(this, LoginActivity::class.java)); finish()

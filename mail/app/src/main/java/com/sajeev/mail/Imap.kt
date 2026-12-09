@@ -340,6 +340,8 @@ object Imap {
         val plain: String,
         val messageId: String?, val references: String?,
         val replyTo: List<String>, val toList: List<String>, val ccList: List<String>, val from: String,
+        /** Images inside the email (Content-ID -> data URI), for <img src="cid:…">. */
+        val inline: Map<String, String> = emptyMap(),
     )
 
     /** Downloads one email's text and marks it read. */
@@ -347,6 +349,7 @@ object Imap {
         val m = f.getMessageByUID(uid) ?: throw MessagingException("This email is no longer in the folder.")
         var html: String? = null; var plain: String? = null
         val atts = ArrayList<String>()
+        val inline = HashMap<String, String>()
         fun text(p: Part): String = try { p.content.toString() } catch (e: Exception) {
             p.inputStream.readBytes().toString(Charsets.UTF_8)
         }
@@ -358,10 +361,18 @@ object Imap {
                     val mp = p.content as Multipart
                     for (i in 0 until mp.count) walk(mp.getBodyPart(i))
                 }
-                Part.ATTACHMENT.equals(disp, true) || (name != null && !p.isMimeType("text/*")) -> {
-                    val inlineImage = Part.INLINE.equals(disp, true) && (p as? javax.mail.internet.MimePart)?.contentID != null
-                    if (!inlineImage) atts += name ?: "attachment"
+                // Logo etc. referenced from the HTML (cid:): keep it for display rather than listing it.
+                p.isMimeType("image/*") && (p as? javax.mail.internet.MimePart)?.contentID != null &&
+                    !Part.ATTACHMENT.equals(disp, true) -> {
+                    val cid = (p as javax.mail.internet.MimePart).contentID.trim('<', '>', ' ')
+                    runCatching {
+                        val bytes = p.inputStream.use { it.readBytes() }
+                        if (bytes.size < 4_000_000) inline[cid] = "data:" +
+                            p.contentType.substringBefore(';').trim().lowercase() + ";base64," +
+                            android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+                    }
                 }
+                Part.ATTACHMENT.equals(disp, true) || (name != null && !p.isMimeType("text/*")) -> atts += name ?: "attachment"
                 p.isMimeType("text/html") -> if (html == null) html = text(p)
                 p.isMimeType("text/plain") -> if (plain == null) plain = text(p)
                 p.isMimeType("message/rfc822") -> atts += name ?: "attached email"
@@ -385,7 +396,7 @@ object Imap {
             runCatching { addrs(m.replyTo) }.getOrDefault(emptyList()),
             runCatching { addrs(m.getRecipients(Message.RecipientType.TO)) }.getOrDefault(emptyList()),
             runCatching { addrs(m.getRecipients(Message.RecipientType.CC)) }.getOrDefault(emptyList()),
-            fromAddr?.toUnicodeString() ?: "")
+            fromAddr?.toUnicodeString() ?: "", inline)
     }.also { Mailbox.setSeen(c, key, listOf(uid), true) }
 
     // ---- writing ----

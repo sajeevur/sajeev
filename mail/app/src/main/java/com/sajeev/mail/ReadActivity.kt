@@ -13,7 +13,10 @@ import android.widget.ProgressBar
 import java.text.DateFormat
 import java.util.Date
 
-/** Shows one email. Remote images are blocked until you tap "Show images" (they are often trackers). */
+/**
+ * Shows one email, zoomed to fit the screen. Images are put into the page by the app (see [Images]); any that
+ * can't load are left out. With "Load images automatically" off, remote images wait for "Show images".
+ */
 class ReadActivity : BaseActivity() {
     private lateinit var web: WebView
     private var html = ""
@@ -49,10 +52,12 @@ class ReadActivity : BaseActivity() {
             Mailbox.groups(all, false).firstOrNull()?.let { g -> unsubscribeGroups(folder, listOf(g), false) { finish() } }
         }, lp(-2, -2, r = 8))
         val images = chip("Show images") {}
+        images.visibility = View.GONE
         small.addView(images, lp(-2, -2, r = 8))
         images.setOnClickListener {
-            web.settings.blockNetworkLoads = false; web.settings.blockNetworkImage = false
-            web.loadDataWithBaseURL(null, html, "text/html", "utf-8", null); images.visibility = View.GONE
+            val b = body ?: return@setOnClickListener
+            images.visibility = View.GONE
+            loadImages(b)
         }
 
         // ---- body ----
@@ -61,8 +66,9 @@ class ReadActivity : BaseActivity() {
         web = WebView(this).apply {
             setBackgroundColor(Color.WHITE)
             settings.javaScriptEnabled = false
+            // The page never loads anything itself: images come inlined (data:) from [Images].
             settings.blockNetworkLoads = true
-            settings.blockNetworkImage = true
+            settings.blockNetworkImage = false
             settings.loadWithOverviewMode = true
             settings.useWideViewPort = true
             settings.builtInZoomControls = true
@@ -124,11 +130,39 @@ class ReadActivity : BaseActivity() {
             if (b.to.isNotEmpty()) meta.text = "${meta.text} · to ${b.to}"
             if (b.attachments.isNotEmpty()) top.addView(text("📎 " + b.attachments.joinToString(", ") +
                 "  (open in Gmail to download)", 13f, cSub, lines = 2), lp(t = 8))
-            html = "<html><head><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"></head>" +
-                "<body style=\"margin:12px;word-wrap:break-word\">${b.html}</body></html>"
-            web.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
+            // Text first (remote images left out), then again with the images once downloaded.
+            render(Images.inline(b.html, b.inline, remote = false))
+            val hasRemote = Regex("(?is)<img\\b[^>]*\\bsrc\\s*=\\s*[\"']?https?:").containsMatchIn(b.html)
+            if (hasRemote) {
+                if (Mailbox.autoImages(this)) loadImages(b)
+                else images.visibility = View.VISIBLE
+            }
             web.visibility = View.VISIBLE
         }
+    }
+
+    /** Downloads the images on their own thread (not the Gmail worker), then shows the page with them. */
+    private fun loadImages(b: Imap.Body) {
+        Thread {
+            val page = runCatching { Images.inline(b.html, b.inline, remote = true) }.getOrNull()
+            main.post { if (!isDestroyed && page != null) render(page) }
+        }.start()
+    }
+
+    /**
+     * Loads [h] zoomed to fit: if the email was designed for a fixed width wider than the screen (e.g. a 600 px
+     * newsletter), the page is laid out at that width and scaled down to fit; otherwise normal reading size.
+     */
+    private fun render(h: String) {
+        val design = Regex("(?i)(?:\\bwidth\\s*=\\s*[\"']?|[;\"'\\s]width\\s*:\\s*)(\\d{3,4})(?:px)?")
+            .findAll(h).map { it.groupValues[1].toInt() }.filter { it in 320..1400 }.maxOrNull()
+        val screen = (resources.displayMetrics.widthPixels / resources.displayMetrics.density).toInt()
+        val viewport = if (design != null && design + 24 > screen) "width=${design + 24}" else "width=device-width, initial-scale=1"
+        html = "<html><head><meta name=\"viewport\" content=\"$viewport\"><style>" +
+            "body{margin:12px;word-wrap:break-word;overflow-wrap:break-word}" +
+            "img{max-width:100% !important;height:auto !important}" +
+            "</style></head><body>$h</body></html>"
+        web.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
     }
 
     override fun onDestroy() { if (::web.isInitialized) web.destroy(); super.onDestroy() }

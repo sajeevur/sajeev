@@ -112,6 +112,10 @@ object Mailbox {
     fun scanLimit(c: Context) = settings(c).getInt("scan", 10000)
     fun setScanLimit(c: Context, n: Int) { settings(c).edit().putInt("scan", n).apply() }
 
+    /** Download images in emails automatically (default on). Off: images only after tapping "Show images". */
+    fun autoImages(c: Context) = settings(c).getBoolean("autoImages", true)
+    fun setAutoImages(c: Context, b: Boolean) { settings(c).edit().putBoolean("autoImages", b).apply() }
+
     fun byDomain(c: Context) = settings(c).getBoolean("byDomain", false)
     fun setByDomain(c: Context, b: Boolean) { settings(c).edit().putBoolean("byDomain", b).apply() }
 
