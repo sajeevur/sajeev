@@ -29,7 +29,11 @@ class MainActivity : BaseActivity() {
 
     private lateinit var subTitle: TextView
     private lateinit var list: ListView
-    private lateinit var empty: TextView
+    private lateinit var empty: LinearLayout
+    private lateinit var emptyIcon: ImageView
+    private lateinit var emptyCircle: View
+    private lateinit var emptyTitle: TextView
+    private lateinit var emptySub: TextView
     private lateinit var swipe: androidx.swiperefreshlayout.widget.SwipeRefreshLayout
     private lateinit var tabs: LinearLayout
     private lateinit var chips: LinearLayout
@@ -88,7 +92,20 @@ class MainActivity : BaseActivity() {
             }
             setOnItemLongClickListener { _, _, pos, _ -> toggle(shown[pos].key); true }
         }
-        empty = text("", 15f, cSub).apply { gravity = Gravity.CENTER; setPadding(px(32), px(32), px(32), px(32)) }
+        // Empty state: icon in a soft circle, a clear title and one short line.
+        empty = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(px(32), px(32), px(32), px(80))
+        }
+        val circle = FrameLayout(this)
+        emptyCircle = View(this)
+        circle.addView(emptyCircle, FrameLayout.LayoutParams(-1, -1))
+        emptyIcon = icon(R.drawable.ic_inbox, cAccent, 44)
+        circle.addView(emptyIcon, FrameLayout.LayoutParams(px(44), px(44), Gravity.CENTER))
+        empty.addView(circle, LinearLayout.LayoutParams(px(96), px(96)))
+        emptyTitle = text("", 21f, cText, true).apply { gravity = Gravity.CENTER }
+        empty.addView(emptyTitle, lp(-2, -2, t = 18))
+        emptySub = text("", 15.5f, cSub).apply { gravity = Gravity.CENTER }
+        empty.addView(emptySub, lp(-2, -2, t = 6))
         frame.addView(list); frame.addView(empty, FrameLayout.LayoutParams(-1, -1))
         list.emptyView = empty
         empty.setOnClickListener { syncError?.let { showSyncError(it) } }
@@ -231,13 +248,20 @@ class MainActivity : BaseActivity() {
         adapter.notifyDataSetChanged()
 
         val mails = cache.mails.size
-        empty.text = when {
-            syncing && mails == 0 -> ""   // the animated popup is showing
-            syncError != null && mails == 0 -> "Couldn't load emails.\nPull down to try again."
-            query.isNotEmpty() -> "Nothing matches “$query”."
-            cache.updated == 0L -> "Tap ⟳ to load your emails."
-            else -> "No emails here. 🎉"
+        val (ic, tone, t, sub) = when {
+            syncError != null && mails == 0 -> Empty(R.drawable.ic_warning, cRed, "Couldn't load emails", "Pull down to try again")
+            query.isNotEmpty() -> Empty(R.drawable.ic_search, cAccent, "No matches", "Nothing found for “$query”")
+            cache.updated == 0L -> Empty(R.drawable.ic_inbox, cAccent, "No emails yet", "Pull down or tap ⟳ to load")
+            folder == "spam" -> Empty(R.drawable.ic_check_circle, cGreen, "No spam", "Your Spam folder is empty")
+            folder == "inbox" -> Empty(R.drawable.ic_check_circle, cGreen, "Inbox is clear", "You're all caught up")
+            else -> Empty(R.drawable.ic_check_circle, cGreen, "No emails", "Nothing here right now")
         }
+        // While the loading popup shows on an empty list, keep the empty state out of the way.
+        val hideEmpty = syncing && mails == 0
+        for (i in 0 until empty.childCount) empty.getChildAt(i).visibility = if (hideEmpty) View.INVISIBLE else View.VISIBLE
+        emptyIcon.setImageResource(ic); emptyIcon.imageTintList = android.content.res.ColorStateList.valueOf(tone)
+        emptyCircle.background = round((tone and 0x00FFFFFF) or 0x1F000000, 48)
+        emptyTitle.text = t; emptySub.text = sub
 
         // selection bar
         if (selected.isEmpty()) { selBar.visibility = View.GONE; fab.visibility = View.VISIBLE; return }
@@ -415,3 +439,5 @@ class MainActivity : BaseActivity() {
         }
     }
 }
+
+private data class Empty(val icon: Int, val tone: Int, val title: String, val sub: String)

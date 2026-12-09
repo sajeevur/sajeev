@@ -52,25 +52,36 @@ class Loader(private val a: BaseActivity, parent: FrameLayout) {
         art.addView(envelope, FrameLayout.LayoutParams(a.px(38), a.px(38), Gravity.CENTER))
         card.addView(art, LinearLayout.LayoutParams(a.px(96), a.px(96)))
 
-        title = a.text("", 16.5f, a.cText, true).apply { gravity = Gravity.CENTER }
-        card.addView(title, a.lp(-2, -2, t = 16))
-        detail = a.text("", 13.5f, a.cSub).apply { gravity = Gravity.CENTER; maxWidth = a.px(240) }
-        card.addView(detail, a.lp(-2, -2, t = 4))
+        // Fixed-size text: title one line, detail always two lines, so the card never resizes while it updates.
+        title = a.text("", 16.5f, a.cText, true, lines = 1).apply { gravity = Gravity.CENTER }
+        card.addView(title, a.lp(-1, -2, t = 16))
+        detail = a.text("", 13.5f, a.cSub).apply { gravity = Gravity.CENTER; setLines(2); ellipsize = android.text.TextUtils.TruncateAt.END }
+        card.addView(detail, a.lp(-1, -2, t = 4))
 
-        parent.addView(card, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER).apply { bottomMargin = a.px(40) })
+        // Width set from the screen once, never from the text.
+        val dm = a.resources.displayMetrics
+        val w = minOf((dm.widthPixels * 0.78f).toInt(), a.px(340))
+        parent.addView(card, FrameLayout.LayoutParams(w, -2, Gravity.CENTER).apply { bottomMargin = a.px(40) })
     }
 
     /** Starts (after [delayMs]) or updates the popup. */
     fun show(message: String, sub: String = "", delayMs: Long = 600) {
         baseTitle = message.trimEnd('…', '.', ' ')
-        title.text = baseTitle + "…"
-        detail.text = sub; detail.visibility = if (sub.isEmpty()) View.GONE else View.VISIBLE
+        title.text = dotted(3)
+        detail.text = sub
         if (!showing && !card.isShown) { card.removeCallbacks(showLater); card.postDelayed(showLater, delayMs) }
     }
 
     /** Updates the small line under the title (e.g. "Downloading 300 of 1,000 emails"). */
     fun progress(sub: String) {
-        detail.text = sub; detail.visibility = if (sub.isEmpty()) View.GONE else View.VISIBLE
+        detail.text = sub
+    }
+
+    /** Title with [n] visible dots; the rest are drawn invisible so the text never shifts. */
+    private fun dotted(n: Int): CharSequence {
+        val s = android.text.SpannableString("$baseTitle...")
+        if (n < 3) s.setSpan(android.text.style.ForegroundColorSpan(Color.TRANSPARENT), baseTitle.length + n, s.length, 0)
+        return s
     }
 
     private fun reveal() {
@@ -86,7 +97,7 @@ class Loader(private val a: BaseActivity, parent: FrameLayout) {
         }
         dots = ValueAnimator.ofInt(0, 4).apply {
             duration = 1400; repeatCount = ValueAnimator.INFINITE
-            addUpdateListener { title.text = baseTitle + ".".repeat((it.animatedValue as Int).coerceAtMost(3)) }
+            addUpdateListener { title.text = dotted((it.animatedValue as Int).coerceAtMost(3)) }
             start()
         }
     }
