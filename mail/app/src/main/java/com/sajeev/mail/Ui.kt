@@ -40,6 +40,9 @@ open class BaseActivity : Activity() {
     /** Top bar: blue in light mode, dark grey in dark mode (the whole screen stays dark). */
     val cHeader get() = if (dark) Color.BLACK else 0xFF1A56DB.toInt()
     val cRed = 0xFFD93025.toInt()
+    /** The lock's own gold colour (like 🔒), used for every lock icon. */
+    val cLock get() = if (dark) 0xFFFBBF24.toInt() else 0xFFE8A200.toInt()
+    val cLockSoft get() = if (dark) 0xFF3A2E0F.toInt() else 0xFFFFF4D6.toInt()
     val cGreen = 0xFF1E8E3E.toInt()
     val cBlueSoft get() = if (dark) 0xFF1F3354.toInt() else 0xFFE8F0FE.toInt()
     val cRedSoft get() = if (dark) 0xFF3A1D1B.toInt() else 0xFFFCE8E6.toInt()
@@ -114,7 +117,7 @@ open class BaseActivity : Activity() {
     }
 
     fun icon(res: Int, color: Int, sizeDp: Int = 24) = android.widget.ImageView(this).apply {
-        setImageResource(res); imageTintList = android.content.res.ColorStateList.valueOf(color)
+        setImageResource(res); imageTintList = android.content.res.ColorStateList.valueOf(if (res == R.drawable.ic_lock) cLock else color)
         layoutParams = LinearLayout.LayoutParams(px(sizeDp), px(sizeDp))
     }
 
@@ -144,6 +147,14 @@ open class BaseActivity : Activity() {
         setOnClickListener { onClick() }
     }
 
+    /** The app's logo on a small white tile, for the top bar. */
+    fun headerLogo() = android.widget.FrameLayout(this).apply {
+        background = round(Color.WHITE, 10)
+        addView(android.widget.ImageView(context).apply { setImageResource(R.drawable.ic_launcher_foreground) },
+            android.widget.FrameLayout.LayoutParams(-1, -1))
+        header.addView(this, LinearLayout.LayoutParams(px(36), px(36)).apply { leftMargin = px(6); rightMargin = px(12) })
+    }
+
     fun headerTitle(title: String, sub: String?): Pair<TextView, TextView> {
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val t = text(title, 20f, Color.WHITE, true, 1)
@@ -159,7 +170,8 @@ open class BaseActivity : Activity() {
     fun lp(w: Int = -1, h: Int = -2, weight: Float = 0f, l: Int = 0, t: Int = 0, r: Int = 0, b: Int = 0) =
         LinearLayout.LayoutParams(w, h, weight).apply { setMargins(px(l), px(t), px(r), px(b)) }
 
-    fun popup(icon: Int?, title: String, message: CharSequence? = null, tone: Int = cAccent) = Popup(this, icon, title, message, tone)
+    fun popup(icon: Int?, title: String, message: CharSequence? = null, tone: Int = cAccent) =
+        Popup(this, icon, title, message, if (icon == R.drawable.ic_lock && tone == cAccent) cLock else tone)
 
     /** Copies [text] to the clipboard. */
     fun copy(text: String, what: String = "Copied") {

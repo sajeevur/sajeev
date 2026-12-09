@@ -52,6 +52,7 @@ class MainActivity : BaseActivity() {
         if (!Account.signedIn(this)) { startActivity(Intent(this, LoginActivity::class.java)); finish(); return }
         byDomain = Mailbox.byDomain(this); sort = NEWEST   // newest emails on top, always
 
+        headerLogo()
         subTitle = headerTitle("Mail", Account.email(this)).second
         // ⟳ always shows the refreshing popup straight away (even if a refresh is already running).
         header.addView(headerIcon(R.drawable.ic_refresh) {

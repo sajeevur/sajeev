@@ -121,6 +121,7 @@ class SenderActivity : BaseActivity() {
         lockedSenders = Mailbox.lockedSenders(this)
         val senderLocked = Mailbox.groupLocked(lockedSenders, key)
         lockIcon.setImageResource(if (senderLocked) R.drawable.ic_lock else R.drawable.ic_lock_open)
+        lockIcon.imageTintList = android.content.res.ColorStateList.valueOf(if (senderLocked) cLock else Color.WHITE)
         lockIcon.contentDescription = if (senderLocked) "Unlock sender" else "Lock sender"
         info.text = listOfNotNull(if (senderLocked) "🔒 Locked" else null, if (blocked) "⛔ Blocked" else null).joinToString("   ")
         (info.parent as View).visibility = if (blocked || senderLocked) View.VISIBLE else View.GONE

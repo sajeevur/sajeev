@@ -75,10 +75,10 @@ class ReadActivity : BaseActivity() {
             val all = Mailbox.cache(this, folder).mails.values.filter { it.addr == m.addr }
             Mailbox.groups(all, false).firstOrNull()?.let { g -> unsubscribeGroups(folder, listOf(g), false) { finish() } }
         }, lp(-2, -2, r = 8))
-        lockChip = text("Locked", 13f, cAccent, true).apply {
-            background = round(cBlueSoft, 14); setPadding(px(10), px(6), px(12), px(6))
+        lockChip = text("Locked", 13f, cLock, true).apply {
+            background = round(cLockSoft, 14); setPadding(px(10), px(6), px(12), px(6))
             setCompoundDrawablesRelativeWithIntrinsicBounds(getDrawable(R.drawable.ic_lock)!!.mutate().apply {
-                setTint(cAccent); setBounds(0, 0, px(16), px(16)) }, null, null, null)
+                setTint(cLock); setBounds(0, 0, px(16), px(16)) }, null, null, null)
             compoundDrawablePadding = px(6)
             setOnClickListener {
                 if (locked()) confirm("Unlock this email?", "It can be deleted again.", "Unlock") { setLock(false) }
