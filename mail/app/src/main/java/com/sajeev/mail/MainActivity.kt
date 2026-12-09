@@ -276,6 +276,11 @@ class MainActivity : BaseActivity() {
 
     private fun toggle(key: String) { if (!selected.remove(key)) selected += key; refresh() }
 
+    /** You switched tabs while another folder was loading: refresh this one now if it's out of date. */
+    private fun syncIfStale() {
+        if (System.currentTimeMillis() - Mailbox.cache(this, folder).updated > 2 * 60_000) sync()
+    }
+
     private fun sync(force: Boolean = false) {
         if (syncing) return
         syncing = true
@@ -290,14 +295,17 @@ class MainActivity : BaseActivity() {
         }, { e ->
             syncing = false; syncMsg = null; swipe.isRefreshing = false; loader.hide(); refresh()
             if (e is GoogleAuth.NeedsConsent) { askGoogle(e) { sync(force = true) }; return@bg }
-            syncError = Imap.explain(e); refresh()
+            // Only show it if you're still on the folder that failed.
+            if (folder == f) { syncError = Imap.explain(e); refresh() }
+            else syncIfStale()
             if (e is javax.mail.AuthenticationFailedException) {
                 AlertDialog.Builder(this).setTitle("Sign-in failed").setMessage(Imap.explain(e))
                     .setPositiveButton("Sign in again") { _, _ -> startActivity(Intent(this, LoginActivity::class.java)) }
                     .setNegativeButton("Close", null).show()
             }
         }) { r ->
-            syncing = false; syncMsg = null; syncError = null; swipe.isRefreshing = false; loader.hide(); refresh()
+            syncing = false; syncMsg = null; if (folder == f) syncError = null; swipe.isRefreshing = false; loader.hide(); refresh()
+            if (folder != f) syncIfStale()
             val bits = mutableListOf<String>()
             if (r.added > 0 && !firstLoad) bits += plural(r.added, "new email")
             if (r.autoDeleted > 0) bits += "${plural(r.autoDeleted, "email")} from blocked senders moved to Trash"
