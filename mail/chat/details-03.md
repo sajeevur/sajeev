@@ -4283,6 +4283,87 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && for i in 1 2 3 4; do git push -q -u origin ccr-0ad41868-k71xph && break; sleep $((2**i)); done; git log --oneline -2
 ```
 
+Output:
+
+```
+267 messages, 347 steps, 3 detail parts
+4ab7eb8 Mail: update chat log
+4676969 Mail: review pass for bugs and anything confusing
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-09 17:22 UTC
+
+I went through the app's code screen by screen and fixed one real bug and several confusing spots. Everything compiles and is pushed. I can only read and compile the code here, not run it on a phone, so I can't promise there are no bugs left; please tell me anything that looks wrong.
+
+**Bug fixed**
+- **Attachments could mix between accounts.** Downloaded attachments were saved under the folder name and email number only. Two of your accounts can have an email with the same number, so opening an attachment in one account could show the other account's file. Each account now keeps its own copies.
+
+**Confusing spots fixed**
+- **"Original layout" in an email's ⋮ menu** now appears only when it would change something, meaning the email is wider than the screen. Before, it showed on every email even when it did nothing.
+- **Phones with no screen lock:** the one-time "No screen lock on this phone" message now waits for you to tap OK before the email opens. Before, it could end up hidden behind the screen that opened.
+- **Compose:** the From line shows your name with your full email address underneath. Before, it was one line that could be cut off with "…", so with two accounts you might not see which one was sending.
+- **Sign-in screen:** it now has a back arrow when you're adding an account or signing in again, so it's clear how to get back to your mail.
+- **Sender page, one email:** Archive, Mark read / unread and Delete now show a short confirmation like "Archived" or "Moved to Trash". Before, the email just disappeared or changed with no message.
+- **Google sign-in error:** it now says "Sign in with Google again (your emails stay on the phone)". Before, it told you to sign out first, which with several accounts would wipe that account's emails from the phone for no reason.
+
+Say "Build" for a signed APK with these fixes.
+
+
+---
+
+### You · 2026-12-09 17:22 UTC
+
+Still I don't know why in to address it is mentioned YOU
+
+<details><summary>🔧 Show real address instead of "You"; compile</summary>
+
+```bash
+cd /home/user/sajeev/mail/app/src/main/java/com/sajeev/mail && python3 - <<'EOF'
+p='ReadActivity.kt'; s=open(p).read()
+pairs=[
+('''            fun person(name: String, addr: String) {
+                val you = addr.equals(me, true)
+                val p''','''            fun person(name: String, addr: String) {
+                val p'''),
+('''                val title = when { you -> "You"; name.isNotBlank() && !name.equals(addr, true) -> name; else -> null }
+                if (title != null) p.addView(text(title, 15.5f, cText, true, 2))
+                p.addView(text(addr + if (you && title == null) " (you)" else "", if (title == null) 15.5f else 14.5f,''','''                val title = name.takeIf { it.isNotBlank() && !it.equals(addr, true) }
+                if (title != null) p.addView(text(title, 15.5f, cText, true, 2))
+                p.addView(text(addr, if (title == null) 15.5f else 14.5f,'''),
+('''as in the email (never shortened). Your own address is labelled "You".''','''as in the email (never shortened), your own included.'''),
+('''        val me = Account.email(this)?.lowercase()
+        val from = b.people''','''        val from = b.people'''),
+]
+for a,b in pairs:
+    assert s.count(a)==1,a[:60]; s=s.replace(a,b)
+open(p,'w').write(s)
+EOF
+cd /home/user/sajeev/mail && timeout 600 gradle :app:assembleRelease -q --console=plain -Pkotlin.compiler.execution.strategy=in-process 2>&1 | grep -v 'Picked up\|^w:' | head
+```
+
+Output:
+
+```
+(Bash completed with no output)
+```
+
+</details>
+<details><summary>🔧 Commit, update chat log, push</summary>
+
+```bash
+cd /home/user/sajeev && git add mail/app && git commit -q -m "Mail: show your own address in To/Cc instead of 'You'
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && python3 /tmp/claude-0/s/835631861002/scratchpad/tools/chat2md.py /root/.claude/projects/-home-user-sajeev/f9980611-3be7-5afc-bf66-a85d6ba6f286.jsonl mail/CHAT.md && ! grep -rqF -f /tmp/claude-0/s/835631861002/scratchpad/tools/secrets.nonempty mail/CHAT.md mail/chat && git add mail/CHAT.md mail/chat && git commit -q -m "Mail: update chat log
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && for i in 1 2 3 4; do git push -q -u origin ccr-0ad41868-k71xph && break; sleep $((2**i)); done; git log --oneline -2
+```
+
 </details>
 
 ---
