@@ -215,10 +215,14 @@ object Icons {
             Paint().apply { colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0f) }) } else null
         val layer = canvas.saveLayer(null, grey)
         if (glyph != null) drawGlyph(c, canvas, rect, glyph) else art(canvas, rect)
-        fill.xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
-        fill.color = Color.BLACK
-        canvas.drawPath(path, fill)
-        fill.xfermode = null
+        // Full-size anti-aliased mask: DST_IN with a bitmap covers every pixel, so everything
+        // outside the shape is cleared (drawing just the path would leave the outside untouched).
+        val mask = Bitmap.createBitmap(px, px, Bitmap.Config.ALPHA_8)
+        Canvas(mask).drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK })
+        canvas.drawBitmap(mask, 0f, 0f, Paint(Paint.FILTER_BITMAP_FLAG).apply {
+            xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
+        })
+        mask.recycle()
         canvas.restoreToCount(layer)
 
         if (P.iconBorder != 0) {
