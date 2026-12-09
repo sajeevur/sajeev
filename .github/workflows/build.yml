@@ -1,6 +1,7 @@
 name: Build APK
 on:
   push:
+    paths-ignore: ['mail/**', '.github/workflows/mail.yml']
   workflow_dispatch:
 permissions:
   contents: write
@@ -27,21 +28,15 @@ jobs:
         run: |
           if [ -n "$SIGNING_KEYSTORE" ]; then echo "$SIGNING_KEYSTORE" | base64 -d > app/release.keystore
           else echo "::warning::SIGNING_KEYSTORE secret not set; using a throwaway key (updates won't install over old builds)"; fi
-      - run: gradle :app:assembleRelease :mail:assembleRelease
+      - run: gradle :app:assembleRelease
         env: { SIGNING_PASSWORD: '${{ secrets.SIGNING_PASSWORD }}' }
-      - run: |
-          cp app/build/outputs/apk/release/*.apk Firewall.apk
-          cp mail/build/outputs/apk/release/*.apk MailGroups.apk
+      - run: cp app/build/outputs/apk/release/*.apk Firewall.apk
       - uses: actions/upload-artifact@v4
         with: { name: firewall-apk, path: Firewall.apk }
-      - uses: actions/upload-artifact@v4
-        with: { name: mailgroups-apk, path: MailGroups.apk }
       - name: Publish release (direct download link)
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
           name: Firewall (latest build)
           make_latest: true
-          files: |
-            Firewall.apk
-            MailGroups.apk
+          files: Firewall.apk

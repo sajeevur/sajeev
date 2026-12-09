@@ -1,0 +1,35 @@
+name: Build Mail Groups APK
+on:
+  push:
+    paths: ['mail/**', '.github/workflows/mail.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run: { working-directory: mail }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.10.2' }
+      - name: Restore signing key
+        env: { MAIL_SIGNING_KEYSTORE: '${{ secrets.MAIL_SIGNING_KEYSTORE }}' }
+        run: |
+          if [ -n "$MAIL_SIGNING_KEYSTORE" ]; then echo "$MAIL_SIGNING_KEYSTORE" | base64 -d > app/release.keystore
+          else echo "::warning::MAIL_SIGNING_KEYSTORE secret not set; using a throwaway key (updates won't install over old builds)"; fi
+      - run: gradle :app:assembleRelease
+        env: { MAIL_SIGNING_PASSWORD: '${{ secrets.MAIL_SIGNING_PASSWORD }}' }
+      - run: cp app/build/outputs/apk/release/*.apk MailGroups.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: mailgroups-apk, path: mail/MailGroups.apk }
+      - name: Publish release (direct download link)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: mail-latest
+          name: Mail Groups (latest build)
+          make_latest: false
+          files: mail/MailGroups.apk
