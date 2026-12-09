@@ -62,6 +62,8 @@ class HomeActivity : Activity() {
     private lateinit var bubble: TextView
     private lateinit var doneChip: TextView
     private lateinit var anchor: View
+    private lateinit var homeBanner: LinearLayout
+    private var bannerSnoozed = false
     private lateinit var homeArea: FrameLayout
     private lateinit var dropBar: LinearLayout
     private var openMenu: Ui.Menu? = null
@@ -128,6 +130,7 @@ class HomeActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        homeBanner.visibility = if (!bannerSnoozed && !HomeRole.isDefault(this)) View.VISIBLE else View.GONE
         if (P.version != appliedVersion) applyPrefs() else refresh()
         if (P.blur && !hasWallBlur && WallBlur.hasAccess()) loadWallBlur()
         updateClockTexts()
@@ -155,6 +158,12 @@ class HomeActivity : Activity() {
             editMode -> setEdit(false)
             progress > 0f -> animateTo(0f)
         }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(req: Int, res: Int, data: Intent?) {
+        super.onActivityResult(req, res, data)
+        HomeRole.onResult(this, req)
     }
 
     override fun onDestroy() {
@@ -325,6 +334,22 @@ class HomeActivity : Activity() {
         wallView = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; alpha = 0f; visibility = View.INVISIBLE }
 
         doneChip = Ui.pill(this, "Drag icons to rearrange  ·  Done") { setEdit(false) }.apply { visibility = View.GONE }
+        // Shown on the home screen whenever Launcher isn't the phone's Home app.
+        homeBanner = Ui.vbox(this).apply {
+            background = Ui.round(context, 0xF22C2E35.toInt(), 22, 0x33FFFFFF)
+            setPadding(dp(18), dp(14), dp(18), dp(14))
+            elevation = Ui.dpf(context, 8f)
+            visibility = View.GONE
+            addView(Ui.text(context, "Launcher isn't your Home app", 16f, bold = true))
+            addView(Ui.text(context, "Pressing Home opens your old launcher.", 13f, color = 0xB3FFFFFF.toInt()).apply {
+                setPadding(0, dp(2), 0, dp(10)) })
+            addView(LinearLayout(context).apply {
+                addView(Ui.pill(context, "Set as Home app") { HomeRole.request(this@HomeActivity) })
+                addView(Ui.pill(context, "Not now", filled = false) {
+                    bannerSnoozed = true; homeBanner.visibility = View.GONE
+                }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(10) })
+            })
+        }
         anchor = View(this)
 
         root.addView(homeDim, FrameLayout.LayoutParams(-1, -1))
@@ -333,6 +358,7 @@ class HomeActivity : Activity() {
         root.addView(scrim, FrameLayout.LayoutParams(-1, -1))
         root.addView(drawer, FrameLayout.LayoutParams(-1, -1))
         root.addView(doneChip, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+        root.addView(homeBanner, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply { setMargins(dp(16), 0, dp(16), 0) })
         root.addView(anchor, FrameLayout.LayoutParams(1, 1))
         dropBar = LinearLayout(this).apply { gravity = Gravity.CENTER; visibility = View.GONE }
         root.addView(dropBar, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
@@ -355,6 +381,7 @@ class HomeActivity : Activity() {
         val bottom = max(sys.bottom, ime.bottom)
         home.setPadding(0, sys.top, 0, sys.bottom)
         (doneChip.layoutParams as FrameLayout.LayoutParams).topMargin = sys.top + dp(12)
+        (homeBanner.layoutParams as FrameLayout.LayoutParams).topMargin = sys.top + dp(12)
         (dropBar.layoutParams as FrameLayout.LayoutParams).topMargin = sys.top + dp(10)
         if (P.searchPos == P.SEARCH_BOTTOM) {
             drawer.setPadding(0, sys.top + dp(10), 0, bottom + dp(10))

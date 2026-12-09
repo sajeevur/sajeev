@@ -58,18 +58,19 @@ class SettingsActivity : Activity() {
         list.addView(Ui.text(this, "Launcher", 32f, bold = true).apply { setPadding(dp(4), dp(28), 0, dp(4)) })
         list.addView(Ui.text(this, "Smooth, private home screen", 14f, color = 0x99FFFFFF.toInt()).apply { setPadding(dp(4), 0, 0, dp(12)) })
 
-        val rm = getSystemService(RoleManager::class.java)
-        if (!rm.isRoleHeld(RoleManager.ROLE_HOME)) {
-            list.addView(card {
-                addView(Ui.text(context, "Not your home screen yet", 17f, bold = true))
-                addView(Ui.text(context, "Make Launcher open when you press Home.", 14f, color = 0xB3FFFFFF.toInt()).apply {
-                    setPadding(0, dp(4), 0, dp(14)) })
-                addView(Ui.pill(context, "Set as default") {
-                    runCatching { startActivityForResult(rm.createRequestRoleIntent(RoleManager.ROLE_HOME), 1) }
-                        .onFailure { startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) }
-                }.apply { (layoutParams as LinearLayout.LayoutParams).gravity = Gravity.START })
-            })
-        }
+        // Always visible: whether Launcher is the Home app, and a way to set it or switch back.
+        val isHome = HomeRole.isDefault(this)
+        list.addView(card {
+            background = Ui.round(context, if (isHome) 0xFF1B2A22.toInt() else 0xFF3A2320.toInt(), 24)
+            addView(Ui.text(context, if (isHome) "✓  Launcher is your Home app" else "⚠  Launcher is not your Home app", 17f, bold = true))
+            addView(Ui.text(context,
+                if (isHome) "Pressing Home opens Launcher. To go back to the Moto launcher, change the Home app."
+                else "Pressing Home still opens your old launcher. Set Launcher as the Home app to use it.",
+                14f, color = 0xB3FFFFFF.toInt()).apply { setPadding(0, dp(4), 0, dp(14)) })
+            addView(Ui.pill(context, if (isHome) "Change Home app" else "Set as Home app", filled = !isHome) {
+                if (isHome) HomeRole.openSystemSettings(this@SettingsActivity) else HomeRole.request(this@SettingsActivity)
+            }.apply { (layoutParams as LinearLayout.LayoutParams).gravity = Gravity.START })
+        })
 
         section("Look")
         list.addView(card {
@@ -248,6 +249,7 @@ class SettingsActivity : Activity() {
 
     override fun onActivityResult(req: Int, res: Int, data: Intent?) {
         super.onActivityResult(req, res, data)
+        HomeRole.onResult(this, req)
         val uri = data?.data
         if (res == RESULT_OK && uri != null) when (req) {
             REQ_EXPORT -> runCatching {
