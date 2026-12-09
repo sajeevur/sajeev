@@ -134,6 +134,13 @@ open class BaseActivity : Activity() {
 
     fun popup(icon: Int?, title: String, message: CharSequence? = null, tone: Int = cAccent) = Popup(this, icon, title, message, tone)
 
+    /** Copies [text] to the clipboard. */
+    fun copy(text: String, what: String = "Copied") {
+        val cm = getSystemService(android.content.ClipboardManager::class.java)
+        cm.setPrimaryClip(android.content.ClipData.newPlainText("Mail", text))
+        toast(what)
+    }
+
     /** Yes / Cancel question. The icon and colour follow the action (red for Delete, Block, Sign out…). */
     fun confirm(title: String, msg: String, ok: String, action: () -> Unit) {
         val (ic, danger) = when {

@@ -53,6 +53,10 @@ class ComposeActivity : BaseActivity() {
             r.addView(text(label, 15f, cSub).apply { minWidth = px(52) })
             r.addView(field, lp(0, -2, 1f))
             extra?.let { r.addView(it) }
+            if (field is MultiAutoCompleteTextView) r.addView(icon(R.drawable.ic_copy, cSub, 20).apply {
+                layoutParams = LinearLayout.LayoutParams(px(40), px(40)); setPadding(px(10), px(10), px(10), px(10))
+                background = ripple(true); setOnClickListener { addressMenu(label, field) }
+            })
             col.addView(r); line()
             return r
         }
@@ -119,6 +123,24 @@ class ComposeActivity : BaseActivity() {
         threshold = 1
         setAdapter(suggest)
         setDropDownBackgroundDrawable(round(cCard, 12, cLine))
+    }
+
+    /** Copy / paste / clear for the To, Cc or Bcc field. */
+    private fun addressMenu(label: String, f: MultiAutoCompleteTextView) {
+        val list = f.text.split(',', ';').map { it.trim() }.filter { it.isNotEmpty() }
+        val clip = getSystemService(android.content.ClipboardManager::class.java).primaryClip
+            ?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString()?.trim().orEmpty()
+        val p = popup(R.drawable.ic_copy, "$label addresses")
+        if (list.isNotEmpty()) p.item("Copy addresses", R.drawable.ic_copy, sub = list.joinToString(", ")) {
+            copy(list.joinToString(", "), if (list.size == 1) "Copied ${list[0]}" else "Copied ${list.size} addresses")
+        }
+        if ('@' in clip) p.item("Paste", R.drawable.ic_inbox, sub = clip.take(80)) {
+            val cur = f.text.toString().trimEnd(' ', ',')
+            f.setText((if (cur.isEmpty()) "" else "$cur, ") + clip.trimEnd(' ', ',') + ", "); f.setSelection(f.text.length)
+        }
+        if (list.isNotEmpty()) p.item("Clear", R.drawable.ic_close, color = cRed) { f.setText("") }
+        if (list.isEmpty() && '@' !in clip) { toast("No addresses here yet, and nothing to paste."); return }
+        p.secondary("Close").show()
     }
 
     // ---- shared from another app / mailto: link ----

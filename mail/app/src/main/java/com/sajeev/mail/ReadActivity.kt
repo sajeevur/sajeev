@@ -130,7 +130,7 @@ class ReadActivity : BaseActivity() {
         }) { b ->
             body = b
             progress.visibility = View.GONE
-            if (b.to.isNotEmpty()) meta.text = "${meta.text} · to ${b.to}"
+            top.addView(addressBlock(m, b), 2, lp(t = 8))
             if (b.attachments.isNotEmpty()) top.addView(attachmentCards(folder, uid, b.attachments), lp(t = 10))
             // Text first (remote images left out), then again with the images once downloaded.
             render(Images.inline(b.html, b.inline, remote = false))
@@ -141,6 +141,45 @@ class ReadActivity : BaseActivity() {
             }
             web.visibility = View.VISIBLE
         }
+    }
+
+    // ---- addresses (tap to copy / write) ----
+
+    private fun addressBlock(m: Mail, b: Imap.Body): View {
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val all = (listOf(m.addr) + b.toList + b.ccList).distinct()
+        fun line(label: String, addrs: List<Pair<String, String>>) {
+            if (addrs.isEmpty()) return
+            val sb = android.text.SpannableStringBuilder()
+            addrs.forEachIndexed { i, (shown, addr) ->
+                if (i > 0) sb.append(",  ")
+                val st = sb.length; sb.append(shown)
+                sb.setSpan(object : android.text.style.ClickableSpan() {
+                    override fun onClick(v: View) { addressMenu(addr, all) }
+                    override fun updateDrawState(ds: android.text.TextPaint) { ds.color = cAccent; ds.isUnderlineText = false }
+                }, st, sb.length, 0)
+            }
+            val row = LinearLayout(this).apply { setPadding(0, px(2), 0, px(2)) }
+            row.addView(text(label, 13.5f, cSub).apply { minWidth = px(44) })
+            row.addView(text(sb, 13.5f, cAccent).apply {
+                movementMethod = android.text.method.LinkMovementMethod.getInstance(); highlightColor = cBlueSoft
+            }, lp(0, -2, 1f))
+            col.addView(row)
+        }
+        line("From", listOf((if (m.name.isNotBlank()) "${m.name} <${m.addr}>" else m.addr) to m.addr))
+        line("To", b.toList.map { it to it })
+        line("Cc", b.ccList.map { it to it })
+        return col
+    }
+
+    private fun addressMenu(addr: String, all: List<String>) {
+        val p = popup(R.drawable.ic_mail, addr)
+            .item("Copy address", R.drawable.ic_copy) { copy(addr, "Copied $addr") }
+            .item("Write email", R.drawable.ic_edit, sub = "New email to this address") { ComposeActivity.open(this, to = addr) }
+        if (all.size > 1) p.item("Copy all addresses", R.drawable.ic_copy, sub = "${all.size} addresses in this email") {
+            copy(all.joinToString(", "), "Copied ${all.size} addresses")
+        }
+        p.secondary("Close").show()
     }
 
     // ---- attachments ----
