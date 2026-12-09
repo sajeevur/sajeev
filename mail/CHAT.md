@@ -2471,3 +2471,31 @@ Keep all the details of char writing in github
 ### Claude · 2026-12-09 14:03 UTC
 
 No secrets found (that hit was a blank line in my check list). Excluding the new folder from the CI build trigger, then committing.
+
+---
+
+### Claude · 2026-12-09 14:03 UTC
+
+The full chat, including every step of the work, is now on GitHub, and I'll regenerate it with every push.
+
+**Where it is:**
+- `mail/CHAT.md` still has just the conversation: your messages and my replies. It now links to the detailed log at the top.
+- `mail/chat/details-01.md`, `details-02.md` and `details-03.md` hold the detailed log: the same conversation with each step I took in between. That covers every command I ran and its output, every file I wrote, and every file I sent you. Each step is a 🔧 line you tap to open.
+
+**What's left out:**
+- The log is split into parts of about 400 KB, the most GitHub will display as a formatted page.
+- Very long outputs are cut short, keeping the first 60 lines.
+- Screenshots you sent appear as [screenshot].
+- My private reasoning between steps isn't included.
+
+**Security:** the repo is public, so I checked every file before pushing. Your signing password, your Gmail app password and your email address do not appear; they show as [REDACTED] or [your Gmail].
+
+Updating the chat log won't start a new APK build on GitHub. This one push still started one, because I also changed the build settings.
+
+Say "Build" for a signed APK with the hand-detection feature.
+
+---
+
+### You · 2026-12-09 14:09 UTC
+
+Build
