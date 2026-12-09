@@ -2143,3 +2143,130 @@ Everything is pushed and the chat log on GitHub is updated. You still haven't pi
 ### You · 2026-12-09 13:29 UTC
 
 In about just mention app name, version, my mail id, Developer Name. Thats it
+
+---
+
+### Claude · 2026-12-09 13:30 UTC
+
+About now shows only this, with a **Close** button:
+
+**Mail**
+Version 1.xx
+
+Developer: Sajeev Kumar
+[your Gmail]
+
+I took the name **Sajeev Kumar** from the Amazon email in your screenshot. Tell me if you want it written differently.
+
+The source code is public, so anyone can see this name and email address in it.
+
+It compiles and is pushed, and the chat log on GitHub is updated. Say **Build** when you want a signed APK.
+
+---
+
+### You · 2026-12-09 13:36 UTC
+
+An export as pdf option of email with formatting...
+
+A lock from deleting the specific mail from deleting...
+
+Dont build
+
+---
+
+### Claude · 2026-12-09 13:39 UTC
+
+Both features compile. Committing locally only, since you said don't build.
+
+---
+
+### Claude · 2026-12-09 13:39 UTC
+
+Both are added. They compile, but I haven't tried them on a phone. They're saved but not pushed, since you said "Dont build".
+
+The **Mark unread** icon at the top of an open email is replaced by a **⋮** menu with three items:
+- **Mark unread**
+- **Save as PDF**
+- **Lock** (or **Unlock** if the email is already locked)
+
+**Save as PDF**
+- It opens Android's print screen. Choose **Save as PDF** as the printer, then tap the PDF button.
+- The PDF keeps the email's formatting: fonts, colours, tables, links, and images if they were showing.
+- At the top it adds the subject, From, To, Cc and Date. The file is named after the subject.
+- Very wide newsletters may be shrunk to fit the page.
+
+**Lock**
+- A locked email shows a **🔒 Locked** chip under its subject. Tap the chip to unlock it.
+- Locked emails are skipped by every delete: the Delete button, **Delete all**, **Block**, and the automatic cleanup of blocked senders.
+- After a bulk delete the message says, for example, "Moved 40 emails to Trash · 2 locked emails kept". Deleting a single locked email shows "This email is locked. Unlock it first."
+- The lock follows the email into Inbox, Spam and All mail.
+- On a sender's screen, locked emails show a small lock icon, and long-pressing an email offers **Lock / Unlock**.
+- Archive still works on locked emails, since archiving doesn't delete.
+- Locks are kept on this phone only. Deleting in the Gmail app or on the web isn't blocked.
+
+The chat log on GitHub will also catch up when you say **Build**.
+
+---
+
+### Claude · 2026-12-09 13:39 UTC
+
+The Save as PDF and Lock commit is still unpushed because you said "Dont build"; pushing would start a build. Say "Build" when you want it pushed, the chat log updated and a signed APK sent.
+
+---
+
+### You · 2026-12-09 13:39 UTC
+
+A lock for  specific domain...
+when click on refresh button in anywhere of window it should popup a modal and saying it's updating or refreshing etc .
+
+---
+
+### Claude · 2026-12-09 13:41 UTC
+
+Both features compile. A small icon tweak, then committing locally (still no push, since your last instruction was don't build).
+
+---
+
+### Claude · 2026-12-09 13:42 UTC
+
+Both are added. They compile but haven't been tried on a phone. They're saved but not pushed, since your last instruction was "Dont build".
+
+**Lock a whole sender or domain**
+- Open a sender from the list. There's a new **lock icon** at the top, next to ⟳.
+  - In **By domain** view, it locks the whole domain, for example everyone at amazon.in.
+  - In **By sender** view, it locks just that address.
+- Tapping it asks "Lock everyone at amazon.in?". Tap it again later to unlock.
+- While a sender or domain is locked:
+  - The sender screen shows **🔒 Locked**, and **Delete all** and **Block** are hidden.
+  - On the main list, the sender has a small lock next to its name.
+  - None of its emails can be deleted: not with Delete, Delete all, Block, a mixed selection, or the automatic cleanup of blocked senders. The app checks each email on the Gmail server before deleting it.
+  - If you select a mix of locked and unlocked senders and tap Delete, the unlocked ones are deleted. The message then says how many locked emails were kept.
+- **Settings → Locked senders** lists everything locked, and you can tap one to unlock it.
+- The lock for a single email from earlier still works alongside this.
+
+**Refresh popup**
+- Tapping **⟳** on the main screen or a sender's screen now shows the **"Refreshing… Checking for new mail"** popup right away, even if a refresh is already running.
+- It stays up for at least about a second, so quick refreshes don't flash by.
+- Pulling down still shows the small round spinner instead.
+
+Say **Build** when you want it pushed, the chat log updated and a signed APK sent.
+
+---
+
+### Claude · 2026-12-09 13:42 UTC
+
+The 2 commits (Save as PDF and email lock, then the sender/domain lock and refresh popup) are still unpushed. That's because you said "Dont build", and pushing starts a build. Say "Build" when you want them pushed, the chat log updated and a signed APK sent.
+
+---
+
+### You · 2026-12-09 13:44 UTC
+
+To unlock or open or delete the.locked onces shoule need authentication.
+
+Build...
+
+---
+
+### Claude · 2026-12-09 13:45 UTC
+
+Adding the fingerprint / screen-lock check to the remaining unlock, open and delete paths, then I'll build.
