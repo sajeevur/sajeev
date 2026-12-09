@@ -74,9 +74,11 @@ open class BaseActivity : Activity() {
     }
 
     /** Rounded button. */
-    fun pill(label: String, bg: Int, fg: Int, onClick: () -> Unit) = text(label, 14f, fg, true).apply {
-        gravity = Gravity.CENTER; background = round(bg, 20)
-        setPadding(px(14), px(9), px(14), px(9))
+    fun pill(label: String, bg: Int, fg: Int, onClick: () -> Unit) = text(label, 15f, fg, true, lines = 1).apply {
+        gravity = Gravity.CENTER; background = round(bg, 23); includeFontPadding = false
+        minHeight = px(46); setPadding(px(18), px(12), px(18), px(12))
+        foreground = android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(0x22000000), null, round(Color.WHITE, 23))
         setOnClickListener { onClick() }
     }
 

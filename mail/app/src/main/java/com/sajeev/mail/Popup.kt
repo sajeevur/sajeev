@@ -38,7 +38,7 @@ class Popup(
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
             background = a.round(a.cCard, 22, a.cLine); elevation = a.px(18).toFloat()
             if (compact) setPadding(a.px(22), a.px(20), a.px(22), a.px(18))
-            else setPadding(a.px(22), a.px(24), a.px(22), a.px(14))
+            else setPadding(a.px(22), a.px(24), a.px(22), a.px(20))
         }
         // Icon (or spinner) in a soft tinted circle.
         if (icon != null || spinner) {
@@ -61,8 +61,9 @@ class Popup(
         card.addView(MaxScroll(a, (a.resources.displayMetrics.heightPixels * 0.55).toInt()).apply {
             isVerticalScrollBarEnabled = false; addView(items)
         }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = a.px(10) })
-        buttons = LinearLayout(a).apply { gravity = Gravity.END or Gravity.CENTER_VERTICAL }
-        card.addView(buttons, LinearLayout.LayoutParams(-1, -2).apply { topMargin = a.px(8) })
+        // Buttons have no top margin (centred children with one get pushed down and cut off at the bottom).
+        buttons = LinearLayout(a).apply { gravity = Gravity.END or Gravity.CENTER_VERTICAL; isBaselineAligned = false }
+        card.addView(buttons, LinearLayout.LayoutParams(-1, -2).apply { topMargin = a.px(14) })
     }
 
     /** A tappable row: icon, label, optional second line, optional tick. Closes the popup, then runs [onClick]. */
@@ -94,22 +95,29 @@ class Popup(
 
     /** Filled main button; red when [danger]. */
     fun primary(label: String, danger: Boolean = false, onClick: (() -> Unit)? = null): Popup {
-        buttons.addView(a.text(label, 15.5f, Color.WHITE, true).apply {
-            gravity = Gravity.CENTER; background = a.round(if (danger) a.cRed else a.cAccent, 22)
-            setPadding(a.px(20), a.px(11), a.px(20), a.px(11)); foreground = a.ripple()
-            setOnClickListener { dismiss(); onClick?.invoke() }
-        }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = a.px(8); topMargin = a.px(6) })
+        buttons.addView(button(label, Color.WHITE, a.round(if (danger) a.cRed else a.cAccent, BTN_H / 2)) { dismiss(); onClick?.invoke() },
+            LinearLayout.LayoutParams(-2, a.px(BTN_H)).apply { leftMargin = a.px(8) })
         return this
     }
 
     /** Plain text button (Cancel, Close…). */
     fun secondary(label: String, onClick: (() -> Unit)? = null): Popup {
-        buttons.addView(a.text(label, 15.5f, a.cAccent, true).apply {
-            gravity = Gravity.CENTER; setPadding(a.px(16), a.px(11), a.px(16), a.px(11)); background = a.ripple()
-            setOnClickListener { dismiss(); onClick?.invoke() }
-        }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = a.px(6) })
+        buttons.addView(button(label, a.cAccent, null) { dismiss(); onClick?.invoke() },
+            LinearLayout.LayoutParams(-2, a.px(BTN_H)).apply { leftMargin = a.px(4) })
         return this
     }
+
+    /** Every popup button: same fixed height, text centred, rounded ripple. */
+    private fun button(label: String, fg: Int, bg: android.graphics.drawable.Drawable?, onClick: () -> Unit) =
+        a.text(label, 15.5f, fg, true, lines = 1).apply {
+            gravity = Gravity.CENTER; includeFontPadding = false
+            minWidth = a.px(88); setPadding(a.px(20), 0, a.px(20), 0)
+            background = bg
+            foreground = android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(if (bg == null) (a.cAccent and 0x00FFFFFF) or 0x22000000 else 0x33FFFFFF),
+                null, a.round(Color.WHITE, BTN_H / 2))
+            setOnClickListener { onClick() }
+        }
 
     /** Tapping anywhere on the card. */
     fun onTap(f: () -> Unit): Popup { card.setOnClickListener { f() }; return this }
@@ -140,6 +148,8 @@ class Popup(
     }
 
     fun dismiss() { runCatching { if (dialog.isShowing) dialog.dismiss() } }
+
+    private companion object { const val BTN_H = 46 }
 
     /** ScrollView that never grows taller than [max] px (long lists scroll inside the popup). */
     private class MaxScroll(c: android.content.Context, private val max: Int) : ScrollView(c) {
