@@ -61,16 +61,26 @@ object Imap {
     @Synchronized fun disconnect() { runCatching { store?.close() }; store = null; storeUser = null; special.clear() }
 
     /** Real folder name for inbox / spam / all / trash (Gmail names them per language, so look up by IMAP attribute). */
-    private fun folderName(s: Store, key: String): String {
+    private val knownNames = mapOf(
+        "trash" to listOf("[Gmail]/Trash", "[Gmail]/Bin", "[Google Mail]/Trash", "[Google Mail]/Bin"),
+        "spam" to listOf("[Gmail]/Spam", "[Google Mail]/Spam"),
+        "all" to listOf("[Gmail]/All Mail", "[Google Mail]/All Mail"),
+    )
+
+    /** Real folder name, found by IMAP attribute or by Gmail's usual names; null if Gmail doesn't show it over IMAP. */
+    private fun findFolder(s: Store, key: String): String? {
         if (key == "inbox") return "INBOX"
         special[key]?.let { return it }
-        val attr = when (key) { "spam" -> "\\Junk"; "all" -> "\\All"; "trash" -> "\\Trash"; else -> throw MessagingException("Unknown folder $key") }
-        for (f in s.defaultFolder.list("*")) {
-            val imf = f as? IMAPFolder ?: continue
-            if (imf.attributes.any { it.equals(attr, true) }) { special[key] = imf.fullName; return imf.fullName }
-        }
-        throw MessagingException("Folder not found: $key. Turn on IMAP in Gmail settings and show the folder in IMAP.")
+        val attr = when (key) { "spam" -> "\\Junk"; "all" -> "\\All"; "trash" -> "\\Trash"; else -> return null }
+        val all = s.defaultFolder.list("*").mapNotNull { it as? IMAPFolder }
+        val hit = all.firstOrNull { f -> runCatching { f.attributes }.getOrNull()?.any { it.equals(attr, true) } == true }
+            ?: all.firstOrNull { f -> knownNames[key].orEmpty().any { it.equals(f.fullName, true) } }
+        return hit?.fullName?.also { special[key] = it }
     }
+
+    private fun folderName(s: Store, key: String): String = findFolder(s, key) ?: throw MessagingException(
+        "Gmail is hiding ${if (key == "spam") "Spam" else "All Mail"} from this app. In Gmail on the web: Settings → " +
+            "See all settings → Labels → tick \"Show in IMAP\" for ${if (key == "spam") "Spam" else "All Mail"}.")
 
     private fun folder(c: Context, key: String): IMAPFolder { val s = store(c); return s.getFolder(folderName(s, key)) as IMAPFolder }
 
@@ -174,12 +184,25 @@ object Imap {
 
     /** Moves to Gmail's Trash (emptied by Gmail after 30 days). */
     fun delete(c: Context, key: String, uids: Collection<Long>) {
-        val trash = folderName(store(c), "trash")
+        val trash = findFolder(store(c), "trash")
         withFolder(c, key, Folder.READ_WRITE) { f ->
-            val dest = f.store.getFolder(trash)
-            for (chunk in uids.toList().chunked(500)) { val m = messages(f, chunk); if (m.isNotEmpty()) f.moveMessages(m, dest) }
+            for (chunk in uids.toList().chunked(500)) {
+                if (trash != null) { val m = messages(f, chunk); if (m.isNotEmpty()) f.moveMessages(m, f.store.getFolder(trash)) }
+                else gmailTrash(f, chunk)   // Trash/Bin hidden from IMAP: label the emails \Trash instead (Gmail extension)
+            }
         }
         Mailbox.remove(c, key, uids)
+    }
+
+    /** Gmail's own way to bin emails (works even when Trash isn't shown in IMAP): add the \Trash label. */
+    private fun gmailTrash(f: IMAPFolder, uids: List<Long>) {
+        if (uids.isEmpty()) return
+        f.doCommand(IMAPFolder.ProtocolCommand { p ->
+            val r = p.command("UID STORE ${uids.joinToString(",")} +X-GM-LABELS (\\Trash)", null)
+            p.notifyResponseHandlers(r)
+            p.handleResult(r.last())
+            null
+        })
     }
 
     /** Removes from Inbox; the email stays in All mail (Gmail's archive). */

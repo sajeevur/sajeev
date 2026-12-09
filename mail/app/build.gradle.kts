@@ -43,4 +43,6 @@ dependencies {
     implementation("com.sun.mail:android-activation:1.6.7")
     // Google sign-in (account picker + "Allow" screen) for Gmail access without a password.
     implementation("com.google.android.gms:play-services-auth:21.3.0")
+    // Pull down to refresh.
+    implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.1.0")
 }

@@ -29,6 +29,7 @@ class MainActivity : BaseActivity() {
     private lateinit var status: TextView
     private lateinit var list: ListView
     private lateinit var empty: TextView
+    private lateinit var swipe: androidx.swiperefreshlayout.widget.SwipeRefreshLayout
     private lateinit var tabs: LinearLayout
     private lateinit var chips: LinearLayout
     private lateinit var selBar: LinearLayout
@@ -87,7 +88,15 @@ class MainActivity : BaseActivity() {
         empty = text("", 15f, cSub).apply { gravity = Gravity.CENTER; setPadding(px(32), px(32), px(32), px(32)) }
         frame.addView(list); frame.addView(empty, FrameLayout.LayoutParams(-1, -1))
         list.emptyView = empty
-        root.addView(frame, lp(h = 0, weight = 1f))
+        // Pull down to refresh.
+        swipe = androidx.swiperefreshlayout.widget.SwipeRefreshLayout(this).apply {
+            addView(frame)
+            setColorSchemeColors(cAccent)
+            setProgressBackgroundColorSchemeColor(cCard)
+            setOnChildScrollUpCallback { _, _ -> list.canScrollVertically(-1) }
+            setOnRefreshListener { if (syncing) Unit else sync(force = true) }
+        }
+        root.addView(swipe, lp(h = 0, weight = 1f))
 
         // ---- selection bar ----
         selBar = LinearLayout(this).apply {
@@ -112,9 +121,15 @@ class MainActivity : BaseActivity() {
         sync(force = true)
     }
 
+    private var firstResume = true
+
     override fun onResume() {
         super.onResume()
-        if (::list.isInitialized) refresh()
+        if (!::list.isInitialized) return
+        refresh()
+        // Coming back to the app after a while: fetch new mail automatically.
+        if (!firstResume && System.currentTimeMillis() - Mailbox.cache(this, folder).updated > 2 * 60_000) sync()
+        firstResume = false
     }
 
     // ---- top controls ----
@@ -217,7 +232,7 @@ class MainActivity : BaseActivity() {
         bg({
             Imap.sync(this, f) { msg -> main.post { if (!isDestroyed && folder == f) { syncMsg = msg; status.text = msg } } }
         }, { e ->
-            syncing = false; syncMsg = null; refresh()
+            syncing = false; syncMsg = null; swipe.isRefreshing = false; refresh()
             if (e is GoogleAuth.NeedsConsent) { askGoogle(e) { sync(force = true) }; return@bg }
             status.text = "⚠ ${Imap.explain(e)}"
             if (e is javax.mail.AuthenticationFailedException) {
@@ -226,7 +241,7 @@ class MainActivity : BaseActivity() {
                     .setNegativeButton("Close", null).show()
             }
         }) { r ->
-            syncing = false; syncMsg = null; refresh()
+            syncing = false; syncMsg = null; swipe.isRefreshing = false; refresh()
             val bits = mutableListOf<String>()
             if (r.added > 0 && !force) bits += "${plural(r.added, "new email")}"
             if (r.autoDeleted > 0) bits += "${plural(r.autoDeleted, "email")} from blocked senders moved to Trash"
