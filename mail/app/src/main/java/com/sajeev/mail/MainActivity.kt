@@ -121,7 +121,7 @@ class MainActivity : BaseActivity() {
         val listArea = FrameLayout(this)
         listArea.addView(swipe)
         fab = LinearLayout(this).apply {
-            gravity = Gravity.CENTER_VERTICAL; background = round(cAccent, 28); elevation = px(6).toFloat()
+            gravity = Gravity.CENTER_VERTICAL; background = round(cFill, 28); elevation = px(6).toFloat()
             setPadding(px(18), px(14), px(22), px(14)); isClickable = true
             foreground = ripple()
             addView(icon(R.drawable.ic_edit, Color.WHITE, 22))
@@ -196,7 +196,7 @@ class MainActivity : BaseActivity() {
     }
 
     private fun chip(label: String, on: Boolean, onClick: () -> Unit) = text(label, 13.5f, if (on) Color.WHITE else cText, on).apply {
-        background = if (on) round(cAccent, 16) else round(cCard, 16, cLine)
+        background = if (on) round(cFill, 16) else round(cCard, 16, cLine)
         setPadding(px(12), px(6), px(12), px(6)); setOnClickListener { onClick() }
     }
 
@@ -207,7 +207,7 @@ class MainActivity : BaseActivity() {
         for ((label, domain) in listOf("By sender" to false, "By domain" to true)) {
             val on = byDomain == domain
             seg.addView(text(label, 13.5f, if (on) Color.WHITE else cText, on).apply {
-                background = if (on) round(cAccent, 15) else null
+                background = if (on) round(cFill, 15) else null
                 setPadding(px(14), px(6), px(14), px(6)); setOnClickListener { setMode(domain) }
             })
         }
@@ -436,7 +436,7 @@ class MainActivity : BaseActivity() {
             val sel = g.key in selected
             v.setBackgroundColor(if (sel) cBlueSoft else cCard)
             h.avatar.text = if (sel) "✓" else g.label.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?"
-            (h.avatar.background as GradientDrawable).setColor(if (sel) cAccent else avatarColor(g.key))
+            (h.avatar.background as GradientDrawable).setColor(if (sel) cFill else avatarColor(g.key))
             h.avatar.setOnClickListener { toggle(g.key) }
             h.name.text = g.label
             h.name.typeface = if (g.unread > 0) Typeface.DEFAULT_BOLD else Typeface.DEFAULT

@@ -29,10 +29,15 @@ open class BaseActivity : Activity() {
     val cText get() = if (dark) 0xFFE8EAED.toInt() else 0xFF1B1F24.toInt()
     val cSub get() = if (dark) 0xFF9AA0A6.toInt() else 0xFF5F6368.toInt()
     val cLine get() = if (dark) 0xFF2A2F37.toInt() else 0xFFE3E6EB.toInt()
-    val cAccent = 0xFF1A56DB.toInt()
+    /** Accent for text and icons: a lighter blue in dark mode so it reads well on dark backgrounds. */
+    val cAccent get() = if (dark) 0xFF8AB4F8.toInt() else 0xFF1A56DB.toInt()
+    /** Accent for filled buttons and chips (white text on top). */
+    val cFill get() = if (dark) 0xFF2F64E0.toInt() else 0xFF1A56DB.toInt()
+    /** Top bar: blue in light mode, dark grey in dark mode (the whole screen stays dark). */
+    val cHeader get() = if (dark) 0xFF1A1E25.toInt() else 0xFF1A56DB.toInt()
     val cRed = 0xFFD93025.toInt()
     val cGreen = 0xFF1E8E3E.toInt()
-    val cBlueSoft get() = if (dark) 0xFF16233F.toInt() else 0xFFE8F0FE.toInt()
+    val cBlueSoft get() = if (dark) 0xFF1F3354.toInt() else 0xFFE8F0FE.toInt()
     val cRedSoft get() = if (dark) 0xFF3A1D1B.toInt() else 0xFFFCE8E6.toInt()
 
     lateinit var header: LinearLayout
@@ -41,9 +46,9 @@ open class BaseActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         actionBar?.hide()
-        @Suppress("DEPRECATION") run { window.statusBarColor = cAccent }
+        @Suppress("DEPRECATION") run { window.statusBarColor = cHeader }
         root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(cBg) }
-        header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setBackgroundColor(cAccent) }
+        header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setBackgroundColor(cHeader) }
         root.addView(header)
         // Keep content clear of the status / navigation bars (Android 15 draws edge-to-edge).
         root.setOnApplyWindowInsetsListener { v, insets ->

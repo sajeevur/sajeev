@@ -95,7 +95,7 @@ class Popup(
 
     /** Filled main button; red when [danger]. */
     fun primary(label: String, danger: Boolean = false, onClick: (() -> Unit)? = null): Popup {
-        buttons.addView(button(label, Color.WHITE, a.round(if (danger) a.cRed else a.cAccent, BTN_H / 2)) { dismiss(); onClick?.invoke() },
+        buttons.addView(button(label, Color.WHITE, a.round(if (danger) a.cRed else a.cFill, BTN_H / 2)) { dismiss(); onClick?.invoke() },
             LinearLayout.LayoutParams(-2, a.px(BTN_H)).apply { leftMargin = a.px(8) })
         return this
     }

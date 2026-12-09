@@ -67,7 +67,12 @@ class ReadActivity : BaseActivity() {
         val progress = ProgressBar(this).apply { isIndeterminate = true }
         root.addView(progress, lp(-2, -2, t = 24).apply { gravity = Gravity.CENTER_HORIZONTAL })
         web = WebView(this).apply {
-            setBackgroundColor(Color.WHITE)
+            setBackgroundColor(if (dark) cCard else Color.WHITE)
+            // Dark mode: let the WebView darken the email too, so the whole screen stays dark.
+            if (dark) {
+                if (android.os.Build.VERSION.SDK_INT >= 33) settings.isAlgorithmicDarkeningAllowed = true
+                else if (android.os.Build.VERSION.SDK_INT >= 29) @Suppress("DEPRECATION") run { settings.forceDark = android.webkit.WebSettings.FORCE_DARK_ON }
+            }
             settings.javaScriptEnabled = false
             // The page never loads anything itself: images come inlined (data:) from [Images].
             settings.blockNetworkLoads = true

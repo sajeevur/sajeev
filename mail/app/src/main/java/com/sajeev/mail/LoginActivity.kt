@@ -41,7 +41,7 @@ class LoginActivity : BaseActivity() {
         col.addView(text("Sign in with your Gmail account", 16f, cSub).apply { gravity = Gravity.CENTER }, lp(-2, -2, t = 6))
         col.addView(View(this), lp(h = 0, weight = 1f))
 
-        googleBtn = pill("Continue with Google", cAccent, Color.WHITE) { startGoogle() }.apply { textSize = 16.5f }
+        googleBtn = pill("Continue with Google", cFill, Color.WHITE) { startGoogle() }.apply { textSize = 16.5f }
         col.addView(googleBtn, lp(h = px(54), t = 24))
 
         // ---- App password (fallback, hidden until asked for) ----
@@ -71,7 +71,7 @@ class LoginActivity : BaseActivity() {
 
         pw.addView(email, lp(b = 10))
         pw.addView(pass, lp(b = 14))
-        val signIn = pill("Sign in", cAccent, Color.WHITE) {}
+        val signIn = pill("Sign in", cFill, Color.WHITE) {}
         pw.addView(signIn, lp(h = px(50)))
         pw.addView(text("Get an app password", 14.5f, cAccent, true).apply {
             gravity = Gravity.CENTER; setPadding(px(12), px(14), px(12), px(6))
