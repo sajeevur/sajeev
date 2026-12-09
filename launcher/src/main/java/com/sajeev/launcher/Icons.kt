@@ -152,6 +152,7 @@ object Icons {
                glyphOv: String? = P.iconOverride(key), shapeOv: Int = P.shapeOverride(key)): Bitmap =
         try { renderStyled(c, info, key, user, px, glyphOv, shapeOv) }
         catch (e: Throwable) {
+            lastError = e.toString()
             // Never show a generic icon because styling failed: fall back to the app's real icon.
             val d = runCatching { info.getBadgedIcon(0) }.getOrElse { c.packageManager.defaultActivityIcon }
             Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888).also { b -> d.setBounds(0, 0, px, px); d.draw(Canvas(b)) }
@@ -181,6 +182,13 @@ object Icons {
         }
     }
 
+    /** Last styling failure (shown in Settings → Icons to help diagnose). */
+    @Volatile var lastError: String? = null
+
+    /** Styled icon from any drawable (used by tests). */
+    internal fun renderDrawable(c: Context, d: Drawable, px: Int, shape: Int, glyph: String?) =
+        draw(c, px, shape, glyph) { canvas, rect -> drawArt(c, canvas, rect, d) }
+
     /** A built-in glyph tile (for the icon picker). */
     fun renderGlyph(c: Context, id: String, px: Int, shape: Int = P.iconShape) = draw(c, px, shape, id) { _, _ -> }
 
@@ -202,28 +210,20 @@ object Icons {
         val path = shapePath(shape, s).apply { offset(margin, margin) }
         val fill = Paint(Paint.ANTI_ALIAS_FLAG)
 
-        if (P.iconShadow) {
-            fill.color = Color.BLACK
-            fill.setShadowLayer(px * .045f, 0f, px * .025f, 0x66000000)
-            canvas.drawPath(path, fill)
-            fill.clearShadowLayer()
-        }
 
-        // Content in a layer, then cut to the shape with an anti-aliased mask (smooth edges).
-        // Monochrome: the whole layer is greyed when it is composited.
-        val grey = if (P.iconStyle == ST_MONO)
-            Paint().apply { colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0f) }) } else null
-        val layer = canvas.saveLayer(null, grey)
-        if (glyph != null) drawGlyph(c, canvas, rect, glyph) else art(canvas, rect)
-        // Full-size anti-aliased mask: DST_IN with a bitmap covers every pixel, so everything
-        // outside the shape is cleared (drawing just the path would leave the outside untouched).
-        val mask = Bitmap.createBitmap(px, px, Bitmap.Config.ALPHA_8)
-        Canvas(mask).drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK })
-        canvas.drawBitmap(mask, 0f, 0f, Paint(Paint.FILTER_BITMAP_FLAG).apply {
-            xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
-        })
-        mask.recycle()
-        canvas.restoreToCount(layer)
+        // Draw the art into its own bitmap, then fill the shape with it (BitmapShader):
+        // nothing outside the shape is ever painted, and the edge is anti-aliased.
+        val content = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
+        val cc = Canvas(content)
+        cc.clipRect(rect)
+        if (glyph != null) drawGlyph(c, cc, rect, glyph) else art(cc, rect)
+        val shaderPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+            shader = android.graphics.BitmapShader(content, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+            if (P.iconStyle == ST_MONO) colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0f) })
+            if (P.iconShadow) setShadowLayer(px * .045f, 0f, px * .025f, 0x66000000)
+        }
+        canvas.drawPath(path, shaderPaint)
+        content.recycle()
 
         if (P.iconBorder != 0) {
             canvas.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply {
