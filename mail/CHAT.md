@@ -2867,3 +2867,25 @@ What about sent mail!
 ### Claude · 2026-12-09 17:42 UTC
 
 Adding a Sent tab. In Sent, emails will be grouped by who you sent them to rather than by sender.
+
+---
+
+### Claude · 2026-12-09 17:43 UTC
+
+There's now a Sent tab. It compiles and is pushed; I haven't tried it on a phone yet.
+
+- **Where:** the tabs are now Inbox · Sent · Spam · All mail.
+- **Grouping:** every email you sent would otherwise be "from you", so in Sent they're grouped by the person you sent them to. The toggle reads **By person / By domain**; By domain groups everyone at one company together.
+- **Opening one:** the top bar says "To: name" with their address. Reply and Reply all go to the people you wrote to.
+- **Buttons in Sent:** Delete, Lock, and Email (write to that person again). Unsubscribe, Block and Mark read are about mail you received, so they don't appear here.
+- **First time:** Sent loads the first time you open the tab, and the same scan size setting applies.
+
+If Gmail has Sent Mail hidden from mail apps, the app tells you exactly where to turn it on in Gmail settings.
+
+Say "Build" for a signed APK.
+
+---
+
+### You · 2026-12-09 17:44 UTC
+
+And once the mail sent the mail sent tab should be refreshed automatically

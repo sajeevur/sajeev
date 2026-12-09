@@ -4955,6 +4955,135 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && for i in 1 2 3 4; do git push -q -u origin ccr-0ad41868-k71xph && break; sleep $((2**i)); done; git log --oneline -2
 ```
 
+Output:
+
+```
+281 messages, 360 steps, 3 detail parts
+bbe7d07 Mail: update chat log
+bbe6c59 Mail: Sent tab, grouped by the person you wrote to
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-09 17:43 UTC
+
+There's now a Sent tab. It compiles and is pushed; I haven't tried it on a phone yet.
+
+- **Where:** the tabs are now Inbox · Sent · Spam · All mail.
+- **Grouping:** every email you sent would otherwise be "from you", so in Sent they're grouped by the person you sent them to. The toggle reads **By person / By domain**; By domain groups everyone at one company together.
+- **Opening one:** the top bar says "To: name" with their address. Reply and Reply all go to the people you wrote to.
+- **Buttons in Sent:** Delete, Lock, and Email (write to that person again). Unsubscribe, Block and Mark read are about mail you received, so they don't appear here.
+- **First time:** Sent loads the first time you open the tab, and the same scan size setting applies.
+
+If Gmail has Sent Mail hidden from mail apps, the app tells you exactly where to turn it on in Gmail settings.
+
+Say "Build" for a signed APK.
+
+
+---
+
+### You · 2026-12-09 17:44 UTC
+
+And once the mail sent the mail sent tab should be refreshed automatically
+
+<details><summary>🔧 Find send success handler</summary>
+
+```bash
+cd /home/user/sajeev/mail/app/src/main/java/com/sajeev/mail && grep -n "Imap.send" -B3 -A12 ComposeActivity.kt
+```
+
+Output:
+
+```
+455-                    if (total > MAX_ATTACH) throw TooBig()
+456-                    Imap.Attachment(f.name, contentResolver.getType(f.uri) ?: "application/octet-stream", bytes)
+457-                }
+458:                Imap.send(this, t, c, b, subj, text, html, inReplyTo, references, att)
+459-            }, { e -> if (e is TooBig) tooBig() else toast(Imap.explain(e)) }) {
+460-                sent = true
+461-                if (ownsDraft) Drafts.clear(this)
+462-                toast("Sent"); finish()
+463-            }
+464-        }
+465-        if (subj.isEmpty()) confirm("Send without a subject?", "", "Send") { go() } else go()
+466-    }
+467-
+468-    private class TooBig : Exception()
+469-    private fun tooBig() = showError("Attachments are too big. Gmail takes up to 25 MB in total. Remove some and try again.")
+470-
+```
+
+</details>
+<details><summary>🔧 Auto-refresh Sent after sending; compile</summary>
+
+```bash
+python3 - <<'EOF'
+def edit(p, pairs):
+    s=open(p).read()
+    for a,b in pairs:
+        assert s.count(a)==1,(p,a[:70],s.count(a)); s=s.replace(a,b)
+    open(p,'w').write(s)
+edit('ComposeActivity.kt',[
+('''                sent = true
+                if (ownsDraft) Drafts.clear(this)
+                toast("Sent"); finish()''','''                sent = true
+                if (ownsDraft) Drafts.clear(this)
+                Mailbox.refreshSoon(applicationContext, "sent")   // the Sent tab shows it without a manual refresh
+                toast("Sent"); finish()'''),
+])
+edit('Mailbox.kt',[
+('''    /** Drop what's in memory (switching account). */''','''    /** Told when a folder's cache was updated in the background (the main screen redraws its list). */
+    @Volatile var onUpdated: ((String) -> Unit)? = null
+
+    /**
+     * Fetches [folder]'s new emails in the background a few seconds from now (Gmail files a sent email in Sent
+     * right after sending), then tells [onUpdated]. Failures are silent: the next refresh catches up.
+     */
+    fun refreshSoon(c: Context, folder: String, delayMs: Long = 3000) {
+        val app = c.applicationContext
+        BaseActivity.main.postDelayed({
+            BaseActivity.worker.execute {
+                if (BaseActivity.switching || cache(app, folder).updated == 0L) return@execute   // never loaded: it loads when opened
+                if (runCatching { Imap.sync(app, folder) { } }.isSuccess) BaseActivity.main.post { onUpdated?.invoke(folder) }
+            }
+        }, delayMs)
+    }
+
+    /** Drop what's in memory (switching account). */'''),
+])
+edit('MainActivity.kt',[
+('''        placeFab()
+        refresh()''','''        placeFab()
+        refresh()
+        // A folder fetched in the background (e.g. Sent after sending): show it straight away.
+        Mailbox.onUpdated = { f -> if (f == folder && !isDestroyed) { if (syncing) Unit else whenIdle { refresh(keepPlace = true) } } }'''),
+('''    override fun onPause() { super.onPause(); main.removeCallbacks(autoTick) }''','''    override fun onPause() { super.onPause(); main.removeCallbacks(autoTick); Mailbox.onUpdated = null }'''),
+])
+EOF
+cd /home/user/sajeev/mail && timeout 600 gradle :app:assembleRelease -q --console=plain -Pkotlin.compiler.execution.strategy=in-process 2>&1 | grep -v 'Picked up\|^w:' | head
+```
+
+Output:
+
+```
+(Bash completed with no output)
+```
+
+</details>
+<details><summary>🔧 Commit, update chat log, push</summary>
+
+```bash
+cd /home/user/sajeev && git add mail/app && git commit -q -m "Mail: Sent tab updates by itself after sending
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && python3 /tmp/claude-0/s/835631861002/scratchpad/tools/chat2md.py /root/.claude/projects/-home-user-sajeev/f9980611-3be7-5afc-bf66-a85d6ba6f286.jsonl mail/CHAT.md && ! grep -rqF -f /tmp/claude-0/s/835631861002/scratchpad/tools/secrets.nonempty mail/CHAT.md mail/chat && git add mail/CHAT.md mail/chat && git commit -q -m "Mail: update chat log
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && for i in 1 2 3 4; do git push -q -u origin ccr-0ad41868-k71xph && break; sleep $((2**i)); done; git log --oneline -2
+```
+
 </details>
 
 ---
