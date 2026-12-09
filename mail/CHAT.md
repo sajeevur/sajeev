@@ -2835,3 +2835,35 @@ Say "Build" for a signed APK.
 ### You · 2026-12-09 17:32 UTC
 
 Build
+
+---
+
+### Claude · 2026-12-09 17:33 UTC
+
+Here's Mail 1.37. It's signed with your usual key, so it installs over 1.33 without uninstalling. I haven't run it on a phone.
+
+**New since 1.33:**
+- **Action buttons:** they're one fixed size on every screen, in one fixed order, with Delete always furthest from your thumb. The row slides sideways if they don't all fit.
+- **Hand guess:** it no longer flips back and forth, so buttons stay put.
+- **To / Cc:** they show your real email address instead of "You".
+- **Fixes from the review:**
+  - Attachments are kept separate per account.
+  - "Original layout" only appears when it would change something.
+  - The no-screen-lock message is no longer hidden behind the next screen.
+  - Compose shows the full From address.
+  - The sign-in screen has a back arrow.
+  - Archive, mark read and delete on the sender page now show a confirmation.
+
+The chat log on GitHub is updated.
+
+---
+
+### You · 2026-12-09 17:42 UTC
+
+What about sent mail!
+
+---
+
+### Claude · 2026-12-09 17:42 UTC
+
+Adding a Sent tab. In Sent, emails will be grouped by who you sent them to rather than by sender.

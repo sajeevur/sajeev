@@ -4773,6 +4773,188 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && for i in 1 2 3 4; do git push -q -u origin ccr-0ad41868-k71xph && break; sleep $((2**i)); done; git log --oneline -1
 ```
 
+Output:
+
+```
+278 messages, 357 steps, 3 detail parts
+58c3595 Mail: update chat log
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-09 17:33 UTC
+
+Here's Mail 1.37. It's signed with your usual key, so it installs over 1.33 without uninstalling. I haven't run it on a phone.
+
+**New since 1.33:**
+- **Action buttons:** they're one fixed size on every screen, in one fixed order, with Delete always furthest from your thumb. The row slides sideways if they don't all fit.
+- **Hand guess:** it no longer flips back and forth, so buttons stay put.
+- **To / Cc:** they show your real email address instead of "You".
+- **Fixes from the review:**
+  - Attachments are kept separate per account.
+  - "Original layout" only appears when it would change something.
+  - The no-screen-lock message is no longer hidden behind the next screen.
+  - Compose shows the full From address.
+  - The sign-in screen has a back arrow.
+  - Archive, mark read and delete on the sender page now show a confirmation.
+
+The chat log on GitHub is updated.
+
+
+---
+
+### You · 2026-12-09 17:42 UTC
+
+What about sent mail!
+
+
+---
+
+### Claude · 2026-12-09 17:42 UTC
+
+Adding a Sent tab. In Sent, emails will be grouped by who you sent them to rather than by sender.
+
+<details><summary>🔧 Find folder-specific code</summary>
+
+```bash
+cd /home/user/sajeev/mail/app/src/main/java/com/sajeev/mail && grep -n "FOLDERS\|\"spam\"\|\"inbox\"" *.kt | grep -v "^Imap.kt:6[4-9]\|^Imap.kt:7" | head -40
+```
+
+Output:
+
+```
+Actions.kt:57:            val uids = Imap.uidsFor(this, "inbox", groups.map { it.key }, byDomain)
+Contacts.kt:35:        for ((k, _) in Mailbox.FOLDERS) for ((addr, list) in Mailbox.cache(c, k).mails.values.groupBy { it.addr }) {
+Imap.kt:83:        val label = when (key) { "spam" -> "Spam"; "sent" -> "Sent Mail"; "trash" -> "Trash"; else -> "All Mail" }
+Imap.kt:202:                progress("Checking ${Mailbox.FOLDERS.first { it.first == key }.second}…")
+Imap.kt:225:        if (key == "inbox") {
+Imap.kt:336:        withFolder(c, "inbox", Folder.READ_WRITE) { f ->
+Imap.kt:343:        Mailbox.remove(c, "inbox", uids)
+Imap.kt:348:        withFolder(c, "spam", Folder.READ_WRITE) { f ->
+Imap.kt:352:        Mailbox.remove(c, "spam", uids)
+Mailbox.kt:25:    val FOLDERS = listOf("inbox" to "Inbox", "spam" to "Spam", "all" to "All mail")
+Mailbox.kt:89:        for (f in FOLDERS + ("sent" to "")) file(c, f.first).delete()
+MainActivity.kt:18:    private var folder = "inbox"
+MainActivity.kt:202:        for ((k, label) in Mailbox.FOLDERS) {
+MainActivity.kt:300:            folder == "spam" -> Empty(R.drawable.ic_check_circle, cGreen, "No spam", "Your Spam folder is empty")
+MainActivity.kt:301:            folder == "inbox" -> Empty(R.drawable.ic_check_circle, cGreen, "Inbox is clear", "You're all caught up")
+MainActivity.kt:319:        if (folder == "inbox") acts += Act(R.drawable.ic_archive, "Archive", cAccent) { archiveGroups(sel, byDomain, done) }
+MainActivity.kt:320:        if (folder == "spam") acts += Act(R.drawable.ic_inbox, "Not spam", cAccent) { notSpamGroups(sel, done) }
+MainActivity.kt:528:        for (f in listOf("inbox", "all", "spam")) for (m in Mailbox.cache(this, f).mails.values)
+ReadActivity.kt:29:        val folder = intent.getStringExtra("folder") ?: "inbox"
+ReadActivity.kt:183:        if (folder == "inbox") acts += Act(R.drawable.ic_archive, "Archive", cAccent) {
+ReadActivity.kt:186:        if (folder == "spam") acts += Act(R.drawable.ic_inbox, "Not spam", cAccent) {
+SenderActivity.kt:29:        folder = intent.getStringExtra("folder") ?: "inbox"
+SenderActivity.kt:133:        if (folder == "inbox") acts += Act(R.drawable.ic_archive, "Archive", cAccent) { archiveGroups(gs, byDomain, after) }
+SenderActivity.kt:134:        if (folder == "spam") acts += Act(R.drawable.ic_inbox, "Not spam", cAccent) { notSpamGroups(gs, after) }
+SenderActivity.kt:169:        if (folder == "inbox") p.item("Archive", R.drawable.ic_archive) { busy("Archiving…", { Imap.archive(this, listOf(m.uid)) }) { toast("Archived"); load() } }
+```
+
+</details>
+<details><summary>🔧 Add Sent tab grouped by recipient; compile</summary>
+
+```bash
+python3 - <<'EOF'
+def edit(p, pairs):
+    s=open(p).read()
+    for a,b in pairs:
+        assert s.count(a)==1,(p,a[:70],s.count(a)); s=s.replace(a,b)
+    open(p,'w').write(s)
+edit('Mailbox.kt',[
+('''    val FOLDERS = listOf("inbox" to "Inbox", "spam" to "Spam", "all" to "All mail")''',
+'''    /** Folders shown as tabs. In Sent, emails are grouped by the person you sent them to. */
+    val FOLDERS = listOf("inbox" to "Inbox", "sent" to "Sent", "spam" to "Spam", "all" to "All mail")'''),
+('''        for (f in FOLDERS + ("sent" to "")) file(c, f.first).delete()''','''        for (f in FOLDERS) file(c, f.first).delete()'''),
+])
+edit('Imap.kt',[
+('''    private fun toMail(f: IMAPFolder, m: Message): Mail {
+        val a = runCatching { m.from }.getOrNull()?.firstOrNull()''','''    /** Who an email is grouped under: the sender, or in Sent the (first) person it went to. */
+    private fun who(m: Message, sent: Boolean): Address? = runCatching {
+        if (!sent) m.from?.firstOrNull()
+        else (m.getRecipients(Message.RecipientType.TO) ?: m.getRecipients(Message.RecipientType.CC)
+            ?: m.getRecipients(Message.RecipientType.BCC))?.firstOrNull()
+    }.getOrNull()
+
+    private fun toMail(f: IMAPFolder, m: Message, sent: Boolean): Mail {
+        val a = who(m, sent)'''),
+('''    private fun download(f: IMAPFolder, msgs: List<Message>, into: MutableMap<Long, Mail>, progress: (String) -> Unit) {''',
+'''    private fun download(f: IMAPFolder, msgs: List<Message>, into: MutableMap<Long, Mail>, sent: Boolean, progress: (String) -> Unit) {'''),
+('''            for (m in arr) runCatching { toMail(f, m) }.getOrNull()?.let { into[it.uid] = it }''',
+'''            for (m in arr) runCatching { toMail(f, m, sent) }.getOrNull()?.let { into[it.uid] = it }'''),
+('''                    download(f, msgs, next, progress)''','''                    download(f, msgs, next, key == "sent", progress)'''),
+('''                download(f, todo, next, progress)''','''                download(f, todo, next, key == "sent", progress)'''),
+('''            val found = f.search(FromStringTerm(groupKey))
+            if (found.isEmpty()) return@withFolder''','''            val found = f.search(term(key, groupKey))
+            if (found.isEmpty()) return@withFolder'''),
+('''            download(f, missing, got) { }''','''            download(f, missing, got, key == "sent") { }'''),
+('''                val terms: Array<SearchTerm> = chunk.map { FromStringTerm(it) }.toTypedArray()''',
+'''                val terms: Array<SearchTerm> = chunk.map { term(key, it) }.toTypedArray()'''),
+('''                    val addr = ((runCatching { m.from }.getOrNull()?.firstOrNull() as? InternetAddress)?.address ?: continue).lowercase()''',
+'''                    val addr = ((who(m, key == "sent") as? InternetAddress)?.address ?: continue).lowercase()'''),
+('''    private fun messages(f: IMAPFolder, uids: List<Long>) =''','''    /** Server search for one sender (or, in Sent, recipient) / domain. */
+    private fun term(key: String, who: String): SearchTerm =
+        if (key == "sent") javax.mail.search.RecipientStringTerm(Message.RecipientType.TO, who) else FromStringTerm(who)
+
+    private fun messages(f: IMAPFolder, uids: List<Long>) ='''),
+('''                        val from = (runCatching { it.from }.getOrNull()?.firstOrNull() as? InternetAddress)?.address?.lowercase() ?: ""''',
+'''                        val from = (who(it, key == "sent") as? InternetAddress)?.address?.lowercase() ?: ""'''),
+])
+edit('MainActivity.kt',[
+('''        for ((label, domain) in listOf("By sender" to false, "By domain" to true)) {''',
+'''        for ((label, domain) in listOf((if (folder == "sent") "By person" else "By sender") to false, "By domain" to true)) {'''),
+('''            folder == "spam" -> Empty(''','''            folder == "sent" -> Empty(R.drawable.ic_send, cAccent, "No sent emails", "Emails you send show up here")
+            folder == "spam" -> Empty('''),
+('''        acts += Act(R.drawable.ic_unsub, "Unsub", cAccent) { unsubscribeGroups(folder, sel, byDomain, done) }
+        acts += Act(R.drawable.ic_block, "Block", cRed) { blockGroups(folder, sel, byDomain, done) }
+        acts += Act(R.drawable.ic_done, "Read", cAccent) { readGroups(folder, sel, done) }''','''        // Unsubscribe / Block / Read are about mail you received, so not in Sent.
+        if (folder != "sent") {
+            acts += Act(R.drawable.ic_unsub, "Unsub", cAccent) { unsubscribeGroups(folder, sel, byDomain, done) }
+            acts += Act(R.drawable.ic_block, "Block", cRed) { blockGroups(folder, sel, byDomain, done) }
+            acts += Act(R.drawable.ic_done, "Read", cAccent) { readGroups(folder, sel, done) }
+        }
+        if (folder == "sent" && sel.size == 1 && '@' in sel[0].key) acts += Act(R.drawable.ic_mail, "Email", cAccent) { ComposeActivity.open(this, to = sel[0].key) }'''),
+('''        for (f in listOf("inbox", "all", "spam")) for (m in''','''        for (f in listOf("inbox", "sent", "all", "spam")) for (m in'''),
+('''        val sel = selectedGroups()
+        selText.text = "${plural(sel.size, if (byDomain) "domain" else "sender")}''','''        val sel = selectedGroups()
+        selText.text = "${plural(sel.size, if (byDomain) "domain" else if (folder == "sent") "person" else "sender")}'''),
+])
+edit('SenderActivity.kt',[
+('''        if (mails.any { it.unsub.isNotEmpty() }) acts +=''','''        if (folder != "sent" && mails.any { it.unsub.isNotEmpty() }) acts +='''),
+('''        if (!senderLocked) acts += Act(R.drawable.ic_block, "Block", cRed)''','''        if (!senderLocked && folder != "sent") acts += Act(R.drawable.ic_block, "Block", cRed)'''),
+])
+edit('ReadActivity.kt',[
+('''        headerTitle(m.name.ifBlank { m.addr }, m.addr)''','''        // In Sent, the header names who it went to.
+        headerTitle((if (folder == "sent") "To: " else "") + m.name.ifBlank { m.addr }, m.addr)'''),
+])
+EOF
+cd /home/user/sajeev/mail && timeout 600 gradle :app:assembleRelease -q --console=plain -Pkotlin.compiler.execution.strategy=in-process 2>&1 | grep -v 'Picked up\|^w:' | head
+```
+
+Output:
+
+```
+(Bash completed with no output)
+```
+
+</details>
+<details><summary>🔧 Commit, update chat log, push</summary>
+
+```bash
+cd /home/user/sajeev && git add mail/app && git commit -q -m "Mail: Sent tab, grouped by the person you wrote to
+
+Sent mail is listed like the other folders but grouped by recipient (or their
+domain), with Delete, Lock and Email; Unsubscribe / Block / Read don't apply.
+Server searches and lock checks use the recipient in Sent.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && python3 /tmp/claude-0/s/835631861002/scratchpad/tools/chat2md.py /root/.claude/projects/-home-user-sajeev/f9980611-3be7-5afc-bf66-a85d6ba6f286.jsonl mail/CHAT.md && ! grep -rqF -f /tmp/claude-0/s/835631861002/scratchpad/tools/secrets.nonempty mail/CHAT.md mail/chat && git add mail/CHAT.md mail/chat && git commit -q -m "Mail: update chat log
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && for i in 1 2 3 4; do git push -q -u origin ccr-0ad41868-k71xph && break; sleep $((2**i)); done; git log --oneline -2
+```
+
 </details>
 
 ---
