@@ -302,9 +302,6 @@ class HomeActivity : Activity() {
             clipToPadding = false
             itemAnimator = null
             isVerticalScrollBarEnabled = false
-            // Rows fade out softly at the edges instead of being cut by a hard line.
-            isVerticalFadingEdgeEnabled = true
-            setFadingEdgeLength(dp(36))
             addOnScrollListener(object : RecyclerView.OnScrollListener() {
                 override fun onScrollStateChanged(rv: RecyclerView, st: Int) {
                     if (st == RecyclerView.SCROLL_STATE_DRAGGING) { Ui.hideKeyboard(search); search.clearFocus() }
@@ -320,8 +317,15 @@ class HomeActivity : Activity() {
         }
         setupRail()
 
+        // Rows fade out softly at the top/bottom edge (only where there is more to scroll).
+        val fade = FadeFrame(this, Ui.dpf(this, 40f),
+            canUp = { drawerRv.canScrollVertically(-1) }, canDown = { drawerRv.canScrollVertically(1) })
+        fade.addView(drawerRv, FrameLayout.LayoutParams(-1, -1))
+        drawerRv.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) = fade.invalidate()
+        })
         listBox = FrameLayout(this).apply {
-            addView(drawerRv, FrameLayout.LayoutParams(-1, -1))
+            addView(fade, FrameLayout.LayoutParams(-1, -1))
             addView(rail, FrameLayout.LayoutParams(dp(26), -2, Gravity.END or Gravity.CENTER_VERTICAL))
             addView(bubble, FrameLayout.LayoutParams(dp(72), dp(72), Gravity.END).apply { marginEnd = dp(52) })
         }
