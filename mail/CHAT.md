@@ -2046,3 +2046,26 @@ In dark mode entire screen should be dark. That count background and foreground 
 ### Claude · 2026-12-09 13:23 UTC
 
 Dark mode changes compile. Committing, updating the chat log, and pushing now.
+
+---
+
+### Claude · 2026-12-09 13:23 UTC
+
+Dark mode is fixed so the whole screen stays dark:
+
+- **Top bar:** now dark grey in dark mode instead of bright blue, and the status bar matches. Light mode keeps the blue bar.
+- **Counts:** the number badge sits on a slightly lighter navy pill with light-blue numbers, and "2 new" uses the same light blue, so both are easy to read.
+- **Blue text and icons** use a softer light blue in dark mode: the selected tab, links, action labels and popup buttons.
+- **Buttons** (Compose, "By sender", popup buttons) use a slightly brighter blue so the white text stands out.
+- **Address chips in Compose** had light grey backgrounds with light text in dark mode, which was hard to read. They're now dark.
+- **Opened emails** are now darkened too, the way Gmail does it. A few emails with unusual colours may look a bit off.
+
+It compiles, but I haven't seen it on a phone. It's pushed and the chat log on GitHub is updated. Say **Build** for a signed APK with the sign-in screen, copy-on-tap and dark mode changes.
+
+---
+
+### You · 2026-12-09 13:23 UTC
+
+In darkmod it should be pure dark..(depends upon the display)
+Each modal and popup must have a border.
+Load images automatically only with wifi - confirm
