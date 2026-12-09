@@ -36,6 +36,23 @@ object Mailbox {
 
     @Synchronized fun cache(c: Context, key: String): Cache = caches.getOrPut(Accounts.sfx(c) + "|" + key) { load(c, key) }
 
+    /** Told when a folder's cache was updated in the background (the main screen redraws its list). */
+    @Volatile var onUpdated: ((String) -> Unit)? = null
+
+    /**
+     * Fetches [folder]'s new emails in the background a few seconds from now (Gmail files a sent email in Sent
+     * right after sending), then tells [onUpdated]. Failures are silent: the next refresh catches up.
+     */
+    fun refreshSoon(c: Context, folder: String, delayMs: Long = 3000) {
+        val app = c.applicationContext
+        BaseActivity.main.postDelayed({
+            BaseActivity.worker.execute {
+                if (BaseActivity.switching || cache(app, folder).updated == 0L) return@execute   // never loaded: it loads when opened
+                if (runCatching { Imap.sync(app, folder) { } }.isSuccess) BaseActivity.main.post { onUpdated?.invoke(folder) }
+            }
+        }, delayMs)
+    }
+
     /** Drop what's in memory (switching account). */
     @Synchronized fun forget() { caches.clear() }
 

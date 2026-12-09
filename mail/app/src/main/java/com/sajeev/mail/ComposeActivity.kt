@@ -459,6 +459,7 @@ class ComposeActivity : BaseActivity() {
             }, { e -> if (e is TooBig) tooBig() else toast(Imap.explain(e)) }) {
                 sent = true
                 if (ownsDraft) Drafts.clear(this)
+                Mailbox.refreshSoon(applicationContext, "sent")   // the Sent tab shows it without a manual refresh
                 toast("Sent"); finish()
             }
         }

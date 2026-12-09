@@ -184,6 +184,8 @@ class MainActivity : BaseActivity() {
         if (!::list.isInitialized) return
         placeFab()
         refresh()
+        // A folder fetched in the background (e.g. Sent after sending): show it straight away.
+        Mailbox.onUpdated = { f -> if (f == folder && !isDestroyed) { if (syncing) Unit else whenIdle { refresh(keepPlace = true) } } }
         // Coming back to the app: fetch only if the last fetch was over 10 minutes ago.
         firstResume = false
         main.removeCallbacks(autoTick); main.postDelayed(autoTick, 15_000)
@@ -360,7 +362,7 @@ class MainActivity : BaseActivity() {
         override fun run() { autoSync(); main.postDelayed(this, 15_000) }
     }
 
-    override fun onPause() { super.onPause(); main.removeCallbacks(autoTick) }
+    override fun onPause() { super.onPause(); main.removeCallbacks(autoTick); Mailbox.onUpdated = null }
 
     /** A failed refresh, as a modal. Hidden-folder problems get a button to Gmail's label settings. */
     private fun showSyncError(err: String) {
