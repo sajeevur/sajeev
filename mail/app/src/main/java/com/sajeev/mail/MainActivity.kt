@@ -95,7 +95,7 @@ class MainActivity : BaseActivity() {
                     val open = { startActivity(Intent(this@MainActivity, SenderActivity::class.java)
                         .putExtra("folder", folder).putExtra("key", g.key).putExtra("byDomain", byDomain)) }
                     // A locked sender opens only after fingerprint / screen lock.
-                    if (Mailbox.groupLocked(lockedSenders, g.key)) authenticate("Open ${g.label}") { open() } else open()
+                    if (hasLocks(g)) authenticate("Open ${g.label}") { open() } else open()
                 }
             }
             setOnItemLongClickListener { _, _, pos, _ -> toggle(shown[pos].key); true }
@@ -253,6 +253,11 @@ class MainActivity : BaseActivity() {
     private var groupedBy = ""
     private var grouped = listOf<Group>()
     private var lockedSenders = emptySet<String>()
+    private var lockedIds = emptySet<String>()
+
+    /** The sender / domain is locked, or has a locked email (or, by domain, a locked sender) in it. */
+    private fun hasLocks(g: Group) = Mailbox.groupLocked(lockedSenders, g.key) ||
+        (lockedSenders.isNotEmpty() || lockedIds.isNotEmpty()) && g.mails.any { it.msgId in lockedIds || Mailbox.isSenderLocked(lockedSenders, it.addr) }
 
     /** [keepPlace]: after a silent refresh, keep the sender you were looking at in the same spot. */
     private fun refresh(keepPlace: Boolean = false) {
@@ -265,7 +270,7 @@ class MainActivity : BaseActivity() {
             grouped = Mailbox.groups(mailsNow.values, byDomain); groupedFrom = mailsNow; groupedBy = "$folder|$byDomain"
         }
         var groups = grouped
-        lockedSenders = Mailbox.lockedSenders(this)
+        lockedSenders = Mailbox.lockedSenders(this); lockedIds = Mailbox.locked(this)
         if (query.isNotEmpty()) groups = groups.filter { g ->
             g.key.contains(query) || g.label.lowercase().contains(query) || g.sub.lowercase().contains(query) ||
                 g.mails.any { it.subject.lowercase().contains(query) || it.name.lowercase().contains(query) }
@@ -536,7 +541,7 @@ class MainActivity : BaseActivity() {
             h.name.text = g.label
             h.name.typeface = if (g.unread > 0) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
             h.date.text = fmtDate(g.latest.date)
-            h.lock.visibility = if (Mailbox.groupLocked(lockedSenders, g.key)) View.VISIBLE else View.GONE
+            h.lock.visibility = if (hasLocks(g)) View.VISIBLE else View.GONE
             h.sub.text = g.sub
             h.subject.text = g.latest.subject.ifBlank { "(no subject)" }
             h.subject.setTextColor(if (g.unread > 0) cText else cSub)

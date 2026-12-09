@@ -281,14 +281,18 @@ open class BaseActivity : Activity() {
     private var pendingAuth: Pair<() -> Unit, () -> Unit>? = null
 
     /**
-     * Asks for the phone's fingerprint, face or screen lock (PIN / pattern / password) before [ok]. One success
-     * covers the next 2 minutes in the whole app. Phones with no screen lock set have nothing to check: [ok] runs.
+     * Asks for the phone's fingerprint, face or screen lock (PIN / pattern / password) before [ok]. A success
+     * covers only the next few seconds (so one tap doesn't ask twice, e.g. list → email); every new open,
+     * unlock or delete asks again. Phones with no screen lock have nothing to check against: say so, then [ok].
      */
     fun authenticate(reason: String, fail: () -> Unit = {}, ok: () -> Unit) {
         if (System.currentTimeMillis() < authUntil) { ok(); return }
         val km = getSystemService(android.app.KeyguardManager::class.java)
-        if (km == null || !km.isDeviceSecure) { ok(); return }
-        val passed = { authUntil = System.currentTimeMillis() + 120_000; ok() }
+        if (km == null || !km.isDeviceSecure) {
+            if (!noLockWarned) { noLockWarned = true; showError("This phone has no screen lock. Set a PIN, pattern or fingerprint in Android Settings → Security so locked emails ask for it.") }
+            ok(); return
+        }
+        val passed = { authUntil = System.currentTimeMillis() + 15_000; ok() }
         if (Build.VERSION.SDK_INT >= 29) {
             val b = android.hardware.biometrics.BiometricPrompt.Builder(this).setTitle("Confirm it's you").setSubtitle(reason)
             if (Build.VERSION.SDK_INT >= 30) b.setAllowedAuthenticators(
@@ -361,6 +365,7 @@ open class BaseActivity : Activity() {
         @Volatile private var lastTouch = 0L
         /** Until when the last fingerprint / screen-lock check counts. */
         private var authUntil = 0L
+        private var noLockWarned = false
 
         fun fmtDate(t: Long): String {
             if (t <= 0) return ""

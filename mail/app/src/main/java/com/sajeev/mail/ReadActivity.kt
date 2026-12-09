@@ -184,6 +184,14 @@ class ReadActivity : BaseActivity() {
         root.addView(View(this).apply { setBackgroundColor(cLine) }, lp(h = 1))
         root.addView(actionRow(acts))
 
+        // Known to be locked already: ask before downloading anything.
+        if (Mailbox.isLocked(this, m.msgId) || senderLocked()) {
+            authPending = true
+            authenticate("Open a locked email", fail = { finish() }) {
+                authPending = false; authedOpen = true
+                waiting?.let { waiting = null; showBody(it) }
+            }
+        }
         showBody = { b ->
             progress.visibility = View.GONE
             top.addView(addressBlock(m, b), 2, lp(t = 8))
@@ -205,11 +213,15 @@ class ReadActivity : BaseActivity() {
             body = b
             lockChip.visibility = if (locked() || senderLocked()) View.VISIBLE else View.GONE
             // A locked email opens only after fingerprint / screen lock.
-            if (locked() || senderLocked()) authenticate("Open a locked email", fail = { finish() }) { showBody(b) } else showBody(b)
+            if (authPending) waiting = b
+            else if ((locked() || senderLocked()) && !authedOpen) authenticate("Open a locked email", fail = { finish() }) { showBody(b) } else showBody(b)
         }
     }
 
     private lateinit var showBody: (Imap.Body) -> Unit
+    private var authedOpen = false
+    private var authPending = false
+    private var waiting: Imap.Body? = null
 
 
     // ---- addresses (tap to copy / write) ----
