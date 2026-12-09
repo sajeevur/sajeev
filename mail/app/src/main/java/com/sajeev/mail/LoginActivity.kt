@@ -19,60 +19,64 @@ class LoginActivity : BaseActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        headerTitle("Mail", "Sign in to Gmail")
-
-        val scroll = ScrollView(this)
-        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(px(16), px(16), px(16), px(24)) }
+        // Clean welcome screen: the app icon and name, one big Google button; the app password is tucked away.
+        header.setBackgroundColor(cBg)
+        @Suppress("DEPRECATION") run {
+            window.statusBarColor = cBg
+            if (!dark) window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+        }
+        val scroll = ScrollView(this).apply { isFillViewport = true }
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(px(28), px(8), px(28), px(28))
+        }
         scroll.addView(col)
         root.addView(scroll, lp(h = 0, weight = 1f))
 
-        fun card(bg: Int = cCard) = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; background = round(bg, 16); setPadding(px(16), px(16), px(16), px(16))
-        }
+        col.addView(View(this), lp(h = 0, weight = 1f))
+        val logo = android.widget.FrameLayout(this).apply { background = round(Color.WHITE, 30); elevation = px(10).toFloat() }
+        logo.addView(android.widget.ImageView(this).apply { setImageResource(R.drawable.ic_launcher_foreground) },
+            android.widget.FrameLayout.LayoutParams(-1, -1))
+        col.addView(logo, lp(px(112), px(112)))
+        col.addView(text("Mail", 32f, cText, true).apply { gravity = Gravity.CENTER }, lp(-2, -2, t = 24))
+        col.addView(text("Sign in with your Gmail account", 16f, cSub).apply { gravity = Gravity.CENTER }, lp(-2, -2, t = 6))
+        col.addView(View(this), lp(h = 0, weight = 1f))
 
-        // ---- Sign in with Google ----
-        val g = card()
-        col.addView(g)
-        g.addView(text("Sign in with Google", 18f, cText, true), lp(b = 4))
-        g.addView(text("Pick your account on Google's page and tap Allow.", 14f, cSub), lp(b = 16))
-
-        googleBtn = pill("Continue with Google", cAccent, Color.WHITE) { startGoogle() }
-        g.addView(googleBtn, lp())
-        g.addView(text("If Google says it hasn't verified the app, tap Advanced → Go to Mail.", 12.5f, cSub), lp(t = 12))
+        googleBtn = pill("Continue with Google", cAccent, Color.WHITE) { startGoogle() }.apply { textSize = 16.5f }
+        col.addView(googleBtn, lp(h = px(54), t = 24))
 
         // ---- App password (fallback, hidden until asked for) ----
-        val toggle = text("Use an app password instead ▾", 14f, cAccent, true).apply {
-            gravity = Gravity.CENTER; setPadding(px(8), px(18), px(8), px(10))
+        val toggle = text("Use an app password", 15f, cAccent, true).apply {
+            gravity = Gravity.CENTER; setPadding(px(16), px(14), px(16), px(14)); background = ripple()
         }
-        col.addView(toggle)
-        val pw = card()
-        pw.visibility = View.GONE
-        col.addView(pw)
+        col.addView(toggle, lp(-2, -2, t = 8))
+        val pw = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; background = round(cCard, 20, cLine); setPadding(px(16), px(16), px(16), px(12))
+            visibility = View.GONE
+        }
+        col.addView(pw, lp(t = 4))
         toggle.setOnClickListener {
             val show = pw.visibility != View.VISIBLE
             pw.visibility = if (show) View.VISIBLE else View.GONE
-            toggle.text = if (show) "Use an app password instead ▴" else "Use an app password instead ▾"
+            if (show) scroll.post { scroll.smoothScrollTo(0, pw.bottom) }
         }
 
         fun field(hint: String, type: Int) = EditText(this).apply {
             // setSingleLine() first: called after inputType it drops the password masking.
             setSingleLine(); this.hint = hint; inputType = type; textSize = 16f; setTextColor(cText); setHintTextColor(cSub)
-            background = round(cBg, 10, cLine); setPadding(px(12), px(12), px(12), px(12))
+            background = round(cBg, 14, cLine); setPadding(px(16), px(14), px(16), px(14))
         }
-        val email = field("you@gmail.com", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS)
+        val email = field("Gmail address", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS)
         val pass = field("16-letter app password", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
         Account.email(this)?.let { email.setText(it) }
 
-        pw.addView(text("16 letters from Google's App passwords page, not your normal password.", 13.5f, cSub), lp(b = 12))
-        pw.addView(text("Gmail address", 13f, cSub, true), lp(b = 6))
-        pw.addView(email, lp(b = 14))
-        pw.addView(text("App password", 13f, cSub, true), lp(b = 6))
-        pw.addView(pass, lp(b = 16))
-        val signIn = pill("Sign in with app password", cBlueSoft, cAccent) {}
-        pw.addView(signIn, lp(b = 10))
-        pw.addView(pill("Open App passwords page", cBlueSoft, cAccent) {
-            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://myaccount.google.com/apppasswords")))
-        }, lp())
+        pw.addView(email, lp(b = 10))
+        pw.addView(pass, lp(b = 14))
+        val signIn = pill("Sign in", cAccent, Color.WHITE) {}
+        pw.addView(signIn, lp(h = px(50)))
+        pw.addView(text("Get an app password", 14.5f, cAccent, true).apply {
+            gravity = Gravity.CENTER; setPadding(px(12), px(14), px(12), px(6))
+            setOnClickListener { runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://myaccount.google.com/apppasswords"))) } }
+        }, lp(-2, -2).apply { gravity = Gravity.CENTER_HORIZONTAL })
         signIn.setOnClickListener {
             val e = email.text.toString().trim().lowercase()
             val p = pass.text.toString().replace(" ", "")
@@ -88,7 +92,7 @@ class LoginActivity : BaseActivity() {
             }
             signIn.isEnabled = false; signIn.text = "Signing in…"
             bg({ Imap.test(e, p) }, { x ->
-                signIn.isEnabled = true; signIn.text = "Sign in with app password"; err(Imap.explain(x))
+                signIn.isEnabled = true; signIn.text = "Sign in"; err(Imap.explain(x))
             }) {
                 if (Account.email(this) != e) Mailbox.clearAll(this)
                 Imap.disconnect()
