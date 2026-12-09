@@ -40,6 +40,38 @@ class IconsTest {
         }
     }
 
+    /** Draws a red dot at the centre of its bounds on a white field: shows where a layer was placed. */
+    private class Dot : android.graphics.drawable.Drawable() {
+        override fun draw(cv: android.graphics.Canvas) {
+            val b = bounds
+            cv.drawRect(android.graphics.RectF(b), android.graphics.Paint().apply { color = Color.WHITE })
+            cv.drawCircle(b.exactCenterX(), b.exactCenterY(), b.width() / 12f, android.graphics.Paint().apply { color = Color.RED })
+        }
+        override fun setAlpha(a: Int) {}
+        override fun setColorFilter(f: android.graphics.ColorFilter?) {}
+        @Deprecated("") override fun getOpacity() = android.graphics.PixelFormat.OPAQUE
+    }
+
+    /** Artwork in either layer must stay centred, with or without shadow/padding. */
+    @Test fun layersStayCentred() {
+        P.init(c)
+        P.iconStyle = 0; P.iconBorder = 0
+        val px = 192
+        for (shadow in listOf(false, true)) for (pad in listOf(0, 10)) for (inBg in listOf(true, false)) {
+            P.iconShadow = shadow; P.iconPad = pad
+            val d = if (inBg) AdaptiveIconDrawable(Dot(), ColorDrawable(0)) else AdaptiveIconDrawable(ColorDrawable(Color.WHITE), Dot())
+            val b = Icons.renderDrawable(c, d, px, 3, null)
+            save(b, "centre_s${shadow}_p${pad}_${if (inBg) "bg" else "fg"}")
+            val what = "shadow=$shadow pad=$pad layer=${if (inBg) "background" else "foreground"}"
+            assertTrue("dot not at centre ($what): ${Integer.toHexString(b.getPixel(px / 2, px / 2))}", b.getPixel(px / 2, px / 2) == Color.RED)
+            // Symmetric: red reaches the same distance left/right and up/down of centre.
+            fun reach(dx: Int, dy: Int): Int { var n = 0; while (b.getPixel(px / 2 + dx * (n + 1), px / 2 + dy * (n + 1)) == Color.RED) n++; return n }
+            assertTrue("dot off-centre horizontally ($what)", kotlin.math.abs(reach(1, 0) - reach(-1, 0)) <= 1)
+            assertTrue("dot off-centre vertically ($what)", kotlin.math.abs(reach(0, 1) - reach(0, -1)) <= 1)
+        }
+        P.iconShadow = false; P.iconPad = 0
+    }
+
     /** The shadow must be dark grey (not the icon's colour) and fade out before the bitmap's edge. */
     @Test fun shadowIsDarkAndNotCut() {
         P.init(c)

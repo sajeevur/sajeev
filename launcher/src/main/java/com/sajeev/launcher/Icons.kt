@@ -266,10 +266,13 @@ object Icons {
                 }
                 return
             }
-            d.setBounds(full)   // layers get the standard 108/72 bleed around the visible area
+            // Both layers get the same bounds: the 108/72 bleed around the visible area, centred on it.
+            // (AdaptiveIconDrawable.setBounds would place the layers relative to 0,0, ignoring the
+            // icon's offset, which shifted background artwork up and to the left.)
+            val layerBounds = expanded(full, pad)
             val bg = bgColor(c)
-            if (bg == null) d.background?.draw(canvas) else canvas.drawColor(bg)
-            d.foreground?.let { fg -> fg.bounds = expanded(full, pad); fg.draw(canvas) }
+            if (bg == null) d.background?.mutate()?.let { b -> b.bounds = layerBounds; b.draw(canvas) } else canvas.drawColor(bg)
+            d.foreground?.mutate()?.let { fg -> fg.bounds = layerBounds; fg.draw(canvas) }
         } else {
             canvas.drawColor(bgColor(c) ?: Color.WHITE)
             val inner = rect.width() * (0.72f - pad * 0.6f)
