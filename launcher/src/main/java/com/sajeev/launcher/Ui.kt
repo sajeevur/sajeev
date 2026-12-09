@@ -149,6 +149,45 @@ object Ui {
         }
     }
 
+    /** Set after a long-press; the next real finger movement turns it into a drag. */
+    class DragArm { var armed = false }
+
+    /** Springy press feedback + "long-press, then move = drag". */
+    @SuppressLint("ClickableViewAccessibility")
+    fun pressableDrag(v: View, arm: DragArm, onDrag: (() -> Unit)?) {
+        val slop = android.view.ViewConfiguration.get(v.context).scaledTouchSlop * 1.5f
+        var downX = 0f; var downY = 0f
+        v.setOnTouchListener { view, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = e.rawX; downY = e.rawY; arm.armed = false
+                    view.animate().scaleX(0.9f).scaleY(0.9f).setDuration(110).setInterpolator(DecelerateInterpolator()).start()
+                }
+                MotionEvent.ACTION_MOVE -> if (arm.armed && onDrag != null &&
+                    kotlin.math.hypot(e.rawX - downX, e.rawY - downY) > slop) {
+                    arm.armed = false
+                    view.animate().scaleX(1f).scaleY(1f).setDuration(120).start()
+                    onDrag()
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    arm.armed = false
+                    view.animate().scaleX(1f).scaleY(1f).setDuration(320).setInterpolator(OvershootInterpolator(2.5f)).start()
+                }
+            }
+            false
+        }
+    }
+
+    /** The icon that follows the finger: a little bigger, held at its centre. */
+    class IconShadow(private val v: View) : View.DragShadowBuilder(v) {
+        private val scale = 1.18f
+        override fun onProvideShadowMetrics(size: android.graphics.Point, touch: android.graphics.Point) {
+            val w = (v.width * scale).toInt().coerceAtLeast(1); val h = (v.height * scale).toInt().coerceAtLeast(1)
+            size.set(w, h); touch.set(w / 2, h / 2)
+        }
+        override fun onDrawShadow(canvas: android.graphics.Canvas) { canvas.scale(scale, scale); v.draw(canvas) }
+    }
+
     /** A rounded bottom sheet over a blurred, dimmed background. */
     fun sheet(a: Activity, title: String, content: View, footer: View? = null): Dialog {
         val d = Dialog(a, android.R.style.Theme_DeviceDefault_NoActionBar)
@@ -256,6 +295,8 @@ object Ui {
                 LinearLayout.LayoutParams(-1, dp(a, 1)).apply { setMargins(dp(a, 10), dp(a, 4), dp(a, 10), dp(a, 4)) })
         }
 
+        fun dismiss() { pw?.dismiss() }
+
         fun show(anchor: View) {
             val w = dp(a, 236)
             box.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
@@ -287,6 +328,8 @@ class AppAdapter(
     private val onLong: (AppItem, View) -> Unit,
     private val cols: () -> Int = { P.columns },
     private val allowWhenLocked: Boolean = false,
+    /** Long-press then move: start a drag of this app from this icon view. */
+    private val onDrag: ((AppItem, View) -> Unit)? = null,
 ) : RecyclerView.Adapter<AppAdapter.VH>() {
     private var list: List<AppItem> = emptyList()
     var items: List<AppItem>
@@ -305,6 +348,7 @@ class AppAdapter(
     class VH(v: LinearLayout) : RecyclerView.ViewHolder(v) {
         val icon = v.getChildAt(0) as ImageView
         val label = v.getChildAt(1) as TextView
+        val arm = Ui.DragArm()
     }
 
     override fun onCreateViewHolder(p: ViewGroup, type: Int): VH {
@@ -322,8 +366,11 @@ class AppAdapter(
             layoutParams = RecyclerView.LayoutParams(-1, -2)
             isHapticFeedbackEnabled = true
         }
-        Ui.pressable(cell)
-        return VH(cell)
+        val vh = VH(cell)
+        Ui.pressableDrag(cell, vh.arm, onDrag?.let { d ->
+            { vh.bindingAdapterPosition.takeIf { it in items.indices }?.let { d(items[it], vh.icon) } }
+        })
+        return vh
     }
 
     override fun onBindViewHolder(h: VH, i: Int) {
@@ -340,7 +387,9 @@ class AppAdapter(
         h.itemView.setOnClickListener { onClick(app, h.icon) }
         h.itemView.setOnLongClickListener {
             if (P.lockLayout && !allowWhenLocked) return@setOnLongClickListener false
-            Ui.haptic(it, HapticFeedbackConstants.LONG_PRESS); onLong(app, h.icon); true
+            Ui.haptic(it, HapticFeedbackConstants.LONG_PRESS)
+            if (onDrag != null) { h.arm.armed = true; it.parent?.requestDisallowInterceptTouchEvent(true) }
+            onLong(app, h.icon); true
         }
     }
 }

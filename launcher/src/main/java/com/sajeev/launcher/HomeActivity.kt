@@ -3,6 +3,8 @@ package com.sajeev.launcher
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.BroadcastReceiver
+import android.content.ClipData
+import android.view.ViewGroup
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -60,6 +62,15 @@ class HomeActivity : Activity() {
     private lateinit var bubble: TextView
     private lateinit var doneChip: TextView
     private lateinit var anchor: View
+    private lateinit var homeArea: FrameLayout
+    private lateinit var dropBar: LinearLayout
+    private var openMenu: Ui.Menu? = null
+    private var drag: DragInfo? = null
+    private var dropped = false
+
+    /** What is being dragged and where it came from. */
+    private class DragInfo(val app: AppItem, val source: Int)
+    private companion object { const val FROM_DRAWER = 0; const val FROM_HOME = 1; const val FROM_DOCK = 2 }
     private lateinit var homeAdapter: AppAdapter
     private lateinit var drawerAdapter: AppAdapter
 
@@ -184,7 +195,8 @@ class HomeActivity : Activity() {
 
         homeAdapter = AppAdapter({ P.labelsHome }, ::iconPx,
             onClick = { app, v -> if (!editMode) Actions.launch(this, app, v) },
-            onLong = { app, v -> if (!editMode) appMenu(app, v, onHome = true) })
+            onLong = { app, v -> if (!editMode) appMenu(app, v, onHome = true) },
+            onDrag = { app, v -> startDrag(app, v, FROM_HOME) })
         homeRv = RecyclerView(this).apply {
             layoutManager = GridLayoutManager(context, P.columns)
             adapter = homeAdapter
@@ -217,9 +229,10 @@ class HomeActivity : Activity() {
 
         home = Ui.vbox(this).apply {
             addView(clockBox)
-            addView(FrameLayout(context).apply {
+            homeArea = FrameLayout(context).apply {
                 addView(homeRv, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
-            }, LinearLayout.LayoutParams(-1, 0, 1f))
+            }
+            addView(homeArea, LinearLayout.LayoutParams(-1, 0, 1f))
             addView(dock, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(14), 0, dp(14), dp(10)) })
             addView(hint, LinearLayout.LayoutParams(dp(28), dp(4)).apply {
                 gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = dp(6) })
@@ -277,7 +290,8 @@ class HomeActivity : Activity() {
 
         drawerAdapter = AppAdapter({ P.labels }, ::iconPx,
             onClick = { app, v -> Actions.launch(this, app, v) },
-            onLong = { app, v -> appMenu(app, v, onHome = false) })
+            onLong = { app, v -> appMenu(app, v, onHome = false) },
+            onDrag = { app, v -> startDrag(app, v, FROM_DRAWER) })
         drawerRv = RecyclerView(this).apply {
             layoutManager = GridLayoutManager(context, P.columns)
             adapter = drawerAdapter
@@ -320,6 +334,9 @@ class HomeActivity : Activity() {
         root.addView(drawer, FrameLayout.LayoutParams(-1, -1))
         root.addView(doneChip, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
         root.addView(anchor, FrameLayout.LayoutParams(1, 1))
+        dropBar = LinearLayout(this).apply { gravity = Gravity.CENTER; visibility = View.GONE }
+        root.addView(dropBar, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
+        root.setOnDragListener { _, e -> onDragEvent(e) }
 
         root.setOnApplyWindowInsetsListener { _, ins -> applyInsets(ins); WindowInsets.CONSUMED }
         // Move the bottom search bar together with the keyboard, frame by frame.
@@ -338,6 +355,7 @@ class HomeActivity : Activity() {
         val bottom = max(sys.bottom, ime.bottom)
         home.setPadding(0, sys.top, 0, sys.bottom)
         (doneChip.layoutParams as FrameLayout.LayoutParams).topMargin = sys.top + dp(12)
+        (dropBar.layoutParams as FrameLayout.LayoutParams).topMargin = sys.top + dp(10)
         if (P.searchPos == P.SEARCH_BOTTOM) {
             drawer.setPadding(0, sys.top + dp(10), 0, bottom + dp(10))
             drawerRv.setPadding(dp(6), dp(4), dp(26), dp(8))
@@ -439,15 +457,18 @@ class HomeActivity : Activity() {
         val room = (resources.displayMetrics.widthPixels - dp(40)) / max(apps.size, 4) - dp(8)
         val px = minOf(iconPx(), room)
         apps.forEach { app ->
+            val arm = Ui.DragArm()
             val iv = ImageView(this).apply {
                 setImageBitmap(app.icon); contentDescription = app.label
                 setOnClickListener { Actions.launch(this@HomeActivity, app, this) }
                 setOnLongClickListener {
                     if (P.lockLayout) return@setOnLongClickListener false
-                    Ui.haptic(it, HapticFeedbackConstants.LONG_PRESS); appMenu(app, this, onHome = false); true
+                    Ui.haptic(it, HapticFeedbackConstants.LONG_PRESS)
+                    arm.armed = true; it.parent?.requestDisallowInterceptTouchEvent(true)
+                    appMenu(app, this, onHome = false); true
                 }
             }
-            Ui.pressable(iv)
+            Ui.pressableDrag(iv, arm) { startDrag(app, iv, FROM_DOCK) }
             dock.addView(Ui.vbox(this).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
                 addView(iv, LinearLayout.LayoutParams(px, px))
@@ -722,6 +743,7 @@ class HomeActivity : Activity() {
             .item("Launcher settings") { openSettings() }
             .item("Hidden apps") { Actions.vault(this) { refresh() } }
         if (!P.lockLayout && homeAdapter.itemCount > 1) m.item("Rearrange home") { setEdit(true) }
+        openMenu = m
         m.show(anchor)
     }
 
@@ -747,6 +769,7 @@ class HomeActivity : Activity() {
         }
         m.item("App info") { Actions.info(this, app) }
         m.item("Uninstall") { Actions.uninstall(this, app) }
+        openMenu = m
         m.show(v)
     }
 
@@ -757,6 +780,165 @@ class HomeActivity : Activity() {
         homeRv.animate().scaleX(if (on) 0.96f else 1f).scaleY(if (on) 0.96f else 1f).setDuration(200).start()
         homeRv.background = if (on) Ui.glass(this, 24, 0x1A) else null
         if (!on) P.putList(P.HOME, homeAdapter.items.map { it.key })
+    }
+
+    // ───────────────────────────── drag & drop ─────────────────────────────
+
+    private fun startDrag(app: AppItem, v: View, source: Int) {
+        if (P.lockLayout || editMode) return
+        openMenu?.dismiss(); openMenu = null
+        val info = DragInfo(app, source)
+        val ok = v.startDragAndDrop(ClipData.newPlainText("app", app.key), Ui.IconShadow(v), info, 0)
+        if (!ok) return
+        drag = info; dropped = false
+        Ui.haptic(v, HapticFeedbackConstants.LONG_PRESS)
+        if (source == FROM_DRAWER) animateTo(0f)
+        if (source == FROM_HOME) v.alpha = 0.25f
+        // An empty dock still accepts drops while dragging.
+        if (dock.visibility != View.VISIBLE) {
+            dock.visibility = View.VISIBLE
+            dock.minimumHeight = iconPx() + dp(20)
+        }
+        showDropBar(source)
+    }
+
+    private val zones = ArrayList<Pair<String, TextView>>()
+
+    private fun showDropBar(source: Int) {
+        dropBar.removeAllViews(); zones.clear()
+        val names = buildList {
+            if (source != FROM_DRAWER) add("Remove")
+            add("Hide"); add("App info"); add("Uninstall")
+        }
+        names.forEach { n ->
+            val t = Ui.text(this, n, 14f, bold = true).apply {
+                gravity = Gravity.CENTER
+                setPadding(dp(14), dp(12), dp(14), dp(12))
+                background = Ui.glass(context, 22, 0x40)
+            }
+            zones += n to t
+            dropBar.addView(t, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(dp(5), 0, dp(5), 0) })
+        }
+        dropBar.setPadding(dp(10), 0, dp(10), 0)
+        dropBar.alpha = 0f; dropBar.translationY = -dp(20).toFloat()
+        dropBar.visibility = View.VISIBLE
+        dropBar.animate().alpha(1f).translationY(0f).setDuration(180).start()
+    }
+
+    private fun rectIn(v: View): android.graphics.Rect {
+        val a = IntArray(2); v.getLocationInWindow(a)
+        val r = IntArray(2); root.getLocationInWindow(r)
+        val x = a[0] - r[0]; val y = a[1] - r[1]
+        return android.graphics.Rect(x, y, x + v.width, y + v.height)
+    }
+
+    private fun zoneAt(x: Float, y: Float) =
+        zones.firstOrNull { rectIn(it.second).apply { inset(-dp(6), -dp(10)) }.contains(x.toInt(), y.toInt()) }?.first
+
+    private fun overDock(x: Float, y: Float) =
+        dock.visibility == View.VISIBLE && rectIn(dock).apply { inset(0, -dp(12)) }.contains(x.toInt(), y.toInt())
+
+    private fun overHome(x: Float, y: Float) = rectIn(homeArea).contains(x.toInt(), y.toInt())
+
+    /** Index in the home grid under (x, y); the end of the list if below/after the icons. */
+    private fun homeIndexAt(x: Float, y: Float): Int {
+        val r = rectIn(homeRv)
+        val child = homeRv.findChildViewUnder(x - r.left, y - r.top)
+        val pos = child?.let { homeRv.getChildAdapterPosition(it) } ?: RecyclerView.NO_POSITION
+        return if (pos == RecyclerView.NO_POSITION) homeAdapter.itemCount else pos
+    }
+
+    private fun dockIndexAt(x: Float): Int {
+        var i = 0
+        for (c in 0 until dock.childCount) {
+            val r = rectIn(dock.getChildAt(c))
+            if (x > r.centerX()) i = c + 1
+        }
+        return i
+    }
+
+    private fun highlight(zone: String?, dockOn: Boolean, homeOn: Boolean) {
+        zones.forEach { (n, t) ->
+            val on = n == zone
+            t.background = if (on) Ui.round(this, if (n == "Uninstall") 0xCCE53935.toInt() else Ui.accent(this), 22)
+                else Ui.glass(this, 22, 0x40)
+            t.setTextColor(if (on && n != "Uninstall") Color.BLACK else Color.WHITE)
+        }
+        val dockBg = if (P.dockAlpha <= 0) null else Ui.glass(this, 30, P.dockAlpha * 255 / 100)
+        dock.background = if (dockOn) Ui.round(this, 0x55FFFFFF, 30, Ui.accent(this)) else dockBg
+        homeArea.background = if (homeOn && drag?.source != FROM_HOME) Ui.round(this, 0x14FFFFFF, 24) else null
+    }
+
+    private var lastZone: String? = null
+
+    private fun onDragEvent(e: android.view.DragEvent): Boolean {
+        val info = e.localState as? DragInfo ?: return false
+        when (e.action) {
+            android.view.DragEvent.ACTION_DRAG_STARTED -> return true
+            android.view.DragEvent.ACTION_DRAG_LOCATION -> {
+                val zone = zoneAt(e.x, e.y)
+                val onDock = zone == null && overDock(e.x, e.y)
+                val onHome = zone == null && !onDock && overHome(e.x, e.y)
+                if (zone != lastZone) { lastZone = zone; if (zone != null) Ui.haptic(root) }
+                highlight(zone, onDock, onHome)
+                // Home icons make room as you move over them.
+                if (onHome && info.source == FROM_HOME) {
+                    val from = homeAdapter.items.indexOfFirst { it.key == info.app.key }
+                    val to = homeIndexAt(e.x, e.y).coerceAtMost(homeAdapter.itemCount - 1)
+                    if (from >= 0 && to >= 0 && from != to) { homeAdapter.move(from, to); Ui.haptic(homeRv) }
+                }
+            }
+            android.view.DragEvent.ACTION_DROP -> { dropped = true; drop(info, e.x, e.y) }
+            android.view.DragEvent.ACTION_DRAG_ENDED -> endDrag()
+        }
+        return true
+    }
+
+    private fun drop(info: DragInfo, x: Float, y: Float) {
+        val key = info.app.key
+        val home = P.list(P.HOME); val dockList = P.list(P.DOCK)
+        val zone = zoneAt(x, y)
+        when {
+            zone == "Remove" -> {
+                P.putList(P.HOME, home - key); P.putList(P.DOCK, dockList - key)
+            }
+            zone == "Hide" -> Actions.hide(this, info.app) { refresh() }
+            zone == "App info" -> Actions.info(this, info.app)
+            zone == "Uninstall" -> Actions.uninstall(this, info.app)
+            overDock(x, y) -> {
+                val l = (dockList - key).toMutableList()
+                if (info.source != FROM_DOCK && l.size >= P.DOCK_MAX) Guard.toast(this, "Dock is full (${P.DOCK_MAX}). Remove one first")
+                else {
+                    l.add(dockIndexAt(x).coerceIn(0, l.size), key)
+                    P.putList(P.DOCK, l)
+                    if (info.source == FROM_HOME) P.putList(P.HOME, home - key)
+                }
+            }
+            overHome(x, y) -> {
+                if (info.source == FROM_HOME) {
+                    // Order already updated live; keep hidden-by-schedule icons at the end.
+                    P.putList(P.HOME, homeAdapter.items.map { it.key } + home.filter { it in lastHidden })
+                } else {
+                    val before = homeAdapter.items.getOrNull(homeIndexAt(x, y))?.key
+                    val l = (home - key).toMutableList()
+                    val at = before?.let { l.indexOf(it) }?.takeIf { it >= 0 } ?: l.size
+                    l.add(at, key)
+                    P.putList(P.HOME, l)
+                    if (info.source == FROM_DOCK) P.putList(P.DOCK, dockList - key)
+                    if (info.source == FROM_DRAWER) Ui.haptic(root, HapticFeedbackConstants.CONFIRM)
+                }
+            }
+        }
+    }
+
+    private fun endDrag() {
+        drag = null; lastZone = null
+        dock.minimumHeight = 0
+        highlight(null, false, false)
+        dropBar.animate().alpha(0f).translationY(-dp(20).toFloat()).setDuration(160)
+            .withEndAction { dropBar.visibility = View.GONE }.start()
+        refresh()   // restores the original order if dropped nowhere, shows the new layout otherwise
+        homeRv.post { for (i in 0 until homeRv.childCount) (homeRv.getChildAt(i) as? ViewGroup)?.getChildAt(0)?.alpha = 1f }
     }
 
     // ───────────────────────────── misc ─────────────────────────────
