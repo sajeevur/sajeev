@@ -37,9 +37,13 @@ object Ui {
     fun dp(c: Context, v: Int) = (v * c.resources.displayMetrics.density).roundToInt()
     fun dpf(c: Context, v: Float) = v * c.resources.displayMetrics.density
 
-    fun accent(c: Context): Int {
-        val a = c.obtainStyledAttributes(intArrayOf(android.R.attr.colorAccent))
-        return a.getColor(0, 0xFF8AB4F8.toInt()).also { a.recycle() }
+    /** Material You accent from the wallpaper (light tone, readable on dark glass). */
+    fun accent(c: Context): Int = c.getColor(android.R.color.system_accent1_200)
+
+    /** Biggest icon that fits a grid cell, so large icon sizes never overlap. */
+    fun cellIconCap(c: Context, cols: Int): Int {
+        val w = c.resources.displayMetrics.widthPixels - dp(c, 40)
+        return w / cols - dp(c, 8)
     }
 
     fun round(c: Context, color: Int, radiusDp: Int, stroke: Int = 0): GradientDrawable = GradientDrawable().apply {
@@ -105,7 +109,7 @@ object Ui {
         val d = Dialog(a, android.R.style.Theme_DeviceDefault_NoActionBar)
         val box = vbox(a).apply {
             background = GradientDrawable().apply {
-                setColor(0xF01A1B21.toInt())
+                setColor(0xF52C2E35.toInt())
                 val r = dpf(a, 28f); cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
             }
             val p = dp(a, 20); setPadding(p, dp(a, 10), p, dp(a, 16))
@@ -128,7 +132,7 @@ object Ui {
         }
         d.setContentView(root)
         d.window?.apply {
-            setBackgroundDrawable(ColorDrawable(0x66000000))
+            setBackgroundDrawable(ColorDrawable(0x40000000))
             setLayout(-1, -1)
             setDecorFitsSystemWindows(false)
             statusBarColor = Color.TRANSPARENT; navigationBarColor = Color.TRANSPARENT
@@ -184,7 +188,7 @@ object Ui {
     /** Floating glass menu shown next to an icon. */
     class Menu(private val a: Activity) {
         private val box = vbox(a).apply {
-            background = round(a, 0xF2222329.toInt(), 22, 0x22FFFFFF)
+            background = round(a, 0xF7323439.toInt(), 22, 0x33FFFFFF)
             val p = dp(a, 6); setPadding(p, p, p, p)
             elevation = dpf(a, 12f)
         }
@@ -236,6 +240,7 @@ class AppAdapter(
     private val iconPx: () -> Int,
     private val onClick: (AppItem, View) -> Unit,
     private val onLong: (AppItem, View) -> Unit,
+    private val cols: () -> Int = { P.columns },
 ) : RecyclerView.Adapter<AppAdapter.VH>() {
     private var list: List<AppItem> = emptyList()
     var items: List<AppItem>
@@ -278,7 +283,7 @@ class AppAdapter(
 
     override fun onBindViewHolder(h: VH, i: Int) {
         val app = items[i]
-        val px = iconPx()
+        val px = minOf(iconPx(), Ui.cellIconCap(h.itemView.context, cols()))
         h.icon.layoutParams = LinearLayout.LayoutParams(px, px)
         h.icon.setImageBitmap(app.icon)
         h.label.text = app.label

@@ -97,23 +97,26 @@ object Actions {
 
     private fun openVault(a: Activity, changed: () -> Unit) {
         lateinit var d: android.app.Dialog
-        val hidden = Repo.apps.filter { P.isHidden(it.key) }
+        val hidden = P.hiddenNow().let { h -> Repo.apps.filter { it.key in h } }
         val px = Ui.dp(a, P.iconDp)
         lateinit var ad: AppAdapter
         ad = AppAdapter({ true }, { px },
             onClick = { app, v -> d.dismiss(); launch(a, app, v) },
             onLong = { app, v ->
-                Ui.Menu(a)
-                    .item("Unhide") {
+                val m = Ui.Menu(a)
+                val g = Schedules.activeGroupFor(app.key)
+                if (g != null) m.item("Hidden by “${g.name}” until ${Schedules.until(a, g)}") { }
+                if (P.isHidden(app.key)) m.item("Unhide") {
                         P.toggleSet("hidden", app.key, false); ad.items = ad.items - app; changed()
                     }
+                m
                     .item(if (P.isLocked(app.key)) "Unlock app" else "Lock app") { toggleLock(a, app) {} }
                     .item("App info") { info(a, app) }
                     .show(v)
             })
         ad.items = hidden
         val content: View = if (hidden.isEmpty()) TextView(a).apply {
-            text = "No hidden apps yet.\n\nLong-press any app → Hide app, or choose below."
+            text = "No hidden apps right now.\n\nLong-press any app → Hide app, choose below, or hide groups of apps on a schedule in Settings."
             setTextColor(0xB3FFFFFF.toInt()); textSize = 15f; setPadding(Ui.dp(a, 4), Ui.dp(a, 24), Ui.dp(a, 4), Ui.dp(a, 24))
         } else RecyclerView(a).apply { layoutManager = gridOf(a, P.columns); adapter = ad }
         val choose = Ui.pill(a, "Choose apps to hide", filled = false) {

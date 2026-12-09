@@ -70,15 +70,41 @@ class SettingsActivity : Activity() {
         section("Look")
         list.addView(card {
             choice("Grid columns", listOf("4", "5", "6"), P.columns - 4) { P.columns = it + 4 }
-            slider("Icon size", 42, 68, P.iconDp, { "$it dp" }) { P.iconDp = it }
+            slider("Icon size", 40, 96, P.iconDp, { "$it dp" }) { P.iconDp = it }
             toggle("App names under icons", null, P.labels) { P.labels = it }
             toggle("Clock & date", null, P.clock) { P.clock = it }
-            toggle("Blur wallpaper behind app drawer",
-                if (windowManager.isCrossWindowBlurEnabled) null else "Blur is off on this phone right now (battery saver?)", P.blur) { P.blur = it }
-            slider("Drawer darkness", 0, 85, P.dim, { "$it %" }) { P.dim = it }
+            choice("Search bar", listOf("Bottom", "Top", "Hidden"), P.searchPos) { P.searchPos = it }
+            toggle("Blur wallpaper behind app drawer", null, P.blur) { P.blur = it }
+            if (P.blur && !WallBlur.hasAccess()) row("Allow wallpaper access for blur",
+                "Android only lets apps read the wallpaper with “All files access”. Used only to blur it; Launcher has no internet") {
+                runCatching {
+                    startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, android.net.Uri.parse("package:$packageName")))
+                }.onFailure { startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }
+            }
+            slider("App drawer darkness", 0, 85, P.dim, { "$it %" }) { P.dim = it }
+            slider("Home screen darkness", 0, 70, P.homeDim, { if (it == 0) "Clear" else "$it %" }) { P.homeDim = it }
+            slider("Dock glass", 0, 60, P.dockAlpha, { if (it == 0) "Invisible" else "$it %" }) { P.dockAlpha = it }
             row("Wallpaper", "Change the home screen wallpaper") {
                 runCatching { startActivity(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Wallpaper")) }
             }
+        })
+
+        section("Hide apps on a schedule")
+        list.addView(card {
+            addView(Ui.text(context, "Choose a group of apps once, then hide it at set times (e.g. Social apps during work).",
+                13f, color = 0xB3FFFFFF.toInt()).apply { setPadding(0, dp(2), 0, dp(6)) })
+            Schedules.load().forEach { g ->
+                val state = when {
+                    !g.on -> "Off"
+                    Schedules.isActive(g) -> "Hidden now · until ${Schedules.until(context, g)}"
+                    else -> "Visible now"
+                }
+                row("${g.name}  ·  ${g.apps.size} apps", state + "\n" + g.scheds.joinToString("\n") { Schedules.describe(context, it) }) {
+                    // Editing/turning off a running schedule needs the owner.
+                    Guard.auth(this@SettingsActivity, "Edit “${g.name}”") { Schedules.edit(this@SettingsActivity, g) { render() } }
+                }
+            }
+            row("+ New app group", null) { Schedules.edit(this@SettingsActivity, null) { render() } }
         })
 
         section("Behaviour")
@@ -96,7 +122,7 @@ class SettingsActivity : Activity() {
 
         section("Privacy & protection")
         list.addView(card {
-            val hiddenN = P.hidden.size; val lockedN = P.locked.size
+            val hiddenN = P.hiddenNow().size; val lockedN = P.locked.size
             row("Hidden apps", "$hiddenN hidden · also: long-press ⚙ in the app drawer") {
                 Actions.vault(this@SettingsActivity) { render() }
             }

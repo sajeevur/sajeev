@@ -5,6 +5,9 @@
     <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
     <uses-permission android:name="android.permission.SET_WALLPAPER" />
+    <!-- Optional, only so Android 13+ lets Launcher read the wallpaper to blur it. No internet permission: nothing leaves the phone. -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
+        xmlns:tools="http://schemas.android.com/tools" tools:ignore="ScopedStorage" />
 
     <!-- See every app that has a launcher icon (no QUERY_ALL_PACKAGES needed). -->
     <queries>
@@ -43,7 +46,7 @@
             android:stateNotNeeded="true"
             android:resumeWhilePausing="true"
             android:screenOrientation="portrait"
-            android:windowSoftInputMode="adjustNothing|stateHidden"
+            android:windowSoftInputMode="adjustResize|stateHidden"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|uiMode|density|fontScale"
             android:theme="@style/Home">
             <intent-filter>

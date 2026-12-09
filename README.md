@@ -34,13 +34,16 @@ No ads, no tracking, **no internet permission**, about 350 KB.
 - Glass design over your wallpaper; the app drawer **follows your finger** with spring physics and **blurs the wallpaper** behind it.
 - Big clock and date (tap the clock for alarms, the date for your calendar), home apps near your thumb, a dock with up to 5 apps.
 - Instant search (typos in the middle, initials like `gm` → Google Maps, accents ignored). Press Enter to open the top hit, or search the web.
-- A–Z rail with a letter bubble and haptic ticks. Grid columns, icon size, labels, blur and darkness are all adjustable.
+- A–Z rail with a letter bubble and haptic ticks. Grid columns, icon size (up to 96 dp), labels, blur, drawer/home darkness and dock glass are all adjustable.
+- Search bar at the **bottom** (default, results grow up from your thumb), top, or hidden.
+- Blur: Launcher blurs the wallpaper itself, so it works even where Android's window blur is off. On Android 13+ this needs Settings → *Allow wallpaper access for blur* (Android calls it "All files access"; it is only used to read the wallpaper). Without it you get a frosted tint. Live wallpapers can't be blurred.
 
 **Gestures**: swipe up = all apps · swipe down = notifications · double-tap = lock screen · long-press empty space = menu · long-press an app = app shortcuts and options.
 
 **Privacy & protection**
 - **Hide apps**: long-press → *Hide app*. To see them: long-press the ⚙ in the app drawer (asks for your fingerprint/PIN).
 - **Lock apps**: long-press → *Lock app*. Opening it asks for your fingerprint, face or PIN. With the accessibility service on, it is locked **everywhere** (recents, notifications, links), not only from the launcher.
+- **Hide apps on a schedule**: Settings → *Hide apps on a schedule* → *New app group*. Choose the apps once (e.g. "Social"), add one or more times and days (e.g. 09:00–17:00 Mon–Fri, overnight works too). During those times the whole group disappears from home, dock, drawer and search; it still shows in the hidden-apps vault. Editing a group needs your fingerprint/PIN.
 - **Protect settings**, **lock home layout** (no changes without your fingerprint), choose when apps re-lock, and **uninstall protection**.
 - Uses your phone's fingerprint/PIN. If the phone has no screen lock, you set a Launcher PIN instead.
 

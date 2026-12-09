@@ -23,6 +23,7 @@ import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowInsets
+import android.view.WindowInsetsAnimation
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -37,7 +38,6 @@ import androidx.dynamicanimation.animation.SpringForce
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.RecyclerView
-import java.util.function.Consumer
 import kotlin.math.abs
 import kotlin.math.max
 
@@ -65,16 +65,30 @@ class HomeActivity : Activity() {
     private var appliedVersion = -1
     private var editMode = false
     private var visible: List<AppItem> = emptyList()
-    private var blurOk = false
-    private var lastBlur = -1
+    private lateinit var homeDim: View
+    private lateinit var wallView: ImageView
+    private lateinit var searchRow: LinearLayout
+    private lateinit var listBox: FrameLayout
+    private var hasWallBlur = false
+    private var lastHidden: Set<String> = emptySet()
+    private var lastInsets: WindowInsets? = null
     private val repoListener: () -> Unit = { refresh() }
-    private val blurListener = Consumer<Boolean> { blurOk = it; setProgress(progress) }
 
     private fun dp(v: Int) = Ui.dp(this, v)
     private fun iconPx() = dp(P.iconDp)
 
     private val screenOff = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) { Guard.relockAll() }
+    }
+
+    /** Every minute: re-check scheduled hiding; refresh only when the hidden set actually changes. */
+    private val tick = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) { if (P.hiddenNow() != lastHidden) refresh() }
+    }
+
+    @Suppress("DEPRECATION")
+    private val wallChanged = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) = loadWallBlur()
     }
 
     // ───────────────────────────── lifecycle ─────────────────────────────
@@ -87,13 +101,18 @@ class HomeActivity : Activity() {
         setContentView(root)
         Repo.listen(repoListener)
         registerReceiver(screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF))
-        windowManager.addCrossWindowBlurEnabledListener(mainExecutor, blurListener)
+        registerReceiver(tick, IntentFilter().apply {
+            addAction(Intent.ACTION_TIME_TICK); addAction(Intent.ACTION_TIME_CHANGED); addAction(Intent.ACTION_TIMEZONE_CHANGED)
+        })
+        @Suppress("DEPRECATION")
+        registerReceiver(wallChanged, IntentFilter(Intent.ACTION_WALLPAPER_CHANGED))
         applyPrefs()
     }
 
     override fun onResume() {
         super.onResume()
         if (P.version != appliedVersion) applyPrefs() else refresh()
+        if (P.blur && !hasWallBlur && WallBlur.hasAccess()) loadWallBlur()
     }
 
     override fun onStop() {
@@ -123,7 +142,8 @@ class HomeActivity : Activity() {
     override fun onDestroy() {
         Repo.unlisten(repoListener)
         runCatching { unregisterReceiver(screenOff) }
-        windowManager.removeCrossWindowBlurEnabledListener(blurListener)
+        runCatching { unregisterReceiver(tick) }
+        runCatching { unregisterReceiver(wallChanged) }
         super.onDestroy()
     }
 
@@ -187,7 +207,6 @@ class HomeActivity : Activity() {
 
         dock = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
-            background = Ui.glass(context, 30, 0x30)
             setPadding(dp(6), dp(10), dp(6), dp(10))
         }
         hint = View(this).apply { background = Ui.round(context, 0x88FFFFFF.toInt(), 3) }
@@ -237,9 +256,10 @@ class HomeActivity : Activity() {
             setOnClickListener { openSettings() }
             setOnLongClickListener { Ui.haptic(it, HapticFeedbackConstants.LONG_PRESS); Actions.vault(this@HomeActivity) { refresh() }; true }
         }
-        val searchRow = LinearLayout(this).apply {
+        searchRow = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
-            background = Ui.glass(context, 28, 0x26)
+            background = Ui.glass(context, 28, 0x38)
+            elevation = Ui.dpf(context, 2f)
             setPadding(0, 0, dp(4), 0)
             addView(search, LinearLayout.LayoutParams(0, -2, 1f))
             addView(gear, LinearLayout.LayoutParams(dp(48), dp(48)))
@@ -277,48 +297,90 @@ class HomeActivity : Activity() {
         }
         setupRail()
 
-        val listBox = FrameLayout(this).apply {
+        listBox = FrameLayout(this).apply {
             addView(drawerRv, FrameLayout.LayoutParams(-1, -1))
             addView(rail, FrameLayout.LayoutParams(dp(26), -2, Gravity.END or Gravity.CENTER_VERTICAL))
             addView(bubble, FrameLayout.LayoutParams(dp(72), dp(72), Gravity.END).apply { marginEnd = dp(52) })
         }
-        drawer = Ui.vbox(this).apply {
-            visibility = View.INVISIBLE
-            addView(searchRow, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(16), 0, dp(16), dp(8)) })
-            addView(webRow, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(16), dp(4), dp(16), dp(4)) })
-            addView(listBox, LinearLayout.LayoutParams(-1, 0, 1f))
-        }
+        drawer = Ui.vbox(this).apply { visibility = View.INVISIBLE }
+        homeDim = View(this).apply { setBackgroundColor(Color.BLACK); alpha = 0f }
+        wallView = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; alpha = 0f; visibility = View.INVISIBLE }
 
         doneChip = Ui.pill(this, "Drag icons to rearrange  ·  Done") { setEdit(false) }.apply { visibility = View.GONE }
         anchor = View(this)
 
+        root.addView(homeDim, FrameLayout.LayoutParams(-1, -1))
         root.addView(home, FrameLayout.LayoutParams(-1, -1))
+        root.addView(wallView, FrameLayout.LayoutParams(-1, -1))
         root.addView(scrim, FrameLayout.LayoutParams(-1, -1))
         root.addView(drawer, FrameLayout.LayoutParams(-1, -1))
         root.addView(doneChip, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
         root.addView(anchor, FrameLayout.LayoutParams(1, 1))
 
-        root.setOnApplyWindowInsetsListener { _, ins ->
-            val sys = ins.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-            val ime = ins.getInsets(WindowInsets.Type.ime())
-            home.setPadding(0, sys.top, 0, sys.bottom)
-            drawer.setPadding(0, sys.top + dp(10), 0, 0)
-            drawerRv.setPadding(dp(6), dp(4), dp(26), max(sys.bottom, ime.bottom) + dp(12))
-            (doneChip.layoutParams as FrameLayout.LayoutParams).topMargin = sys.top + dp(12)
-            WindowInsets.CONSUMED
-        }
+        root.setOnApplyWindowInsetsListener { _, ins -> applyInsets(ins); WindowInsets.CONSUMED }
+        // Move the bottom search bar together with the keyboard, frame by frame.
+        root.setWindowInsetsAnimationCallback(object : WindowInsetsAnimation.Callback(DISPATCH_MODE_STOP) {
+            override fun onProgress(ins: WindowInsets, running: MutableList<WindowInsetsAnimation>): WindowInsets {
+                applyInsets(ins); return ins
+            }
+        })
         root.addOnLayoutChangeListener { _, _, t, _, bm, _, ot, _, ob -> if (bm - t != ob - ot) setProgress(progress) }
     }
 
+    private fun applyInsets(ins: WindowInsets) {
+        lastInsets = ins
+        val sys = ins.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+        val ime = ins.getInsets(WindowInsets.Type.ime())
+        val bottom = max(sys.bottom, ime.bottom)
+        home.setPadding(0, sys.top, 0, sys.bottom)
+        (doneChip.layoutParams as FrameLayout.LayoutParams).topMargin = sys.top + dp(12)
+        if (P.searchPos == P.SEARCH_BOTTOM) {
+            drawer.setPadding(0, sys.top + dp(10), 0, bottom + dp(10))
+            drawerRv.setPadding(dp(6), dp(4), dp(26), dp(8))
+        } else {
+            drawer.setPadding(0, sys.top + dp(10), 0, 0)
+            drawerRv.setPadding(dp(6), dp(4), dp(26), bottom + dp(12))
+        }
+    }
+
+    /** Search bar at the bottom (thumb reach), top, or not at all. */
+    private fun layoutDrawer() {
+        drawer.removeAllViews()
+        val bar = LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(16), dp(6), dp(16), dp(6)) }
+        val web = LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(16), dp(4), dp(16), dp(4)) }
+        val list = LinearLayout.LayoutParams(-1, 0, 1f)
+        when (P.searchPos) {
+            P.SEARCH_TOP -> { drawer.addView(searchRow, bar); drawer.addView(webRow, web); drawer.addView(listBox, list) }
+            P.SEARCH_HIDDEN -> drawer.addView(listBox, list)
+            else -> { drawer.addView(listBox, list); drawer.addView(webRow, web); drawer.addView(searchRow, bar) }
+        }
+        lastInsets?.let { applyInsets(it) }
+    }
+
+    private fun loadWallBlur() {
+        if (!P.blur) { hasWallBlur = false; wallView.setImageDrawable(null); setProgress(progress); return }
+        WallBlur.load(this) { b ->
+            hasWallBlur = b != null
+            wallView.setImageBitmap(b)
+            setProgress(progress)
+        }
+    }
+
+    private fun iconRenderPx() = minOf(iconPx(), Ui.cellIconCap(this, P.columns))
+
     private fun applyPrefs() {
         appliedVersion = P.version
-        Repo.setIconSize(iconPx())
+        Repo.setIconSize(iconRenderPx())
+        dock.background = if (P.dockAlpha <= 0) null else Ui.glass(this, 30, P.dockAlpha * 255 / 100)
+        homeDim.alpha = P.homeDim / 100f
+        if (P.searchPos == P.SEARCH_HIDDEN) search.text.clear()
+        layoutDrawer()
+        loadWallBlur()
         (homeRv.layoutManager as GridLayoutManager).spanCount = P.columns
         (drawerRv.layoutManager as GridLayoutManager).spanCount = P.columns
         clockBox.visibility = if (P.clock) View.VISIBLE else View.INVISIBLE
         drawerRv.recycledViewPool.clear()
         homeRv.recycledViewPool.clear()
-        blurOk = windowManager.isCrossWindowBlurEnabled
         refresh()
     }
 
@@ -328,16 +390,19 @@ class HomeActivity : Activity() {
             P.putList(P.DOCK, Repo.defaultDock())
             Guard.toast(this, "Swipe up for all apps · long-press any app for options")
         }
-        homeAdapter.items = P.list(P.HOME).mapNotNull { Repo.get(it) }
+        lastHidden = P.hiddenNow()
+        homeAdapter.items = P.list(P.HOME).filter { it !in lastHidden }.mapNotNull { Repo.get(it) }
         buildDock()
         filter()
     }
 
     private fun buildDock() {
         dock.removeAllViews()
-        val apps = P.list(P.DOCK).mapNotNull { Repo.get(it) }.take(P.DOCK_MAX)
+        val apps = P.list(P.DOCK).filter { it !in lastHidden }.mapNotNull { Repo.get(it) }.take(P.DOCK_MAX)
         dock.visibility = if (apps.isEmpty()) View.GONE else View.VISIBLE
-        val px = iconPx()
+        // Large icon sizes shrink to fit so the dock never overflows.
+        val room = (resources.displayMetrics.widthPixels - dp(40)) / max(apps.size, 4) - dp(8)
+        val px = minOf(iconPx(), room)
         apps.forEach { app ->
             val iv = ImageView(this).apply {
                 setImageBitmap(app.icon); contentDescription = app.label
@@ -353,9 +418,12 @@ class HomeActivity : Activity() {
 
     private fun filter() {
         val q = search.text.toString()
-        val hidden = P.hidden
-        val pool = Repo.apps.filter { it.key !in hidden }
+        val pool = Repo.apps.filter { it.key !in lastHidden }
         visible = Repo.search(q, pool)
+        // Bottom search bar: results grow upward from the bar, best match nearest your thumb.
+        val lm = drawerRv.layoutManager as GridLayoutManager
+        val rev = P.searchPos == P.SEARCH_BOTTOM && q.isNotBlank()
+        if (lm.reverseLayout != rev) lm.reverseLayout = rev
         drawerAdapter.items = visible
         if (q.isBlank()) {
             webRow.visibility = View.GONE
@@ -436,14 +504,16 @@ class HomeActivity : Activity() {
         drawer.translationY = (1f - p) * h * 0.92f
         drawer.alpha = (p * 1.4f).coerceAtMost(1f)
         drawer.visibility = if (p > 0.001f) View.VISIBLE else View.INVISIBLE
-        val dim = P.dim / 100f + if (blurOk && P.blur) 0f else 0.15f
+        // Blurred wallpaper copy fades in; without it, a slightly darker frosted tint.
+        val blurred = hasWallBlur && P.blur
+        wallView.visibility = if (blurred && p > 0.001f) View.VISIBLE else View.INVISIBLE
+        wallView.alpha = p
+        val dim = P.dim / 100f + if (blurred) 0f else 0.12f
         scrim.alpha = p * dim
         home.alpha = (1f - p * 1.3f).coerceAtLeast(0f)
         home.translationY = -p * dp(48)
         val s = 1f - 0.05f * p
         home.scaleX = s; home.scaleY = s
-        val blur = if (blurOk && P.blur) (p * dp(28)).toInt() else 0
-        if (blur != lastBlur) { lastBlur = blur; window.setBackgroundBlurRadius(blur) }
     }
 
     private fun animateTo(target: Float, velocity: Float = 0f) {

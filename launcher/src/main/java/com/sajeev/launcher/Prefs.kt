@@ -31,6 +31,10 @@ object P {
     var dim get() = int("dim", 45); set(v) = putInt("dim", v)          // drawer darkness %
     var clock get() = bool("clock", true); set(v) = putBool("clock", v)
     var autoKeyboard get() = bool("autoKeyboard", false); set(v) = putBool("autoKeyboard", v)
+    var homeDim get() = int("homeDim", 0); set(v) = putInt("homeDim", v)        // home darkening %
+    var dockAlpha get() = int("dockAlpha", 18); set(v) = putInt("dockAlpha", v) // dock glass opacity %
+    var searchPos get() = int("searchPos", SEARCH_BOTTOM); set(v) = putInt("searchPos", v)
+    var groupsJson: String get() = sp.getString("groups", "[]") ?: "[]"; set(v) = sp.edit().putString("groups", v).apply()
     var haptics get() = bool("haptics", true); set(v) = putBool("haptics", v)
 
     // Gestures
@@ -53,6 +57,8 @@ object P {
     fun putList(name: String, l: List<String>) = sp.edit().putString(name, l.distinct().joinToString("\n")).apply()
 
     val hidden get() = set("hidden")
+    /** Hidden by hand + hidden right now by a schedule. */
+    fun hiddenNow(): Set<String> = hidden + Schedules.hiddenNow()
     val locked get() = set("locked")
     fun isHidden(key: String) = hidden.contains(key)
     fun isLocked(key: String) = locked.contains(key)
@@ -62,6 +68,9 @@ object P {
     fun lockedPackages(): Set<String> = locked.mapNotNull { pkgOf(it) }.toSet()
     fun pkgOf(key: String): String? = ComponentName.unflattenFromString(key.substringBefore('#'))?.packageName
 
+    const val SEARCH_BOTTOM = 0
+    const val SEARCH_TOP = 1
+    const val SEARCH_HIDDEN = 2
     const val HOME = "home"
     const val DOCK = "dock"
     const val DOCK_MAX = 5
