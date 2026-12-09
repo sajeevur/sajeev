@@ -28,7 +28,6 @@ class MainActivity : BaseActivity() {
     private var syncError: String? = null
 
     private lateinit var subTitle: TextView
-    private lateinit var status: TextView
     private lateinit var list: ListView
     private lateinit var empty: TextView
     private lateinit var swipe: androidx.swiperefreshlayout.widget.SwipeRefreshLayout
@@ -75,14 +74,6 @@ class MainActivity : BaseActivity() {
         chips = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(px(12), px(8), px(12), px(4)) }
         root.addView(chips)
 
-        status = text("", 12.5f, cSub, lines = 2).apply { setPadding(px(16), px(4), px(16), px(6)) }
-        root.addView(status)
-        val openLabels = View.OnClickListener {
-            if (syncError?.contains("Show in IMAP") == true) runCatching {
-                startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://mail.google.com/mail/u/0/#settings/labels")))
-            }
-        }
-        status.setOnClickListener(openLabels)
 
         // ---- list ----
         val frame = FrameLayout(this)
@@ -100,7 +91,7 @@ class MainActivity : BaseActivity() {
         empty = text("", 15f, cSub).apply { gravity = Gravity.CENTER; setPadding(px(32), px(32), px(32), px(32)) }
         frame.addView(list); frame.addView(empty, FrameLayout.LayoutParams(-1, -1))
         list.emptyView = empty
-        empty.setOnClickListener(openLabels)
+        empty.setOnClickListener { syncError?.let { showSyncError(it) } }
         // Pull down to refresh.
         swipe = androidx.swiperefreshlayout.widget.SwipeRefreshLayout(this).apply {
             addView(frame)
@@ -242,17 +233,11 @@ class MainActivity : BaseActivity() {
         val mails = cache.mails.size
         empty.text = when {
             syncing && mails == 0 -> ""   // the animated popup is showing
-            syncError != null && mails == 0 -> "⚠ $syncError"
+            syncError != null && mails == 0 -> "Couldn't load emails.\nPull down to try again."
             query.isNotEmpty() -> "Nothing matches “$query”."
             cache.updated == 0L -> "Tap ⟳ to load your emails."
             else -> "No emails here. 🎉"
         }
-        val err = syncError
-        status.maxLines = if (err != null) Int.MAX_VALUE else 2
-        status.setTextColor(if (err != null) cRed else cSub)
-        // Only problems are shown here; no summary line.
-        status.text = if (err != null) "⚠ $err" + (if ("Show in IMAP" in err) "\nTap here to open Gmail's Labels settings." else "") else ""
-        status.visibility = if (err != null) View.VISIBLE else View.GONE
 
         // selection bar
         if (selected.isEmpty()) { selBar.visibility = View.GONE; fab.visibility = View.VISIBLE; return }
@@ -282,6 +267,14 @@ class MainActivity : BaseActivity() {
         if (System.currentTimeMillis() - Mailbox.cache(this, folder).updated > Mailbox.STALE_MS) sync()
     }
 
+    /** A failed refresh, as a modal. Hidden-folder problems get a button to Gmail's label settings. */
+    private fun showSyncError(err: String) {
+        showError(err, if ("Show in IMAP" in err) "Open Gmail settings" to {
+            runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://mail.google.com/mail/u/0/#settings/labels"))) }
+            Unit
+        } else null)
+    }
+
     private fun sync(force: Boolean = false) {
         if (syncing) return
         syncing = true
@@ -297,7 +290,10 @@ class MainActivity : BaseActivity() {
             syncing = false; syncMsg = null; swipe.isRefreshing = false; loader.hide(); refresh()
             if (e is GoogleAuth.NeedsConsent) { askGoogle(e) { sync(force = true) }; return@bg }
             // Only show it if you're still on the folder that failed.
-            if (folder == f) { syncError = Imap.explain(e); refresh() }
+            if (folder == f) {
+                syncError = Imap.explain(e); refresh()
+                if (e !is javax.mail.AuthenticationFailedException) showSyncError(syncError!!)
+            }
             else syncIfStale()
             if (e is javax.mail.AuthenticationFailedException) {
                 popup(R.drawable.ic_warning, "Sign-in failed", Imap.explain(e), cRed)

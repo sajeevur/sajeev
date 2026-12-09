@@ -166,20 +166,44 @@ open class BaseActivity : Activity() {
      */
     fun toast(s: String) {
         val msg = s.removePrefix("⚠").trim()
-        val bad = s.startsWith("⚠") || Regex("(?i)couldn'?t|failed|refused|error|no internet|not found|check this|isn'?t").containsMatchIn(s)
-        val good = !bad && Regex("(?i)^(moved|sent|archived|marked|blocked|unblocked|unsubscribed|deleted|saved|copied|images load|access allowed|up to date|\\d)").containsMatchIn(s)
-        val (ic, tone) = when { bad -> R.drawable.ic_warning to cRed; good -> R.drawable.ic_check_circle to cGreen; else -> R.drawable.ic_info to cAccent }
+        val bad = s.startsWith("⚠") || Regex("(?i)couldn'?t|can'?t|failed|refused|error|no internet|not found|check this|isn'?t|wasn'?t|denied|invalid").containsMatchIn(s)
+        if (bad) { showError(msg); return }
+        val good = Regex("(?i)^(moved|sent|archived|marked|blocked|unblocked|unsubscribed|deleted|saved|copied|images load|access allowed|\\d)").containsMatchIn(s)
         if (isFinishing || isDestroyed) { pendingNote = msg; return }
         note?.dismiss()
-        val short = msg.length <= 60
-        val p = Popup(this, ic, if (short) msg else if (bad) "Something went wrong" else "Note",
-            if (short) null else msg, tone, compact = true)
-        p.dim = 0.25f
+        val (title, body) = split(msg)
+        val p = Popup(this, if (good) R.drawable.ic_check_circle else R.drawable.ic_info, title, body,
+            if (good) cGreen else cAccent, compact = true)
+        p.dim = 0.3f
         p.onTap { p.dismiss() }
         note = p; pendingNote = msg
         p.onClosed { if (note === p) { note = null; pendingNote = null } }
         p.show()
-        main.postDelayed({ p.dismiss() }, (1800L + msg.length * 45L).coerceAtMost(if (bad) 9000L else 5000L))
+        main.postDelayed({ p.dismiss() }, (1500L + msg.length * 40L).coerceAtMost(5000L))
+    }
+
+    /**
+     * A problem, shown as a modal in plain words that stays until you tap OK. [action] adds a second button
+     * (e.g. "Open Gmail settings").
+     */
+    fun showError(msg: String, action: Pair<String, () -> Unit>? = null) {
+        if (isFinishing || isDestroyed) return
+        val (title, body) = split(msg.removePrefix("⚠").trim(), "Something went wrong")
+        val p = Popup(this, R.drawable.ic_warning, title, body, cRed)
+        if (action != null) p.secondary("Close").primary(action.first) { action.second() } else p.primary("OK")
+        p.show()
+    }
+
+    /** Short first sentence → title; the rest → message. Long single sentences get [fallback] as the title. */
+    private fun split(msg: String, fallback: String? = null): Pair<String, String?> {
+        val cut = Regex("(?<=[.!?])\\s+|\\n").find(msg)
+        val first = (if (cut != null) msg.substring(0, cut.range.first) else msg).trim().removeSuffix(".")
+        val rest = if (cut != null) msg.substring(cut.range.last + 1).trim().ifEmpty { null } else null
+        return when {
+            first.length <= 60 -> first to rest
+            fallback != null -> fallback to msg
+            else -> msg to null
+        }
     }
 
     override fun onResume() {

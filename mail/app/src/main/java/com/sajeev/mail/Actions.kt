@@ -11,11 +11,11 @@ private fun BaseActivity.who(groups: List<Group>) =
 private fun BaseActivity.cachedCount(groups: List<Group>) = groups.sumOf { it.count }
 
 private fun BaseActivity.scanNote() =
-    if (Mailbox.scanLimit(this) > 0) " Older emails from them that weren't scanned are included too." else ""
+    if (Mailbox.scanLimit(this) > 0) " Older ones are included too." else ""
 
 fun BaseActivity.deleteGroups(folder: String, groups: List<Group>, byDomain: Boolean, then: () -> Unit) {
     confirm("Delete all from ${who(groups)}?",
-        "${BaseActivity.plural(cachedCount(groups), "email")} will be moved to Gmail's Trash (Gmail empties it after 30 days).${scanNote()}",
+        "${BaseActivity.plural(cachedCount(groups), "email")} go to Trash.${scanNote()}",
         "Delete") {
         busy("Deleting…", {
             val uids = Imap.uidsFor(this, folder, groups.map { it.key }, byDomain)
@@ -26,7 +26,7 @@ fun BaseActivity.deleteGroups(folder: String, groups: List<Group>, byDomain: Boo
 
 fun BaseActivity.archiveGroups(groups: List<Group>, byDomain: Boolean, then: () -> Unit) {
     confirm("Archive all from ${who(groups)}?",
-        "${BaseActivity.plural(cachedCount(groups), "email")} will leave the Inbox but stay in All mail.${scanNote()}", "Archive") {
+        "${BaseActivity.plural(cachedCount(groups), "email")} leave the Inbox and stay in All mail.${scanNote()}", "Archive") {
         busy("Archiving…", {
             val uids = Imap.uidsFor(this, "inbox", groups.map { it.key }, byDomain)
             Imap.archive(this, uids); uids.size
@@ -52,8 +52,7 @@ fun BaseActivity.readGroups(folder: String, groups: List<Group>, then: () -> Uni
 fun BaseActivity.blockGroups(folder: String, groups: List<Group>, byDomain: Boolean, then: () -> Unit) {
     val what = if (byDomain) "everyone at ${who(groups)}" else who(groups)
     confirm("Block $what?",
-        "Their ${BaseActivity.plural(cachedCount(groups), "email")} here go to Trash now, and new emails from them are moved to Trash " +
-            "every time this app refreshes your Inbox. (Unblock any time in ⚙ Settings.)", "Block") {
+        "Their emails go to Trash now, and new ones will too. Unblock any time in Settings.", "Block") {
         Mailbox.block(this, groups.map { it.key })
         busy("Blocking…", {
             val uids = Imap.uidsFor(this, folder, groups.map { it.key }, byDomain)
@@ -71,9 +70,8 @@ fun BaseActivity.unsubscribeGroups(folder: String, groups: List<Group>, byDomain
     }
     val missing = groups.size - targets.size
     confirm("Unsubscribe from ${who(targets.map { it.first })}?",
-        "Uses the unsubscribe link the sender put in their emails: a one-click request, or a short \"unsubscribe\" email " +
-            "sent from your address, or their unsubscribe page." +
-            (if (missing > 0) "\n\n${BaseActivity.plural(missing, "sender")} offer no unsubscribe link and will be skipped." else ""),
+        "Uses the sender's own unsubscribe link." +
+            (if (missing > 0) " ${BaseActivity.plural(missing, "sender")} offer no unsubscribe link and will be skipped." else ""),
         "Unsubscribe") {
         busy("Unsubscribing…", { targets.map { (g, m) -> g to Imap.unsubscribe(this, m) } }) { results ->
             val done = results.filter { it.second is Imap.Unsub.Done }.map { it.first }
