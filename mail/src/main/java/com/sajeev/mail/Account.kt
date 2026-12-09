@@ -1,0 +1,50 @@
+package com.sajeev.mail
+
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+/** The Gmail address and app password. The password is encrypted with a key kept in the Android Keystore. */
+object Account {
+    private const val ALIAS = "mail_account_key"
+    private fun prefs(c: Context) = c.getSharedPreferences("account", Context.MODE_PRIVATE)
+
+    fun email(c: Context): String? = prefs(c).getString("email", null)
+    fun password(c: Context): String? {
+        val enc = prefs(c).getString("pass", null) ?: return null
+        return try { decrypt(enc) } catch (e: Exception) { null }
+    }
+    fun signedIn(c: Context) = email(c) != null && password(c) != null
+
+    fun save(c: Context, email: String, pass: String) {
+        prefs(c).edit().putString("email", email).putString("pass", encrypt(pass)).apply()
+    }
+    fun clear(c: Context) { prefs(c).edit().clear().apply() }
+
+    private fun key(): SecretKey {
+        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (ks.getKey(ALIAS, null) as? SecretKey)?.let { return it }
+        val g = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        g.init(KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .build())
+        return g.generateKey()
+    }
+    private fun encrypt(s: String): String {
+        val c = Cipher.getInstance("AES/GCM/NoPadding"); c.init(Cipher.ENCRYPT_MODE, key())
+        return Base64.encodeToString(c.iv + c.doFinal(s.toByteArray()), Base64.NO_WRAP)
+    }
+    private fun decrypt(s: String): String {
+        val b = Base64.decode(s, Base64.NO_WRAP)
+        val c = Cipher.getInstance("AES/GCM/NoPadding")
+        c.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, b, 0, 12))
+        return String(c.doFinal(b, 12, b.size - 12))
+    }
+}

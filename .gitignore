@@ -1,2 +1,5 @@
 app/src/main/assets/geoip.bin
 app/release.keystore
+local.properties
+build/
+.gradle/

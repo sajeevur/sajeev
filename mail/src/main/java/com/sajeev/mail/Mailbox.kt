@@ -1,0 +1,124 @@
+package com.sajeev.mail
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+/** One email's header, as kept in the local cache. */
+data class Mail(
+    val uid: Long, val addr: String, val name: String, val subject: String, val date: Long,
+    val seen: Boolean, val unsub: String, val oneClick: Boolean,
+)
+
+/** All emails from one sender (or one domain). */
+class Group(val key: String, val label: String, val sub: String, val mails: List<Mail>) {
+    val count get() = mails.size
+    val unread = mails.count { !it.seen }
+    val latest: Mail = mails.maxBy { it.date }
+}
+
+/** Local cache of email headers per folder, plus settings (blocked senders, scan size). */
+object Mailbox {
+    val FOLDERS = listOf("inbox" to "Inbox", "spam" to "Spam", "all" to "All mail")
+
+    class Cache(var uidValidity: Long, @Volatile var mails: Map<Long, Mail>, var updated: Long)
+    private val caches = HashMap<String, Cache>()
+
+    @Synchronized fun cache(c: Context, key: String): Cache = caches.getOrPut(key) { load(c, key) }
+
+    private fun file(c: Context, key: String) = File(c.filesDir, "cache_$key.json")
+
+    private fun load(c: Context, key: String): Cache = try {
+        val o = JSONObject(file(c, key).readText())
+        val a = o.getJSONArray("m")
+        val map = HashMap<Long, Mail>(a.length() * 2)
+        for (i in 0 until a.length()) {
+            val m = a.getJSONArray(i)
+            val mail = Mail(m.getLong(0), m.getString(1), m.getString(2), m.getString(3), m.getLong(4),
+                m.getInt(5) == 1, m.getString(6), m.getInt(7) == 1)
+            map[mail.uid] = mail
+        }
+        Cache(o.getLong("uv"), map, o.getLong("t"))
+    } catch (e: Exception) { Cache(-1, emptyMap(), 0) }
+
+    @Synchronized fun save(c: Context, key: String) {
+        val cache = caches[key] ?: return
+        val a = JSONArray()
+        for (m in cache.mails.values) a.put(JSONArray().put(m.uid).put(m.addr).put(m.name).put(m.subject)
+            .put(m.date).put(if (m.seen) 1 else 0).put(m.unsub).put(if (m.oneClick) 1 else 0))
+        val tmp = File(c.filesDir, "cache_$key.tmp")
+        tmp.writeText(JSONObject().put("uv", cache.uidValidity).put("t", cache.updated).put("m", a).toString())
+        tmp.renameTo(file(c, key))
+    }
+
+    /** Drop emails that were deleted / archived / moved. */
+    fun remove(c: Context, key: String, uids: Collection<Long>) {
+        val cache = cache(c, key); val set = uids.toHashSet()
+        cache.mails = cache.mails.filterKeys { it !in set }
+        save(c, key)
+    }
+    fun setSeen(c: Context, key: String, uids: Collection<Long>, seen: Boolean) {
+        val cache = cache(c, key); val set = uids.toHashSet()
+        cache.mails = cache.mails.mapValues { (k, m) -> if (k in set && m.seen != seen) m.copy(seen = seen) else m }
+        save(c, key)
+    }
+
+    @Synchronized fun clearAll(c: Context) {
+        caches.clear()
+        for (f in FOLDERS) file(c, f.first).delete()
+    }
+
+    // ---- grouping ----
+
+    private val twoPart = setOf("co", "com", "org", "net", "gov", "ac", "edu", "ne", "or", "go", "gen", "firm", "ind", "nic", "res")
+    /** "news.mail.amazon.co.in" -> "amazon.co.in" */
+    fun domain(addr: String): String {
+        val host = addr.substringAfterLast('@').lowercase()
+        val p = host.split('.')
+        if (p.size <= 2) return host
+        val n = if (p.last().length == 2 && p[p.size - 2] in twoPart) 3 else 2
+        return p.takeLast(n).joinToString(".")
+    }
+
+    fun groupKey(m: Mail, byDomain: Boolean) = if (byDomain) domain(m.addr) else m.addr
+
+    fun groups(mails: Collection<Mail>, byDomain: Boolean): List<Group> =
+        mails.groupBy { groupKey(it, byDomain) }.map { (k, list) ->
+            val sorted = list.sortedByDescending { it.date }
+            if (byDomain) {
+                val senders = list.map { it.addr }.distinct().size
+                val names = sorted.map { it.name }.filter { it.isNotBlank() }.distinct()
+                Group(k, k, (if (senders == 1) sorted[0].addr else "$senders addresses") +
+                    (names.firstOrNull()?.let { " · $it" } ?: ""), sorted)
+            } else {
+                val name = sorted.firstOrNull { it.name.isNotBlank() }?.name ?: k.substringBefore('@')
+                Group(k, name, k, sorted)
+            }
+        }
+
+    // ---- settings ----
+
+    private fun settings(c: Context) = c.getSharedPreferences("settings", Context.MODE_PRIVATE)
+
+    /** How many of the newest emails per folder to scan. 0 = all. */
+    fun scanLimit(c: Context) = settings(c).getInt("scan", 10000)
+    fun setScanLimit(c: Context, n: Int) { settings(c).edit().putInt("scan", n).apply() }
+
+    fun byDomain(c: Context) = settings(c).getBoolean("byDomain", false)
+    fun setByDomain(c: Context, b: Boolean) { settings(c).edit().putBoolean("byDomain", b).apply() }
+
+    fun sort(c: Context) = settings(c).getInt("sort", 0)
+    fun setSort(c: Context, s: Int) { settings(c).edit().putInt("sort", s).apply() }
+
+    /** Blocked entries: "someone@x.com" for a sender, "x.com" for a whole domain. */
+    fun blocked(c: Context): Set<String> = settings(c).getStringSet("blocked", emptySet())!!.toSet()
+    fun block(c: Context, keys: Collection<String>) {
+        settings(c).edit().putStringSet("blocked", blocked(c) + keys).apply()
+    }
+    fun unblock(c: Context, key: String) {
+        settings(c).edit().putStringSet("blocked", blocked(c) - key).apply()
+    }
+    fun isBlocked(blocked: Set<String>, addr: String) =
+        addr in blocked || domain(addr) in blocked || addr.substringAfterLast('@') in blocked
+}

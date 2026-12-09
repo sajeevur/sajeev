@@ -1,0 +1,338 @@
+package com.sajeev.mail
+
+import android.app.AlertDialog
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
+import android.os.Bundle
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.*
+
+/** All emails grouped by sender (or by domain), biggest piles first, with bulk delete / archive / unsubscribe / block. */
+class MainActivity : BaseActivity() {
+    private var folder = "inbox"
+    private var byDomain = false
+    private var sort = 0
+    private var query = ""
+    private val selected = LinkedHashSet<String>()
+    private var shown = listOf<Group>()
+    private var syncing = false
+    private var syncMsg: String? = null
+
+    private lateinit var subTitle: TextView
+    private lateinit var status: TextView
+    private lateinit var list: ListView
+    private lateinit var empty: TextView
+    private lateinit var tabs: LinearLayout
+    private lateinit var chips: LinearLayout
+    private lateinit var selBar: LinearLayout
+    private lateinit var selText: TextView
+    private lateinit var selActions: LinearLayout
+    private val adapter = GroupAdapter()
+
+    private val sorts = listOf("Most emails", "Newest", "Unread", "A–Z")
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (!Account.signedIn(this)) { startActivity(Intent(this, LoginActivity::class.java)); finish(); return }
+        byDomain = Mailbox.byDomain(this); sort = Mailbox.sort(this)
+
+        subTitle = headerTitle("Mail Groups", Account.email(this)).second
+        header.addView(headerButton("⟳") { sync(force = true) })
+        header.addView(headerButton("⚙") { settings() })
+
+        // ---- folder tabs ----
+        tabs = LinearLayout(this).apply { setBackgroundColor(cCard); setPadding(px(8), px(6), px(8), px(6)) }
+        root.addView(tabs)
+
+        // ---- search ----
+        val search = EditText(this).apply {
+            hint = "Search senders, addresses, subjects"; setSingleLine(); textSize = 15f
+            setTextColor(cText); setHintTextColor(cSub); background = round(cCard, 22, cLine)
+            setPadding(px(16), px(10), px(16), px(10))
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun afterTextChanged(s: Editable?) { query = s.toString().trim().lowercase(); refresh() }
+            })
+        }
+        root.addView(search, lp(l = 12, t = 10, r = 12))
+
+        // ---- sort / grouping chips ----
+        chips = LinearLayout(this).apply { setPadding(px(12), px(8), px(12), px(4)) }
+        root.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(chips) })
+
+        status = text("", 12.5f, cSub, lines = 2).apply { setPadding(px(16), px(4), px(16), px(6)) }
+        root.addView(status)
+
+        // ---- list ----
+        val frame = FrameLayout(this)
+        list = ListView(this).apply {
+            divider = ColorDrawable(cLine); dividerHeight = 1; setBackgroundColor(cCard)
+            this.adapter = this@MainActivity.adapter
+            setOnItemClickListener { _, _, pos, _ ->
+                val g = shown[pos]
+                if (selected.isNotEmpty()) toggle(g.key)
+                else startActivity(Intent(this@MainActivity, SenderActivity::class.java)
+                    .putExtra("folder", folder).putExtra("key", g.key).putExtra("byDomain", byDomain))
+            }
+            setOnItemLongClickListener { _, _, pos, _ -> toggle(shown[pos].key); true }
+        }
+        empty = text("", 15f, cSub).apply { gravity = Gravity.CENTER; setPadding(px(32), px(32), px(32), px(32)) }
+        frame.addView(list); frame.addView(empty, FrameLayout.LayoutParams(-1, -1))
+        list.emptyView = empty
+        root.addView(frame, lp(h = 0, weight = 1f))
+
+        // ---- selection bar ----
+        selBar = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setBackgroundColor(cCard); visibility = View.GONE
+            elevation = px(8).toFloat(); setPadding(px(12), px(10), px(12), px(10))
+        }
+        val selTop = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        selText = text("", 14f, cText, true)
+        selTop.addView(selText, lp(0, -2, 1f))
+        selTop.addView(text("Select all", 14f, cAccent, true).apply {
+            setPadding(px(10), px(6), px(10), px(6)); setOnClickListener { shown.forEach { selected += it.key }; refresh() }
+        })
+        selTop.addView(text("✕", 18f, cSub).apply {
+            setPadding(px(12), px(4), px(8), px(4)); setOnClickListener { selected.clear(); refresh() }
+        })
+        selBar.addView(selTop)
+        selActions = LinearLayout(this).apply { setPadding(0, px(8), 0, 0) }
+        selBar.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(selActions) })
+        root.addView(selBar)
+
+        buildTabs(); buildChips(); refresh()
+        sync(force = true)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::list.isInitialized) refresh()
+    }
+
+    // ---- top controls ----
+
+    private fun buildTabs() {
+        tabs.removeAllViews()
+        for ((k, label) in Mailbox.FOLDERS) {
+            val on = k == folder
+            tabs.addView(text(label, 14f, if (on) cAccent else cSub, true).apply {
+                gravity = Gravity.CENTER; setPadding(px(8), px(8), px(8), px(8))
+                background = if (on) round(cBlueSoft, 18) else null
+                setOnClickListener {
+                    if (folder == k) return@setOnClickListener
+                    folder = k; selected.clear(); buildTabs(); refresh()
+                    if (System.currentTimeMillis() - Mailbox.cache(this@MainActivity, k).updated > 2 * 60_000) sync()
+                }
+            }, lp(0, -2, 1f, l = 2, r = 2))
+        }
+    }
+
+    private fun chip(label: String, on: Boolean, onClick: () -> Unit) = text(label, 13.5f, if (on) Color.WHITE else cText, on).apply {
+        background = if (on) round(cAccent, 16) else round(cCard, 16, cLine)
+        setPadding(px(12), px(6), px(12), px(6)); setOnClickListener { onClick() }
+    }
+
+    private fun buildChips() {
+        chips.removeAllViews()
+        chips.addView(chip("By sender", !byDomain) { setMode(false) }, lp(-2, -2, r = 6))
+        chips.addView(chip("By domain", byDomain) { setMode(true) }, lp(-2, -2, r = 14))
+        sorts.forEachIndexed { i, s ->
+            chips.addView(chip(s, sort == i) { sort = i; Mailbox.setSort(this, i); buildChips(); refresh() }, lp(-2, -2, r = 6))
+        }
+    }
+
+    private fun setMode(domain: Boolean) {
+        if (byDomain == domain) return
+        byDomain = domain; Mailbox.setByDomain(this, domain); selected.clear(); buildChips(); refresh()
+    }
+
+    // ---- data ----
+
+    private fun refresh() {
+        val cache = Mailbox.cache(this, folder)
+        var groups = Mailbox.groups(cache.mails.values, byDomain)
+        val total = groups.size
+        if (query.isNotEmpty()) groups = groups.filter { g ->
+            g.key.contains(query) || g.label.lowercase().contains(query) || g.sub.lowercase().contains(query) ||
+                g.mails.any { it.subject.lowercase().contains(query) || it.name.lowercase().contains(query) }
+        }
+        shown = when (sort) {
+            1 -> groups.sortedByDescending { it.latest.date }
+            2 -> groups.sortedWith(compareByDescending<Group> { it.unread }.thenByDescending { it.count })
+            3 -> groups.sortedBy { it.label.lowercase() }
+            else -> groups.sortedWith(compareByDescending<Group> { it.count }.thenByDescending { it.latest.date })
+        }
+        val keys = groups.map { it.key }.toHashSet()
+        selected.retainAll(keys)
+        adapter.notifyDataSetChanged()
+
+        val mails = cache.mails.size
+        empty.text = when {
+            syncing && mails == 0 -> "Loading your emails…\nThe first time can take a minute for a big mailbox."
+            query.isNotEmpty() -> "Nothing matches “$query”."
+            cache.updated == 0L -> "Tap ⟳ to load your emails."
+            else -> "No emails here. 🎉"
+        }
+        status.text = syncMsg ?: buildString {
+            append("${plural(mails, "email")} from ${plural(total, if (byDomain) "domain" else "sender")}")
+            if (query.isNotEmpty()) append(" · ${n(shown.size)} shown")
+            if (cache.updated > 0) append(" · updated ${fmtDate(cache.updated)}")
+            val lim = Mailbox.scanLimit(this@MainActivity)
+            if (lim > 0 && mails >= lim) append(" · newest ${n(lim)} scanned")
+        }
+
+        // selection bar
+        if (selected.isEmpty()) { selBar.visibility = View.GONE; return }
+        selBar.visibility = View.VISIBLE
+        val sel = selectedGroups()
+        selText.text = "${plural(sel.size, if (byDomain) "domain" else "sender")} · ${plural(sel.sumOf { it.count }, "email")}"
+        selActions.removeAllViews()
+        val done = { selected.clear(); refresh() }
+        fun act(label: String, bg: Int, fg: Int, f: () -> Unit) = selActions.addView(pill(label, bg, fg, f), lp(-2, -2, r = 8))
+        act("🗑 Delete", cRed, Color.WHITE) { deleteGroups(folder, sel, byDomain, done) }
+        if (folder == "inbox") act("Archive", cBlueSoft, cAccent) { archiveGroups(sel, byDomain, done) }
+        if (folder == "spam") act("Not spam", cBlueSoft, cAccent) { notSpamGroups(sel, done) }
+        act("Unsubscribe", cBlueSoft, cAccent) { unsubscribeGroups(folder, sel, byDomain, done) }
+        act("Block", cRedSoft, cRed) { blockGroups(folder, sel, byDomain, done) }
+        act("Mark read", cBlueSoft, cAccent) { readGroups(folder, sel, done) }
+    }
+
+    private fun selectedGroups() = shown.filter { it.key in selected }
+
+    private fun toggle(key: String) { if (!selected.remove(key)) selected += key; refresh() }
+
+    private fun sync(force: Boolean = false) {
+        if (syncing) return
+        syncing = true
+        val f = folder
+        syncMsg = "Connecting to Gmail…"; refresh()
+        bg({
+            Imap.sync(this, f) { msg -> main.post { if (!isDestroyed && folder == f) { syncMsg = msg; status.text = msg } } }
+        }, { e ->
+            syncing = false; syncMsg = null; refresh()
+            status.text = "⚠ ${Imap.explain(e)}"
+            if (e is javax.mail.AuthenticationFailedException) {
+                AlertDialog.Builder(this).setTitle("Sign-in failed").setMessage(Imap.explain(e))
+                    .setPositiveButton("Sign in again") { _, _ -> startActivity(Intent(this, LoginActivity::class.java)) }
+                    .setNegativeButton("Close", null).show()
+            }
+        }) { r ->
+            syncing = false; syncMsg = null; refresh()
+            val bits = mutableListOf<String>()
+            if (r.added > 0 && !force) bits += "${plural(r.added, "new email")}"
+            if (r.autoDeleted > 0) bits += "${plural(r.autoDeleted, "email")} from blocked senders moved to Trash"
+            if (bits.isNotEmpty()) toast(bits.joinToString(" · "))
+        }
+    }
+
+    // ---- settings ----
+
+    private fun settings() {
+        val lim = Mailbox.scanLimit(this)
+        val blocked = Mailbox.blocked(this)
+        val items = arrayOf(
+            "Emails to scan per folder: ${if (lim == 0) "all" else "newest " + n(lim)}",
+            "Blocked senders (${blocked.size})",
+            "Sign out (${Account.email(this)})",
+        )
+        AlertDialog.Builder(this).setTitle("Settings").setItems(items) { _, which ->
+            when (which) {
+                0 -> {
+                    val opts = intArrayOf(2000, 10000, 50000, 0)
+                    val labels = arrayOf("Newest 2,000 (fastest)", "Newest 10,000", "Newest 50,000", "All emails (slow the first time)")
+                    AlertDialog.Builder(this).setTitle("Emails to scan per folder")
+                        .setSingleChoiceItems(labels, opts.indexOf(lim).coerceAtLeast(0)) { d, i ->
+                            d.dismiss(); Mailbox.setScanLimit(this, opts[i]); sync(force = true)
+                        }.show()
+                }
+                1 -> blockedList()
+                2 -> confirm("Sign out?", "Removes the app password and cached emails from this phone.", "Sign out") {
+                    worker.execute { Imap.disconnect() }
+                    Account.clear(this); Mailbox.clearAll(this)
+                    startActivity(Intent(this, LoginActivity::class.java)); finish()
+                }
+            }
+        }.show()
+    }
+
+    private fun blockedList() {
+        val b = Mailbox.blocked(this).sorted()
+        if (b.isEmpty()) { toast("No blocked senders. Select a sender and tap Block."); return }
+        AlertDialog.Builder(this).setTitle("Blocked (tap to unblock)")
+            .setItems(b.map { if ('@' in it) it else "Everyone at $it" }.toTypedArray()) { _, i ->
+                confirm("Unblock ${b[i]}?", "New emails from them will stay in your Inbox again.", "Unblock") {
+                    Mailbox.unblock(this, b[i]); toast("Unblocked ${b[i]}")
+                }
+            }.setNegativeButton("Close", null).show()
+    }
+
+    // ---- list rows ----
+
+    private inner class Holder(
+        val avatar: TextView, val name: TextView, val date: TextView, val sub: TextView,
+        val subject: TextView, val count: TextView, val unread: TextView,
+    )
+
+    private inner class GroupAdapter : BaseAdapter() {
+        override fun getCount() = shown.size
+        override fun getItem(p: Int) = shown[p]
+        override fun getItemId(p: Int) = p.toLong()
+
+        override fun getView(p: Int, convert: View?, parent: ViewGroup?): View {
+            val v = convert ?: makeRow()
+            val h = v.tag as Holder
+            val g = shown[p]
+            val sel = g.key in selected
+            v.setBackgroundColor(if (sel) cBlueSoft else cCard)
+            h.avatar.text = if (sel) "✓" else g.label.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?"
+            (h.avatar.background as GradientDrawable).setColor(if (sel) cAccent else avatarColor(g.key))
+            h.avatar.setOnClickListener { toggle(g.key) }
+            h.name.text = g.label
+            h.name.typeface = if (g.unread > 0) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            h.date.text = fmtDate(g.latest.date)
+            h.sub.text = g.sub
+            h.subject.text = g.latest.subject.ifBlank { "(no subject)" }
+            h.subject.setTextColor(if (g.unread > 0) cText else cSub)
+            h.count.text = n(g.count)
+            h.unread.text = if (g.unread > 0) "${n(g.unread)} new" else ""
+            h.unread.visibility = if (g.unread > 0) View.VISIBLE else View.GONE
+            return v
+        }
+
+        private fun makeRow(): View {
+            val row = LinearLayout(this@MainActivity).apply {
+                gravity = Gravity.CENTER_VERTICAL; setPadding(px(14), px(12), px(14), px(12))
+            }
+            val avatar = text("", 17f, Color.WHITE, true).apply {
+                gravity = Gravity.CENTER; background = GradientDrawable().apply { shape = GradientDrawable.OVAL }
+            }
+            row.addView(avatar, LinearLayout.LayoutParams(px(42), px(42)).apply { rightMargin = px(12) })
+            val mid = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
+            val line1 = LinearLayout(this@MainActivity).apply { gravity = Gravity.CENTER_VERTICAL }
+            val name = text("", 15.5f, cText, lines = 1)
+            val date = text("", 12f, cSub)
+            line1.addView(name, lp(0, -2, 1f, r = 8)); line1.addView(date)
+            val sub = text("", 12.5f, cSub, lines = 1)
+            val subject = text("", 13.5f, cSub, lines = 1)
+            mid.addView(line1); mid.addView(sub); mid.addView(subject)
+            row.addView(mid, lp(0, -2, 1f))
+            val right = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
+            val count = text("", 14f, cAccent, true).apply {
+                gravity = Gravity.CENTER; minWidth = px(40); background = round(cBlueSoft, 14); setPadding(px(10), px(4), px(10), px(4))
+            }
+            val unread = text("", 11f, cAccent, true).apply { gravity = Gravity.CENTER; setPadding(0, px(3), 0, 0) }
+            right.addView(count); right.addView(unread)
+            row.addView(right, lp(-2, -2, l = 10))
+            row.tag = Holder(avatar, name, date, sub, subject, count, unread)
+            return row
+        }
+    }
+}

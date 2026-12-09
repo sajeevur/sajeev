@@ -1,0 +1,121 @@
+package com.sajeev.mail
+
+import android.app.AlertDialog
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
+import android.os.Bundle
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.*
+
+/** Every email from one sender (or domain), with actions for all of them or for single emails. */
+class SenderActivity : BaseActivity() {
+    private lateinit var folder: String
+    private lateinit var key: String
+    private var byDomain = false
+    private var group: Group? = null
+    private var mails = listOf<Mail>()
+
+    private lateinit var title: TextView
+    private lateinit var info: TextView
+    private lateinit var actions: LinearLayout
+    private val adapter = MailAdapter()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        folder = intent.getStringExtra("folder") ?: "inbox"
+        key = intent.getStringExtra("key") ?: ""
+        byDomain = intent.getBooleanExtra("byDomain", false)
+
+        header.addView(headerButton("←") { finish() })
+        title = headerTitle("", key).first
+
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setBackgroundColor(cCard); setPadding(px(16), px(12), px(16), px(12))
+        }
+        info = text("", 13.5f, cSub)
+        top.addView(info)
+        actions = LinearLayout(this).apply { setPadding(0, px(10), 0, 0) }
+        top.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(actions) })
+        root.addView(top)
+        root.addView(View(this).apply { setBackgroundColor(cLine) }, lp(h = 1))
+
+        val list = ListView(this).apply {
+            divider = ColorDrawable(cLine); dividerHeight = 1; setBackgroundColor(cCard)
+            this.adapter = this@SenderActivity.adapter
+            setOnItemClickListener { _, _, pos, _ ->
+                startActivity(Intent(this@SenderActivity, ReadActivity::class.java)
+                    .putExtra("folder", folder).putExtra("uid", mails[pos].uid))
+            }
+            setOnItemLongClickListener { _, _, pos, _ -> mailMenu(mails[pos]); true }
+        }
+        root.addView(list, lp(h = 0, weight = 1f))
+    }
+
+    override fun onResume() { super.onResume(); load() }
+
+    private fun load() {
+        val all = Mailbox.cache(this, folder).mails.values.filter { Mailbox.groupKey(it, byDomain) == key }
+        val g = Mailbox.groups(all, byDomain).firstOrNull()
+        if (g == null) { finish(); return }
+        group = g; mails = g.mails
+        title.text = g.label
+        val first = mails.last().date; val last = mails.first().date
+        info.text = "${plural(g.count, "email")}${if (g.unread > 0) " · ${n(g.unread)} unread" else ""} · " +
+            (if (fmtDate(first) == fmtDate(last)) fmtDate(last) else "${fmtDate(first)} – ${fmtDate(last)}") +
+            (if (byDomain) "\n${g.sub}" else "") +
+            (if (Mailbox.isBlocked(Mailbox.blocked(this), mails[0].addr)) "\n⛔ Blocked" else "")
+        actions.removeAllViews()
+        val gs = listOf(g)
+        val after = { load() }
+        fun act(label: String, bg: Int, fg: Int, f: () -> Unit) = actions.addView(pill(label, bg, fg, f), lp(-2, -2, r = 8))
+        act("🗑 Delete all", cRed, Color.WHITE) { deleteGroups(folder, gs, byDomain, after) }
+        if (folder == "inbox") act("Archive all", cBlueSoft, cAccent) { archiveGroups(gs, byDomain, after) }
+        if (folder == "spam") act("Not spam", cBlueSoft, cAccent) { notSpamGroups(gs, after) }
+        if (mails.any { it.unsub.isNotEmpty() }) act("Unsubscribe", cBlueSoft, cAccent) { unsubscribeGroups(folder, gs, byDomain, after) }
+        act("Block", cRedSoft, cRed) { blockGroups(folder, gs, byDomain, after) }
+        if (g.unread > 0) act("Mark all read", cBlueSoft, cAccent) { readGroups(folder, gs, after) }
+        adapter.notifyDataSetChanged()
+    }
+
+    private fun mailMenu(m: Mail) {
+        val items = mutableListOf("Delete" to { busy("Deleting…", { Imap.delete(this, folder, listOf(m.uid)) }) { load() } })
+        if (folder == "inbox") items += "Archive" to { busy("Archiving…", { Imap.archive(this, listOf(m.uid)) }) { load() } }
+        items += (if (m.seen) "Mark unread" else "Mark read") to {
+            busy("Updating…", { Imap.markRead(this, folder, listOf(m.uid), !m.seen) }) { load() }
+        }
+        AlertDialog.Builder(this).setTitle(m.subject.ifBlank { "(no subject)" })
+            .setItems(items.map { it.first }.toTypedArray()) { _, i -> items[i].second() }.show()
+    }
+
+    private inner class MailAdapter : BaseAdapter() {
+        override fun getCount() = mails.size
+        override fun getItem(p: Int) = mails[p]
+        override fun getItemId(p: Int) = mails[p].uid
+
+        override fun getView(p: Int, convert: View?, parent: ViewGroup?): View {
+            val row = (convert as? LinearLayout) ?: LinearLayout(this@SenderActivity).apply {
+                gravity = Gravity.CENTER_VERTICAL; setPadding(px(16), px(12), px(16), px(12))
+                addView(View(this@SenderActivity).apply { background = GradientDrawable().apply { shape = GradientDrawable.OVAL } },
+                    LinearLayout.LayoutParams(px(8), px(8)).apply { rightMargin = px(12) })
+                val col = LinearLayout(this@SenderActivity).apply { orientation = LinearLayout.VERTICAL }
+                col.addView(text("", 15f, cText, lines = 2)); col.addView(text("", 12.5f, cSub, lines = 1))
+                addView(col, lp(0, -2, 1f))
+                addView(text("", 12f, cSub), lp(-2, -2, l = 8))
+            }
+            val m = mails[p]
+            val dot = row.getChildAt(0); val col = row.getChildAt(1) as LinearLayout
+            (dot.background as GradientDrawable).setColor(if (m.seen) Color.TRANSPARENT else cAccent)
+            (col.getChildAt(0) as TextView).apply {
+                text = m.subject.ifBlank { "(no subject)" }; typeface = if (m.seen) Typeface.DEFAULT else Typeface.DEFAULT_BOLD
+            }
+            (col.getChildAt(1) as TextView).text = if (m.name.isNotBlank()) "${m.name} · ${m.addr}" else m.addr
+            (row.getChildAt(2) as TextView).text = fmtDate(m.date)
+            return row
+        }
+    }
+}

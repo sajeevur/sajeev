@@ -1,0 +1,294 @@
+package com.sajeev.mail
+
+import android.content.Context
+import com.sun.mail.imap.IMAPFolder
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLDecoder
+import java.util.Properties
+import javax.mail.*
+import javax.mail.internet.InternetAddress
+import javax.mail.internet.MimeMessage
+import javax.mail.search.FromStringTerm
+import javax.mail.search.OrTerm
+import javax.mail.search.SearchTerm
+
+/** Talks to Gmail over IMAP (imap.gmail.com) using the account's app password. Call only from a background thread. */
+object Imap {
+    private var store: Store? = null
+    private var storeUser: String? = null
+    private val special = HashMap<String, String>()
+
+    private fun props() = Properties().apply {
+        put("mail.imaps.host", "imap.gmail.com"); put("mail.imaps.port", "993")
+        put("mail.imaps.connectiontimeout", "20000"); put("mail.imaps.timeout", "120000")
+        put("mail.imaps.ssl.checkserveridentity", "true")
+        put("mail.smtps.host", "smtp.gmail.com"); put("mail.smtps.port", "465"); put("mail.smtps.auth", "true")
+        put("mail.smtps.connectiontimeout", "20000"); put("mail.smtps.timeout", "60000")
+        put("mail.smtps.ssl.checkserveridentity", "true")
+    }
+
+    /** Signs in once to check the address and app password. */
+    fun test(email: String, pass: String) {
+        Session.getInstance(props()).getStore("imaps").apply { connect("imap.gmail.com", email, pass); close() }
+    }
+
+    @Synchronized private fun store(c: Context): Store {
+        val email = Account.email(c) ?: throw MessagingException("Not signed in")
+        val pass = Account.password(c) ?: throw MessagingException("Not signed in")
+        store?.let { if (it.isConnected && storeUser == email) return it; runCatching { it.close() } }
+        val s = Session.getInstance(props()).getStore("imaps")
+        s.connect("imap.gmail.com", email, pass)
+        store = s; storeUser = email; special.clear()
+        return s
+    }
+
+    @Synchronized fun disconnect() { runCatching { store?.close() }; store = null; storeUser = null; special.clear() }
+
+    /** Real folder name for inbox / spam / all / trash (Gmail names them per language, so look up by IMAP attribute). */
+    private fun folderName(s: Store, key: String): String {
+        if (key == "inbox") return "INBOX"
+        special[key]?.let { return it }
+        val attr = when (key) { "spam" -> "\\Junk"; "all" -> "\\All"; "trash" -> "\\Trash"; else -> throw MessagingException("Unknown folder $key") }
+        for (f in s.defaultFolder.list("*")) {
+            val imf = f as? IMAPFolder ?: continue
+            if (imf.attributes.any { it.equals(attr, true) }) { special[key] = imf.fullName; return imf.fullName }
+        }
+        throw MessagingException("Folder not found: $key. Turn on IMAP in Gmail settings and show the folder in IMAP.")
+    }
+
+    private fun folder(c: Context, key: String): IMAPFolder { val s = store(c); return s.getFolder(folderName(s, key)) as IMAPFolder }
+
+    /** Runs [block] on the open folder; reconnects once if the connection had dropped. */
+    private fun <T> withFolder(c: Context, key: String, mode: Int, block: (IMAPFolder) -> T): T {
+        val f = try { folder(c, key).also { it.open(mode) } } catch (e: Exception) {
+            if (e is AuthenticationFailedException) throw e
+            disconnect(); folder(c, key).also { it.open(mode) }
+        }
+        try { return block(f) } finally { runCatching { if (f.isOpen) f.close(false) } }
+    }
+
+    private fun toMail(f: IMAPFolder, m: Message): Mail {
+        val a = runCatching { m.from }.getOrNull()?.firstOrNull()
+        val ia = a as? InternetAddress
+        val addr = (ia?.address ?: a?.toString() ?: "unknown").trim().lowercase()
+        val name = (ia?.personal ?: "").trim().trim('"')
+        val subject = runCatching { m.subject }.getOrNull()?.replace(Regex("\\s+"), " ")?.trim() ?: ""
+        val date = runCatching { (m.receivedDate ?: m.sentDate)?.time }.getOrNull() ?: 0L
+        val unsub = runCatching { m.getHeader("List-Unsubscribe")?.firstOrNull() }.getOrNull()
+            ?.replace(Regex("\\s+"), "") ?: ""
+        val oneClick = runCatching { m.getHeader("List-Unsubscribe-Post")?.any { it.contains("One-Click", true) } }
+            .getOrNull() == true
+        return Mail(f.getUID(m), addr, name, subject, date, m.isSet(Flags.Flag.SEEN), unsub, oneClick)
+    }
+
+    class SyncResult(val total: Int, val added: Int, val autoDeleted: Int)
+
+    /** Brings the folder's cache up to date: downloads headers of new emails, drops removed ones, refreshes read state. */
+    fun sync(c: Context, key: String, progress: (String) -> Unit): SyncResult {
+        val cache = Mailbox.cache(c, key)
+        var added = 0
+        val next = HashMap<Long, Mail>()
+        withFolder(c, key, Folder.READ_ONLY) { f ->
+            val old = if (cache.uidValidity == f.uidValidity) cache.mails else emptyMap()
+            progress("Checking ${Mailbox.FOLDERS.first { it.first == key }.second}…")
+            val all = f.messages
+            val limit = Mailbox.scanLimit(c)
+            val recent = if (limit > 0 && all.size > limit) all.copyOfRange(all.size - limit, all.size) else all
+            f.fetch(recent, FetchProfile().apply { add(UIDFolder.FetchProfileItem.UID); add(FetchProfile.Item.FLAGS) })
+            val todo = ArrayList<Message>()
+            for (m in recent) {
+                val o = old[f.getUID(m)]
+                if (o == null) todo += m
+                else { val seen = m.isSet(Flags.Flag.SEEN); next[o.uid] = if (o.seen == seen) o else o.copy(seen = seen) }
+            }
+            val fp = FetchProfile().apply {
+                add(FetchProfile.Item.ENVELOPE); add("List-Unsubscribe"); add("List-Unsubscribe-Post")
+            }
+            var done = 0
+            for (chunk in todo.chunked(300)) {
+                progress("Downloading ${"%,d".format(done)} of ${"%,d".format(todo.size)} new emails…")
+                val arr = chunk.toTypedArray()
+                f.fetch(arr, fp)
+                for (m in arr) runCatching { toMail(f, m) }.getOrNull()?.let { next[it.uid] = it }
+                done += chunk.size
+            }
+            added = todo.size
+            cache.uidValidity = f.uidValidity
+            cache.mails = next
+            cache.updated = System.currentTimeMillis()
+            Mailbox.save(c, key)
+        }
+        // Blocked senders: move whatever arrived from them to Trash.
+        var auto = 0
+        if (key == "inbox") {
+            val blocked = Mailbox.blocked(c)
+            if (blocked.isNotEmpty()) {
+                val hit = next.values.filter { Mailbox.isBlocked(blocked, it.addr) }.map { it.uid }
+                if (hit.isNotEmpty()) { progress("Removing mail from blocked senders…"); delete(c, key, hit); auto = hit.size }
+            }
+        }
+        return SyncResult(cache.mails.size, added, auto)
+    }
+
+    /**
+     * UIDs of every email in the folder from these senders / domains: the cached ones plus, when only part of the
+     * folder is scanned, a server search so older emails from them are included too.
+     */
+    fun uidsFor(c: Context, key: String, groupKeys: Collection<String>, byDomain: Boolean): List<Long> {
+        val set = groupKeys.toHashSet()
+        val out = Mailbox.cache(c, key).mails.values.filter { Mailbox.groupKey(it, byDomain) in set }.map { it.uid }.toHashSet()
+        if (Mailbox.scanLimit(c) == 0) return out.toList()
+        withFolder(c, key, Folder.READ_ONLY) { f ->
+            for (chunk in set.toList().chunked(20)) {
+                val terms: Array<SearchTerm> = chunk.map { FromStringTerm(it) }.toTypedArray()
+                val found = f.search(if (terms.size == 1) terms[0] else OrTerm(terms))
+                if (found.isEmpty()) continue
+                f.fetch(found, FetchProfile().apply { add(UIDFolder.FetchProfileItem.UID); add(FetchProfile.Item.ENVELOPE) })
+                for (m in found) {
+                    val addr = ((runCatching { m.from }.getOrNull()?.firstOrNull() as? InternetAddress)?.address ?: continue).lowercase()
+                    if ((if (byDomain) Mailbox.domain(addr) else addr) in set) out += f.getUID(m)
+                }
+            }
+        }
+        return out.toList()
+    }
+
+    private fun messages(f: IMAPFolder, uids: List<Long>) = f.getMessagesByUID(uids.toLongArray()).filterNotNull().toTypedArray()
+
+    /** Moves to Gmail's Trash (emptied by Gmail after 30 days). */
+    fun delete(c: Context, key: String, uids: Collection<Long>) {
+        val trash = folderName(store(c), "trash")
+        withFolder(c, key, Folder.READ_WRITE) { f ->
+            val dest = f.store.getFolder(trash)
+            for (chunk in uids.toList().chunked(500)) { val m = messages(f, chunk); if (m.isNotEmpty()) f.moveMessages(m, dest) }
+        }
+        Mailbox.remove(c, key, uids)
+    }
+
+    /** Removes from Inbox; the email stays in All mail (Gmail's archive). */
+    fun archive(c: Context, uids: Collection<Long>) {
+        withFolder(c, "inbox", Folder.READ_WRITE) { f ->
+            for (chunk in uids.toList().chunked(500)) {
+                val m = messages(f, chunk); if (m.isEmpty()) continue
+                f.setFlags(m, Flags(Flags.Flag.DELETED), true)
+                f.expunge(m)
+            }
+        }
+        Mailbox.remove(c, "inbox", uids)
+    }
+
+    /** Spam -> Inbox. */
+    fun notSpam(c: Context, uids: Collection<Long>) {
+        withFolder(c, "spam", Folder.READ_WRITE) { f ->
+            val inbox = f.store.getFolder("INBOX")
+            for (chunk in uids.toList().chunked(500)) { val m = messages(f, chunk); if (m.isNotEmpty()) f.moveMessages(m, inbox) }
+        }
+        Mailbox.remove(c, "spam", uids)
+    }
+
+    fun markRead(c: Context, key: String, uids: Collection<Long>, read: Boolean = true) {
+        withFolder(c, key, Folder.READ_WRITE) { f ->
+            for (chunk in uids.toList().chunked(500)) { val m = messages(f, chunk); if (m.isNotEmpty()) f.setFlags(m, Flags(Flags.Flag.SEEN), read) }
+        }
+        Mailbox.setSeen(c, key, uids, read)
+    }
+
+    // ---- reading ----
+
+    class Body(val html: String, val attachments: List<String>, val to: String)
+
+    /** Downloads one email's text and marks it read. */
+    fun body(c: Context, key: String, uid: Long): Body = withFolder(c, key, Folder.READ_WRITE) { f ->
+        val m = f.getMessageByUID(uid) ?: throw MessagingException("This email is no longer in the folder.")
+        var html: String? = null; var plain: String? = null
+        val atts = ArrayList<String>()
+        fun text(p: Part): String = try { p.content.toString() } catch (e: Exception) {
+            p.inputStream.readBytes().toString(Charsets.UTF_8)
+        }
+        fun walk(p: Part) {
+            val disp = runCatching { p.disposition }.getOrNull()
+            val name = runCatching { p.fileName }.getOrNull()
+            when {
+                p.isMimeType("multipart/*") -> {
+                    val mp = p.content as Multipart
+                    for (i in 0 until mp.count) walk(mp.getBodyPart(i))
+                }
+                Part.ATTACHMENT.equals(disp, true) || (name != null && !p.isMimeType("text/*")) -> {
+                    val inlineImage = Part.INLINE.equals(disp, true) && (p as? javax.mail.internet.MimePart)?.contentID != null
+                    if (!inlineImage) atts += name ?: "attachment"
+                }
+                p.isMimeType("text/html") -> if (html == null) html = text(p)
+                p.isMimeType("text/plain") -> if (plain == null) plain = text(p)
+                p.isMimeType("message/rfc822") -> atts += name ?: "attached email"
+            }
+        }
+        walk(m)
+        if (!m.isSet(Flags.Flag.SEEN)) m.setFlag(Flags.Flag.SEEN, true)
+        val to = runCatching { m.getRecipients(Message.RecipientType.TO)?.joinToString(", ") { (it as? InternetAddress)?.toUnicodeString() ?: it.toString() } }.getOrNull() ?: ""
+        val page = html ?: plain?.let {
+            "<pre style=\"white-space:pre-wrap;word-wrap:break-word;font-family:sans-serif;font-size:15px\">" +
+                it.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;") + "</pre>"
+        } ?: "<p style=\"color:#888\">(no text)</p>"
+        Body(page, atts, to)
+    }.also { Mailbox.setSeen(c, key, listOf(uid), true) }
+
+    // ---- unsubscribe ----
+
+    sealed class Unsub {
+        object Done : Unsub()
+        class OpenPage(val url: String) : Unsub()
+        object NotOffered : Unsub()
+    }
+
+    /**
+     * Uses the email's List-Unsubscribe header: one-click (RFC 8058) web request if offered, else an unsubscribe
+     * email sent from your account, else the sender's unsubscribe web page to open.
+     */
+    fun unsubscribe(c: Context, m: Mail): Unsub {
+        val links = Regex("<([^>]+)>").findAll(m.unsub).map { it.groupValues[1].trim() }.toList()
+        val web = links.firstOrNull { it.startsWith("https://", true) || it.startsWith("http://", true) }
+        val mailto = links.firstOrNull { it.startsWith("mailto:", true) }
+        if (web != null && m.oneClick) {
+            runCatching {
+                val con = URL(web).openConnection() as HttpURLConnection
+                con.requestMethod = "POST"; con.doOutput = true; con.connectTimeout = 15000; con.readTimeout = 20000
+                con.instanceFollowRedirects = true
+                con.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+                con.outputStream.use { it.write("List-Unsubscribe=One-Click".toByteArray()) }
+                val code = con.responseCode; con.disconnect()
+                if (code in 200..299) return Unsub.Done
+            }
+        }
+        if (mailto != null) {
+            runCatching { sendMailto(c, mailto); return Unsub.Done }
+        }
+        if (web != null) return Unsub.OpenPage(web)
+        return Unsub.NotOffered
+    }
+
+    private fun sendMailto(c: Context, mailto: String) {
+        val email = Account.email(c)!!; val pass = Account.password(c)!!
+        val rest = mailto.substring(7)
+        val to = URLDecoder.decode(rest.substringBefore('?'), "UTF-8")
+        val q = rest.substringAfter('?', "").split('&').filter { '=' in it }
+            .associate { it.substringBefore('=').lowercase() to URLDecoder.decode(it.substringAfter('='), "UTF-8") }
+        val session = Session.getInstance(props())
+        val msg = MimeMessage(session).apply {
+            setFrom(InternetAddress(email))
+            setRecipients(Message.RecipientType.TO, InternetAddress.parse(to))
+            subject = q["subject"]?.ifBlank { null } ?: "unsubscribe"
+            setText(q["body"]?.ifBlank { null } ?: "unsubscribe")
+        }
+        session.getTransport("smtps").use { t -> t.connect("smtp.gmail.com", email, pass); t.sendMessage(msg, msg.allRecipients) }
+    }
+
+    /** Short human message for an exception. */
+    fun explain(e: Throwable): String = when {
+        e is AuthenticationFailedException ->
+            "Gmail refused the sign-in. Check the address and app password (and that IMAP is on in Gmail settings)."
+        e is java.net.UnknownHostException || e.cause is java.net.UnknownHostException -> "No internet connection."
+        e is FolderClosedException || e is StoreClosedException -> "Connection to Gmail dropped. Try again."
+        else -> e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
+    }
+}
