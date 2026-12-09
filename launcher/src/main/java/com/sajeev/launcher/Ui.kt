@@ -241,6 +241,7 @@ class AppAdapter(
     private val onClick: (AppItem, View) -> Unit,
     private val onLong: (AppItem, View) -> Unit,
     private val cols: () -> Int = { P.columns },
+    private val allowWhenLocked: Boolean = false,
 ) : RecyclerView.Adapter<AppAdapter.VH>() {
     private var list: List<AppItem> = emptyList()
     var items: List<AppItem>
@@ -266,7 +267,6 @@ class AppAdapter(
         val cell = LinearLayout(c).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(0, Ui.dp(c, 8), 0, Ui.dp(c, 8))
             addView(ImageView(c).apply { scaleType = ImageView.ScaleType.FIT_CENTER })
             addView(TextView(c).apply {
                 setTextColor(Color.WHITE); textSize = 12f; maxLines = 1
@@ -286,11 +286,16 @@ class AppAdapter(
         val px = minOf(iconPx(), Ui.cellIconCap(h.itemView.context, cols()))
         h.icon.layoutParams = LinearLayout.LayoutParams(px, px)
         h.icon.setImageBitmap(app.icon)
+        val gap = Ui.dp(h.itemView.context, P.rowGap) / 2
+        h.itemView.setPadding(0, gap, 0, gap)
         h.label.text = app.label
         h.label.visibility = if (showLabels()) View.VISIBLE else View.GONE
         h.itemView.contentDescription = app.label
         h.itemView.setOnClickListener { onClick(app, h.icon) }
-        h.itemView.setOnLongClickListener { Ui.haptic(it, HapticFeedbackConstants.LONG_PRESS); onLong(app, h.icon); true }
+        h.itemView.setOnLongClickListener {
+            if (P.lockLayout && !allowWhenLocked) return@setOnLongClickListener false
+            Ui.haptic(it, HapticFeedbackConstants.LONG_PRESS); onLong(app, h.icon); true
+        }
     }
 }
 

@@ -69,7 +69,8 @@ class SettingsActivity : Activity() {
 
         section("Look")
         list.addView(card {
-            choice("Grid columns", listOf("4", "5", "6"), P.columns - 4) { P.columns = it + 4 }
+            choice("Grid columns", listOf("3", "4", "5", "6"), (P.columns - 3).coerceIn(0, 3)) { P.columns = it + 3 }
+            slider("Row spacing", 0, 48, P.rowGap, { "$it dp" }) { P.rowGap = it }
             slider("Icon size", 40, 96, P.iconDp, { "$it dp" }) { P.iconDp = it }
             toggle("App names under icons", null, P.labels) { P.labels = it }
             toggle("Clock & date", null, P.clock) { P.clock = it }
@@ -141,7 +142,7 @@ class SettingsActivity : Activity() {
             toggle("Protect these settings", "Fingerprint/PIN to open settings", P.protectSettings, guardOff = true) { on ->
                 if (on) Guard.ensureSecret(this@SettingsActivity) { P.protectSettings = true } else P.protectSettings = false
             }
-            toggle("Lock home layout", "Hide add/remove/hide/lock from long-press menus", P.lockLayout, guardOff = true) { P.lockLayout = it }
+            toggle("Lock home layout", "Long-press does nothing on the home screen and apps, so nothing can be changed, hidden or uninstalled", P.lockLayout, guardOff = true) { P.lockLayout = it }
             choice("Re-lock apps", listOf("Immediately", "After 30 s", "After 1 min", "After 5 min", "At screen off"),
                 listOf(0, 30, 60, 300, 86_400).indexOf(P.relockSec).coerceAtLeast(0)) { P.relockSec = listOf(0, 30, 60, 300, 86_400)[it] }
             row(if (P.pinHash == null) "Set Launcher PIN" else "Change Launcher PIN",

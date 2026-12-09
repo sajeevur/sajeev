@@ -26,6 +26,7 @@ object P {
     // Look
     var columns get() = int("columns", 5); set(v) = putInt("columns", v)
     var iconDp get() = int("iconDp", 54); set(v) = putInt("iconDp", v)
+    var rowGap get() = int("rowGap", 16); set(v) = putInt("rowGap", v)          // dp between icon rows
     var labels get() = bool("labels", true); set(v) = putBool("labels", v)
     var blur get() = bool("blur", true); set(v) = putBool("blur", v)
     var dim get() = int("dim", 45); set(v) = putInt("dim", v)          // drawer darkness %

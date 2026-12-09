@@ -407,7 +407,10 @@ class HomeActivity : Activity() {
             val iv = ImageView(this).apply {
                 setImageBitmap(app.icon); contentDescription = app.label
                 setOnClickListener { Actions.launch(this@HomeActivity, app, this) }
-                setOnLongClickListener { Ui.haptic(it, HapticFeedbackConstants.LONG_PRESS); appMenu(app, this, onHome = false); true }
+                setOnLongClickListener {
+                    if (P.lockLayout) return@setOnLongClickListener false
+                    Ui.haptic(it, HapticFeedbackConstants.LONG_PRESS); appMenu(app, this, onHome = false); true
+                }
             }
             Ui.pressable(iv)
             dock.addView(FrameLayout(this).apply {
@@ -669,6 +672,7 @@ class HomeActivity : Activity() {
     // ───────────────────────────── menus ─────────────────────────────
 
     private fun homeMenu(x: Float, y: Float) {
+        if (P.lockLayout) return   // locked: long-press shows nothing
         Ui.haptic(root, HapticFeedbackConstants.LONG_PRESS)
         anchor.x = x; anchor.y = y
         val m = Ui.Menu(this)
@@ -680,6 +684,7 @@ class HomeActivity : Activity() {
     }
 
     private fun appMenu(app: AppItem, v: View, onHome: Boolean) {
+        if (P.lockLayout) return   // locked: no menu, no changes, no uninstall
         val m = Ui.Menu(this)
         Actions.addShortcuts(this, m, app, v)
         if (!P.lockLayout) {

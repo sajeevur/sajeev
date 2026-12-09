@@ -113,7 +113,7 @@ object Actions {
                     .item(if (P.isLocked(app.key)) "Unlock app" else "Lock app") { toggleLock(a, app) {} }
                     .item("App info") { info(a, app) }
                     .show(v)
-            })
+            }, allowWhenLocked = true)
         ad.items = hidden
         val content: View = if (hidden.isEmpty()) TextView(a).apply {
             text = "No hidden apps right now.\n\nLong-press any app → Hide app, choose below, or hide groups of apps on a schedule in Settings."
