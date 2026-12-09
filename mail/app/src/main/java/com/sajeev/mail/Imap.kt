@@ -13,7 +13,7 @@ import javax.mail.search.FromStringTerm
 import javax.mail.search.OrTerm
 import javax.mail.search.SearchTerm
 
-/** Talks to Gmail over IMAP (imap.gmail.com) using the account's app password. Call only from a background thread. */
+/** Talks to Gmail over IMAP / SMTP for the active account (Google sign-in or app password). Call only from a background thread. */
 object Imap {
     private var store: Store? = null
     private var storeUser: String? = null
@@ -434,7 +434,8 @@ object Imap {
             val p = scan(m, false).atts.getOrNull(index) ?: throw MessagingException("Attachment not found.")
             val safe = attName(p, index).replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_").trim().take(120)
                 .let { if (it.isEmpty() || it.all { ch -> ch == '.' }) "attachment-${index + 1}" else it }
-            val folder = java.io.File(dir, "$key-$uid-$index").apply { mkdirs() }
+            // Per account too: two accounts can have an email with the same folder and number.
+            val folder = java.io.File(dir, "$key${Accounts.sfx(c)}-$uid-$index").apply { mkdirs() }
             val out = java.io.File(folder, safe)
             if (!out.exists() || out.length() == 0L) {
                 val tmp = java.io.File(folder, "$safe.part")
@@ -604,7 +605,7 @@ object Imap {
             e is com.google.android.gms.common.api.ApiException -> GoogleAuth.explain(e)
             e is GoogleAuth.NeedsConsent -> "Google needs you to allow access again."
             e is AuthenticationFailedException && Account.googleMode ->
-                "Gmail refused the Google sign-in. Sign out and sign in with Google again."
+                "Gmail refused the Google sign-in. Sign in with Google again (your emails stay on the phone)."
             e is AuthenticationFailedException ->
                 "Gmail refused the sign-in. Check the address and app password, and that IMAP is on in Gmail settings."
             has(java.net.UnknownHostException::class.java) -> "No internet connection. Check Wi-Fi or mobile data and try again."

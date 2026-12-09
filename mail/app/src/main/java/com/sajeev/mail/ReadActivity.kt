@@ -15,8 +15,9 @@ import java.text.DateFormat
 import java.util.Date
 
 /**
- * Shows one email, zoomed to fit the screen. Images are put into the page by the app (see [Images]); any that
- * can't load are left out. Remote images load by themselves per Settings (default: on Wi-Fi only); otherwise they wait for "Show images".
+ * Shows one email at a readable size (see [render]). Images are put into the page by the app (see [Images]); any
+ * that can't load are left out. Remote images load by themselves per Settings (default: on Wi-Fi only);
+ * otherwise they wait for "Show images".
  */
 class ReadActivity : BaseActivity() {
     private lateinit var web: WebView
@@ -52,7 +53,7 @@ class ReadActivity : BaseActivity() {
                 busy("Updating…", { Imap.markRead(this, folder, listOf(uid), false) }) { toast("Marked as unread"); finish() }
             }
             p.item("Text size", R.drawable.ic_text_size, sub = Mailbox.TEXT_ZOOMS.first { it.first == Mailbox.textZoom(this) }.second) { textSize() }
-            if (shown.isNotEmpty()) p.item(if (original) "Fit to screen" else "Original layout", R.drawable.ic_image,
+            if (wideNow) p.item(if (original) "Fit to screen" else "Original layout", R.drawable.ic_image,
                 sub = if (original) "Readable text size" else "As the sender designed it") { original = !original; render(shown) }
             p.item("Save as PDF", R.drawable.ic_pdf, sub = "With formatting and images") { exportPdf(m) }
             if (locked()) p.item("Unlock", R.drawable.ic_lock_open, sub = "Allow deleting it again") { setLock(false) }
@@ -232,7 +233,7 @@ class ReadActivity : BaseActivity() {
 
     /**
      * Who sent it and who got it, one person per line: the name in bold, and under it the full address exactly
-     * as in the email (never shortened). Your own address says "(you)". Reply-To shows only when replies would go
+     * as in the email (never shortened). Your own address is labelled "You". Reply-To shows only when replies would go
      * somewhere other than the sender, a common sign of a fake email. Tap a person to copy or write to them.
      */
     private fun addressBlock(m: Mail, b: Imap.Body): View {
@@ -387,10 +388,6 @@ class ReadActivity : BaseActivity() {
     }
 
     /**
-     * Loads [h] zoomed to fit: if the email was designed for a fixed width wider than the screen (e.g. a 600 px
-     * newsletter), the page is laid out at that width and scaled down to fit; otherwise normal reading size.
-     */
-    /**
      * Shows the email at a readable size. Most emails are designed for a 600–900 px wide column, which a phone
      * would have to shrink until the text is tiny. Instead, only the parts wider than the screen are narrowed
      * to fit ([fitWidths]), so the text keeps its real size and wraps; the reading size from "Text size" (and
@@ -403,6 +400,7 @@ class ReadActivity : BaseActivity() {
         val design = Regex("(?i)(?:\\bwidth\\s*=\\s*[\"']?|[;\"'\\s]width\\s*:\\s*)(\\d{3,4})(?:px)?")
             .findAll(h).map { it.groupValues[1].toInt() }.filter { it in 320..1400 }.maxOrNull()
         val wide = design != null && design + 24 > screen
+        wideNow = wide
         val content = if (wide && !original) fitWidths(h, screen - 24) else h
         val viewport = if (wide && original) "width=${design!! + 24}" else "width=device-width, initial-scale=1"
         web.settings.layoutAlgorithm = if (original) WebSettings.LayoutAlgorithm.TEXT_AUTOSIZING else WebSettings.LayoutAlgorithm.NORMAL
@@ -429,6 +427,8 @@ class ReadActivity : BaseActivity() {
 
     /** "Original layout" chosen in ⋮ for this email. */
     private var original = false
+    /** The email is wider than the screen, so "Original layout" would look different. */
+    private var wideNow = false
 
     private fun textSize() {
         val cur = Mailbox.textZoom(this)

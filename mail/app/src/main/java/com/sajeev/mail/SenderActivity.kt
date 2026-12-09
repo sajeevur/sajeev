@@ -161,14 +161,14 @@ class SenderActivity : BaseActivity() {
         }
         if (bySender || locked) p.item("Delete", R.drawable.ic_delete, color = cRed, sub = "Locked · asks to confirm it's you") { forceDelete() }
         else p.item("Delete", R.drawable.ic_delete, color = cRed) {
-            busy("Deleting…", { Imap.delete(this, folder, listOf(m.uid)) }) { kept -> if (kept > 0) forceDelete() else load() }
+            busy("Deleting…", { Imap.delete(this, folder, listOf(m.uid)) }) { kept -> if (kept > 0) forceDelete() else { toast("Moved to Trash"); load() } }
         }
         if (!bySender && !locked && m.msgId.isNotBlank()) p.item("Lock", R.drawable.ic_lock, sub = "Protect it from being deleted") {
             Mailbox.setLocked(this, m.msgId, true); toast("Locked. This email won't be deleted."); load()
         }
-        if (folder == "inbox") p.item("Archive", R.drawable.ic_archive) { busy("Archiving…", { Imap.archive(this, listOf(m.uid)) }) { load() } }
+        if (folder == "inbox") p.item("Archive", R.drawable.ic_archive) { busy("Archiving…", { Imap.archive(this, listOf(m.uid)) }) { toast("Archived"); load() } }
         p.item(if (m.seen) "Mark unread" else "Mark read", R.drawable.ic_done) {
-            busy("Updating…", { Imap.markRead(this, folder, listOf(m.uid), !m.seen) }) { load() }
+            busy("Updating…", { Imap.markRead(this, folder, listOf(m.uid), !m.seen) }) { toast(if (m.seen) "Marked as unread" else "Marked as read"); load() }
         }
         p.secondary("Close").show()
     }

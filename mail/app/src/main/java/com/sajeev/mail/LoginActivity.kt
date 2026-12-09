@@ -33,6 +33,10 @@ class LoginActivity : BaseActivity() {
             window.statusBarColor = cBg
             if (!dark) window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
         }
+        // Adding an account, or signing in again: a back arrow to return to your mail.
+        if (adding || Account.signedIn(this)) header.addView(headerIcon(R.drawable.ic_back) { finish() }.apply {
+            imageTintList = android.content.res.ColorStateList.valueOf(cText); contentDescription = "Back"
+        })
         val scroll = ScrollView(this).apply { isFillViewport = true }
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(px(28), px(8), px(28), px(28))

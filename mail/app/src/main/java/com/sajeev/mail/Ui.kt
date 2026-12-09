@@ -133,9 +133,8 @@ open class BaseActivity : Activity() {
 
     class Act(val icon: Int, val label: String, val color: Int, val onClick: () -> Unit)
 
-    /** A bar of equal-width buttons, icon above label (like Gmail's bottom actions). */
     /**
-     * The bottom row of action buttons. Used with one hand (see [Hand]) the buttons get bigger and the ones you
+     * The bottom row of action buttons: equal widths, icon above label. Used with one hand (see [Hand]) the buttons get bigger and the ones you
      * tap most move next to your thumb; with both hands they stay in their usual order across the row.
      */
     fun actionRow(acts: List<Act>) = LinearLayout(this).apply {
@@ -353,8 +352,13 @@ open class BaseActivity : Activity() {
         if (System.currentTimeMillis() < authUntil) { ok(); return }
         val km = getSystemService(android.app.KeyguardManager::class.java)
         if (km == null || !km.isDeviceSecure) {
-            if (!noLockWarned) { noLockWarned = true; showError("This phone has no screen lock. Set a PIN, pattern or fingerprint in Android Settings → Security so locked emails ask for it.") }
-            ok(); return
+            // Say it once, before going on (so the message isn't hidden behind the screen that opens next).
+            if (noLockWarned) { ok(); return }
+            noLockWarned = true
+            popup(R.drawable.ic_lock, "No screen lock on this phone",
+                "Locked emails open without asking until you set a PIN, pattern or fingerprint in Android Settings → Security.")
+                .primary("OK") { ok() }.show()
+            return
         }
         val passed = { authUntil = System.currentTimeMillis() + 15_000; ok() }
         if (Build.VERSION.SDK_INT >= 29) {

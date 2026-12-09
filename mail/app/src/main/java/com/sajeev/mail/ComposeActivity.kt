@@ -78,7 +78,12 @@ class ComposeActivity : BaseActivity() {
         }
 
         val me = Account.email(this) ?: ""; val myName = Account.name(this)
-        row("From", text(if (myName.isBlank()) me else "$myName <$me>", 15f, cText, lines = 1).apply { setPadding(0, px(14), 0, px(14)) })
+        // The account it's sent from: name, and the full address under it (never shortened).
+        row("From", LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(0, px(10), 0, px(10))
+            if (myName.isNotBlank()) addView(text(myName, 15f, cText, true))
+            addView(text(me, 15f, if (myName.isBlank()) cText else cSub).apply { breakStrategy = android.text.Layout.BREAK_STRATEGY_SIMPLE })
+        })
         to = addressField()
         cc = addressField()
         bcc = addressField()
