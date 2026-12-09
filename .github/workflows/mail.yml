@@ -1,4 +1,4 @@
-name: Build Mail Groups APK
+name: Build Mail APK
 on:
   push:
     paths: ['mail/**', '.github/workflows/mail.yml']
@@ -23,13 +23,13 @@ jobs:
           else echo "::warning::MAIL_SIGNING_KEYSTORE secret not set; using a throwaway key (updates won't install over old builds)"; fi
       - run: gradle :app:assembleRelease
         env: { MAIL_SIGNING_PASSWORD: '${{ secrets.MAIL_SIGNING_PASSWORD }}' }
-      - run: cp app/build/outputs/apk/release/*.apk MailGroups.apk
+      - run: cp app/build/outputs/apk/release/*.apk Mail.apk
       - uses: actions/upload-artifact@v4
-        with: { name: mailgroups-apk, path: mail/MailGroups.apk }
+        with: { name: mail-apk, path: mail/Mail.apk }
       - name: Publish release (direct download link)
         uses: softprops/action-gh-release@v2
         with:
           tag_name: mail-latest
-          name: Mail Groups (latest build)
+          name: Mail (latest build)
           make_latest: false
-          files: mail/MailGroups.apk
+          files: mail/Mail.apk

@@ -1,4 +1,4 @@
-# Mail Groups (Gmail only)
+# Mail (Gmail only)
 
 An Android Gmail app that **groups every email by sender address** (or by domain), biggest piles first,
 so junk can be cleared a whole sender at a time. Separate app from Firewall: own package (`com.sajeev.mail`),
@@ -16,15 +16,15 @@ own build, own signing key, own release.
 ## Sign in
 Google needs an **app password** for this (your normal password won't work):
 1. Turn on 2-Step Verification for your Google account.
-2. Open <https://myaccount.google.com/apppasswords>, create one named "Mail Groups", copy the 16 letters.
+2. Open <https://myaccount.google.com/apppasswords>, create one named "Mail", copy the 16 letters.
 3. Gmail → Settings → See all settings → Forwarding and POP/IMAP → **Enable IMAP**.
 
 The password is stored encrypted on the phone (Android Keystore). The app only talks to `imap.gmail.com` / `smtp.gmail.com`
 (and to a sender's unsubscribe link when you tap Unsubscribe).
 
 ## Get the APK
-Every push that changes `mail/` runs the **Build Mail Groups APK** workflow → Actions tab → latest run → `mailgroups-apk`,
-or download `MailGroups.apk` from the **Mail Groups (latest build)** release (tag `mail-latest`).
+Every push that changes `mail/` runs the **Build Mail APK** workflow → Actions tab → latest run → `mail-apk`,
+or download `Mail.apk` from the **Mail (latest build)** release (tag `mail-latest`).
 
 ## Signing (so updates install over the old version)
 Add two repository secrets (Settings → Secrets and variables → Actions):

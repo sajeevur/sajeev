@@ -13,7 +13,7 @@ import android.widget.ScrollView
 class LoginActivity : BaseActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        headerTitle("Mail Groups", "Sign in to Gmail")
+        headerTitle("Mail", "Sign in to Gmail")
 
         val scroll = ScrollView(this)
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(px(16), px(16), px(16), px(24)) }
@@ -67,7 +67,7 @@ class LoginActivity : BaseActivity() {
         help.addView(text(
             "Google doesn't let apps use your normal password. Make a separate app password instead:\n\n" +
             "1. Turn on 2-Step Verification for your Google account (if it isn't already).\n" +
-            "2. Open the App passwords page (button below), name it \"Mail Groups\" and tap Create.\n" +
+            "2. Open the App passwords page (button below), name it \"Mail\" and tap Create.\n" +
             "3. Copy the 16 letters here.\n\n" +
             "Also make sure IMAP is on: Gmail → Settings → See all settings → Forwarding and POP/IMAP → Enable IMAP.\n\n" +
             "Your password stays on this phone (encrypted). The app talks only to Gmail's servers. " +

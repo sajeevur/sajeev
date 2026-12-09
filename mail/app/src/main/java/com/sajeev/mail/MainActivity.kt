@@ -43,7 +43,7 @@ class MainActivity : BaseActivity() {
         if (!Account.signedIn(this)) { startActivity(Intent(this, LoginActivity::class.java)); finish(); return }
         byDomain = Mailbox.byDomain(this); sort = Mailbox.sort(this)
 
-        subTitle = headerTitle("Mail Groups", Account.email(this)).second
+        subTitle = headerTitle("Mail", Account.email(this)).second
         header.addView(headerButton("⟳") { sync(force = true) })
         header.addView(headerButton("⚙") { settings() })
 
