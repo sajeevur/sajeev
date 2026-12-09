@@ -1,6 +1,5 @@
 package com.sajeev.mail
 
-import android.app.AlertDialog
 import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
@@ -157,36 +156,47 @@ class RichEditor(private val a: BaseActivity, val et: RichEditText) {
                     else arrayOf("Default", "Red", "Blue", "Green", "Orange", "Purple", "Grey")
         val colors = if (highlight) intArrayOf(0, 0xFFFFEB3B.toInt(), 0xFFB9F6CA.toInt(), 0xFFBBDEFB.toInt(), 0xFFF8BBD0.toInt(), 0xFFFFE0B2.toInt())
                      else intArrayOf(0, 0xFFD93025.toInt(), 0xFF1A56DB.toInt(), 0xFF188038.toInt(), 0xFFE37400.toInt(), 0xFF9334E6.toInt(), 0xFF5F6368.toInt())
-        val labels = names.mapIndexed { i, n ->
-            android.text.SpannableString("●  $n").apply {
+        val p = a.popup(R.drawable.ic_palette, if (highlight) "Highlight" else "Text colour", "For the selected text")
+        names.forEachIndexed { i, n ->
+            val label = android.text.SpannableString("●   $n").apply {
                 setSpan(ForegroundColorSpan(if (colors[i] == 0) a.cSub else colors[i]), 0, 1, 0)
+                setSpan(RelativeSizeSpan(1.4f), 0, 1, 0)
             }
-        }.toTypedArray<CharSequence>()
-        AlertDialog.Builder(a).setTitle(if (highlight) "Highlight" else "Text colour").setItems(labels) { _, i ->
-            if (highlight) applyToSelection(BackgroundColorSpan::class.java, if (colors[i] == 0) null else ({ BackgroundColorSpan(colors[i]) }))
-            else applyToSelection(ForegroundColorSpan::class.java, if (colors[i] == 0) null else ({ ForegroundColorSpan(colors[i]) }))
-        }.show()
+            p.item(label) {
+                if (highlight) applyToSelection(BackgroundColorSpan::class.java, if (colors[i] == 0) null else ({ BackgroundColorSpan(colors[i]) }))
+                else applyToSelection(ForegroundColorSpan::class.java, if (colors[i] == 0) null else ({ ForegroundColorSpan(colors[i]) }))
+            }
+        }
+        p.secondary("Cancel").show()
     }
 
     private fun pickSize() {
         val names = arrayOf("Small", "Normal", "Large", "Huge"); val sizes = floatArrayOf(0.8f, 1f, 1.3f, 1.7f)
-        AlertDialog.Builder(a).setTitle("Text size").setItems(names) { _, i ->
-            applyToSelection(RelativeSizeSpan::class.java, if (sizes[i] == 1f) null else ({ RelativeSizeSpan(sizes[i]) }))
-        }.show()
+        val p = a.popup(R.drawable.ic_text_size, "Text size", "For the selected text")
+        names.forEachIndexed { i, n ->
+            p.item(android.text.SpannableString(n).apply { setSpan(RelativeSizeSpan(sizes[i]), 0, n.length, 0) }) {
+                applyToSelection(RelativeSizeSpan::class.java, if (sizes[i] == 1f) null else ({ RelativeSizeSpan(sizes[i]) }))
+            }
+        }
+        p.secondary("Cancel").show()
     }
 
     private fun addLink() {
         val s = et.selectionStart; val e = et.selectionEnd
-        val input = EditText(a).apply { hint = "https://…"; setSingleLine(); inputType = android.text.InputType.TYPE_TEXT_VARIATION_URI }
-        AlertDialog.Builder(a).setTitle(if (s == e) "Insert link" else "Link selected text").setView(LinearLayout(a).apply {
-            setPadding(a.px(20), a.px(8), a.px(20), 0); addView(input, LinearLayout.LayoutParams(-1, -2))
-        }).setPositiveButton("OK") { _, _ ->
-            var url = input.text.toString().trim(); if (url.isEmpty()) return@setPositiveButton
-            if (!Regex("^[a-zA-Z][a-zA-Z0-9+.-]*:").containsMatchIn(url)) url = if ('@' in url && '/' !in url) "mailto:$url" else "https://$url"
-            val t = et.text
-            if (s == e) { t.insert(s, url); t.setSpan(URLSpan(url), s, s + url.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
-            else { t.getSpans(s, e, URLSpan::class.java).forEach { t.removeSpan(it) }; t.setSpan(URLSpan(url), s, e, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
-        }.setNegativeButton("Cancel", null).show()
+        val input = EditText(a).apply {
+            hint = "https://…"; setSingleLine(); inputType = android.text.InputType.TYPE_TEXT_VARIATION_URI
+            textSize = 16f; setTextColor(a.cText); setHintTextColor(a.cSub)
+            background = a.round(a.cBg, 12, a.cLine); setPadding(a.px(14), a.px(12), a.px(14), a.px(12))
+        }
+        a.popup(R.drawable.ic_link, if (s == e) "Insert link" else "Link selected text", "Web address or email address")
+            .view(input).secondary("Cancel").primary("Add link") {
+                var url = input.text.toString().trim(); if (url.isEmpty()) return@primary
+                if (!Regex("^[a-zA-Z][a-zA-Z0-9+.-]*:").containsMatchIn(url)) url = if ('@' in url && '/' !in url) "mailto:$url" else "https://$url"
+                val t = et.text
+                if (s == e) { t.insert(s, url); t.setSpan(URLSpan(url), s, s + url.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
+                else { t.getSpans(s, e, URLSpan::class.java).forEach { t.removeSpan(it) }; t.setSpan(URLSpan(url), s, e, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
+            }.show()
+        input.requestFocus()
     }
 
     private fun clear() {

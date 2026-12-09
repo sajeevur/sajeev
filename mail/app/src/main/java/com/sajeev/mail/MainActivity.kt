@@ -1,6 +1,5 @@
 package com.sajeev.mail
 
-import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
@@ -204,10 +203,11 @@ class MainActivity : BaseActivity() {
             addView(icon(R.drawable.ic_sort, cSub, 18))
             addView(text(sorts[sort], 13.5f, cText), lp(-2, -2, l = 6))
             setOnClickListener {
-                AlertDialog.Builder(this@MainActivity).setTitle("Sort by")
-                    .setSingleChoiceItems(sorts.toTypedArray(), sort) { d, i ->
-                        d.dismiss(); sort = i; buildChips(); refresh()   // only until you switch tab or reopen
-                    }.show()
+                val p = popup(R.drawable.ic_sort, "Sort by")
+                sorts.forEachIndexed { i, label ->
+                    p.item(label, checked = i == sort) { sort = i; buildChips(); refresh() }   // only until you switch tab or reopen
+                }
+                p.show()
             }
         })
     }
@@ -300,9 +300,8 @@ class MainActivity : BaseActivity() {
             if (folder == f) { syncError = Imap.explain(e); refresh() }
             else syncIfStale()
             if (e is javax.mail.AuthenticationFailedException) {
-                AlertDialog.Builder(this).setTitle("Sign-in failed").setMessage(Imap.explain(e))
-                    .setPositiveButton("Sign in again") { _, _ -> startActivity(Intent(this, LoginActivity::class.java)) }
-                    .setNegativeButton("Close", null).show()
+                popup(R.drawable.ic_warning, "Sign-in failed", Imap.explain(e), cRed)
+                    .secondary("Close").primary("Sign in again") { startActivity(Intent(this, LoginActivity::class.java)) }.show()
             }
         }) { r ->
             syncing = false; syncMsg = null; if (folder == f) syncError = null; swipe.isRefreshing = false; loader.hide(); refresh()
@@ -319,45 +318,43 @@ class MainActivity : BaseActivity() {
     private fun settings() {
         val lim = Mailbox.scanLimit(this)
         val blocked = Mailbox.blocked(this)
-        val items = arrayOf(
-            "Emails to scan per folder: ${if (lim == 0) "all" else "newest " + n(lim)}",
-            "Blocked senders (${blocked.size})",
-            "Load images in emails automatically: ${if (Mailbox.autoImages(this)) "On" else "Off"}",
-            "Sign out (${Account.email(this)})",
-        )
-        AlertDialog.Builder(this).setTitle("Settings").setItems(items) { _, which ->
-            when (which) {
-                0 -> {
-                    val opts = intArrayOf(2000, 10000, 50000, 0)
-                    val labels = arrayOf("Newest 2,000 (fastest)", "Newest 10,000", "Newest 50,000", "All emails (slow the first time)")
-                    AlertDialog.Builder(this).setTitle("Emails to scan per folder")
-                        .setSingleChoiceItems(labels, opts.indexOf(lim).coerceAtLeast(0)) { d, i ->
-                            d.dismiss(); Mailbox.setScanLimit(this, opts[i]); sync(force = true)
-                        }.show()
+        val auto = Mailbox.autoImages(this)
+        popup(R.drawable.ic_settings, "Settings")
+            .item("Emails to scan per folder", R.drawable.ic_list, sub = if (lim == 0) "All emails" else "Newest ${n(lim)}") {
+                val opts = intArrayOf(2000, 10000, 50000, 0)
+                val labels = listOf("Newest 2,000" to "Fastest", "Newest 10,000" to "Recommended",
+                    "Newest 50,000" to "Slower first load", "All emails" to "Slow the first time")
+                val p = popup(R.drawable.ic_list, "Emails to scan per folder", "More emails means a slower first load. Later refreshes stay quick.")
+                opts.forEachIndexed { i, o ->
+                    p.item(labels[i].first, sub = labels[i].second, checked = o == lim) { Mailbox.setScanLimit(this, o); sync(force = true) }
                 }
-                1 -> blockedList()
-                2 -> {
-                    val on = !Mailbox.autoImages(this); Mailbox.setAutoImages(this, on)
-                    toast(if (on) "Images load automatically" else "Images load only when you tap \"Show images\" (blocks trackers)")
-                }
-                3 -> confirm("Sign out?", "Removes the app password and cached emails from this phone.", "Sign out") {
+                p.secondary("Cancel").show()
+            }
+            .item("Blocked senders", R.drawable.ic_block, sub = if (blocked.isEmpty()) "None" else plural(blocked.size, "sender")) { blockedList() }
+            .item("Load images automatically", R.drawable.ic_image, sub = if (auto) "On · tap to turn off (blocks trackers)" else "Off · tap to turn on") {
+                Mailbox.setAutoImages(this, !auto)
+                toast(if (!auto) "Images load automatically" else "Images load only when you tap \"Show images\"")
+            }
+            .item("Sign out", R.drawable.ic_logout, color = cRed, sub = Account.email(this)) {
+                confirm("Sign out?", "Removes your sign-in and cached emails from this phone.", "Sign out") {
                     worker.execute { Imap.disconnect() }
                     Account.clear(this); Mailbox.clearAll(this)
                     startActivity(Intent(this, LoginActivity::class.java)); finish()
                 }
             }
-        }.show()
+            .secondary("Close").show()
     }
 
     private fun blockedList() {
         val b = Mailbox.blocked(this).sorted()
         if (b.isEmpty()) { toast("No blocked senders. Select a sender and tap Block."); return }
-        AlertDialog.Builder(this).setTitle("Blocked (tap to unblock)")
-            .setItems(b.map { if ('@' in it) it else "Everyone at $it" }.toTypedArray()) { _, i ->
-                confirm("Unblock ${b[i]}?", "New emails from them will stay in your Inbox again.", "Unblock") {
-                    Mailbox.unblock(this, b[i]); toast("Unblocked ${b[i]}")
-                }
-            }.setNegativeButton("Close", null).show()
+        val p = popup(R.drawable.ic_block, "Blocked senders", "Tap one to unblock it.", cRed)
+        for (k in b) p.item(if ('@' in k) k else "Everyone at $k", R.drawable.ic_block) {
+            confirm("Unblock $k?", "New emails from them will stay in your Inbox again.", "Unblock") {
+                Mailbox.unblock(this, k); toast("Unblocked $k")
+            }
+        }
+        p.secondary("Close").show()
     }
 
     // ---- list rows ----

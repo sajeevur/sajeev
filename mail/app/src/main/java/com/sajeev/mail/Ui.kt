@@ -1,7 +1,6 @@
 package com.sajeev.mail
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
@@ -16,7 +15,6 @@ import android.view.View
 import android.view.WindowInsets
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.widget.Toast
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -134,11 +132,50 @@ open class BaseActivity : Activity() {
     fun lp(w: Int = -1, h: Int = -2, weight: Float = 0f, l: Int = 0, t: Int = 0, r: Int = 0, b: Int = 0) =
         LinearLayout.LayoutParams(w, h, weight).apply { setMargins(px(l), px(t), px(r), px(b)) }
 
-    fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
+    fun popup(icon: Int?, title: String, message: CharSequence? = null, tone: Int = cAccent) = Popup(this, icon, title, message, tone)
 
+    /** Yes / Cancel question. The icon and colour follow the action (red for Delete, Block, Sign out…). */
     fun confirm(title: String, msg: String, ok: String, action: () -> Unit) {
-        AlertDialog.Builder(this).setTitle(title).setMessage(msg)
-            .setPositiveButton(ok) { _, _ -> action() }.setNegativeButton("Cancel", null).show()
+        val (ic, danger) = when {
+            ok.startsWith("Delete") || ok == "Discard" -> R.drawable.ic_delete to true
+            ok == "Block" -> R.drawable.ic_block to true
+            ok == "Sign out" -> R.drawable.ic_logout to true
+            ok == "Archive" -> R.drawable.ic_archive to false
+            ok == "Unsubscribe" -> R.drawable.ic_unsub to false
+            ok == "Unblock" -> R.drawable.ic_block to false
+            ok == "Send" -> R.drawable.ic_send to false
+            else -> R.drawable.ic_help to false
+        }
+        popup(ic, title, msg, if (danger) cRed else cAccent).secondary("Cancel").primary(ok, danger) { action() }.show()
+    }
+
+    // ---- short messages: a card that slides up from the bottom (replaces Android's plain toast) ----
+    private var snack: View? = null
+
+    fun toast(s: String) {
+        val bad = s.startsWith("⚠") || Regex("(?i)couldn'?t|failed|refused|error|no internet|not found|check this|isn'?t").containsMatchIn(s)
+        val good = !bad && Regex("(?i)^(moved|sent|archived|marked|blocked|unblocked|unsubscribed|deleted|saved|images load|access allowed|up to date|\\d)").containsMatchIn(s)
+        val (ic, tone) = when { bad -> R.drawable.ic_warning to cRed; good -> R.drawable.ic_check_circle to cGreen; else -> R.drawable.ic_info to cAccent }
+        val host = window.decorView as? android.widget.FrameLayout ?: return
+        snack?.let { host.removeView(it) }
+        val card = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL; background = round(cCard, 16, cLine); elevation = px(10).toFloat()
+            setPadding(px(14), px(12), px(16), px(12)); setOnClickListener { hideSnack(this) }
+            addView(icon(ic, tone, 24))
+            addView(text(s.removePrefix("⚠").trim(), 15f, cText), lp(0, -2, 1f, l = 12))
+        }
+        val bottom = root.paddingBottom + px(20)
+        host.addView(card, android.widget.FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { setMargins(px(16), 0, px(16), bottom) })
+        snack = card
+        card.alpha = 0f; card.translationY = px(40).toFloat()
+        card.animate().alpha(1f).translationY(0f).setDuration(220).start()
+        card.postDelayed({ hideSnack(card) }, (2500L + s.length * 45L).coerceAtMost(8000L))
+    }
+
+    private fun hideSnack(v: View) {
+        v.animate().alpha(0f).translationY(px(30).toFloat()).setDuration(180).withEndAction {
+            (v.parent as? android.view.ViewGroup)?.removeView(v); if (snack === v) snack = null
+        }.start()
     }
 
     /** Runs [work] off the main thread, then [done] or an error toast on it (skipped if the screen has closed). */
@@ -160,7 +197,7 @@ open class BaseActivity : Activity() {
 
     /** A small blocking progress dialog for actions (delete, archive…). */
     fun <T> busy(label: String, work: () -> T, done: (T) -> Unit) {
-        val dlg = AlertDialog.Builder(this).setMessage(label).setCancelable(false).show()
+        val dlg = Popup(this, null, label, null, cAccent, spinner = true).apply { cancelable = false }.show()
         bg(work, { e ->
             dlg.dismiss()
             if (e is GoogleAuth.NeedsConsent) askGoogle(e) { busy(label, work, done) } else toast(Imap.explain(e))

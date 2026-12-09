@@ -105,8 +105,11 @@ class ReadActivity : BaseActivity() {
                 val fwd = "\n\n---------- Forwarded message ---------\nFrom: ${b.from}\nDate: " +
                     DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(m.date)) +
                     "\nSubject: ${m.subject}\nTo: ${b.to}\n\n" + b.plain +
-                    (if (b.attachments.isNotEmpty()) "\n\n(Attachments not included: ${b.attachments.joinToString(", ")})" else "")
-                ComposeActivity.open(this, "Forward", subject = re(m.subject, "Fwd:"), body = fwd)
+                    ""
+                if (b.attachments.isEmpty()) ComposeActivity.open(this, "Forward", subject = re(m.subject, "Fwd:"), body = fwd)
+                else busy("Getting attachments…", {
+                    b.attachments.indices.map { i -> fileUri(Imap.attachment(this, folder, uid, i, attDir())) }
+                }) { uris -> ComposeActivity.open(this, "Forward", subject = re(m.subject, "Fwd:"), body = fwd, attach = uris) }
             } },
             Act(R.drawable.ic_delete, "Delete", cRed) {
                 busy("Deleting…", { Imap.delete(this, folder, listOf(uid)) }) { toast("Moved to Trash"); finish() }
@@ -128,8 +131,7 @@ class ReadActivity : BaseActivity() {
             body = b
             progress.visibility = View.GONE
             if (b.to.isNotEmpty()) meta.text = "${meta.text} · to ${b.to}"
-            if (b.attachments.isNotEmpty()) top.addView(text("📎 " + b.attachments.joinToString(", ") +
-                "  (open in Gmail to download)", 13f, cSub, lines = 2), lp(t = 8))
+            if (b.attachments.isNotEmpty()) top.addView(attachmentCards(folder, uid, b.attachments), lp(t = 10))
             // Text first (remote images left out), then again with the images once downloaded.
             render(Images.inline(b.html, b.inline, remote = false))
             val hasRemote = Regex("(?is)<img\\b[^>]*\\bsrc\\s*=\\s*[\"']?https?:").containsMatchIn(b.html)
@@ -139,6 +141,79 @@ class ReadActivity : BaseActivity() {
             }
             web.visibility = View.VISIBLE
         }
+    }
+
+    // ---- attachments ----
+
+    private fun attDir() = java.io.File(cacheDir, "attachments")
+    private fun fileUri(f: java.io.File) = androidx.core.content.FileProvider.getUriForFile(this, "com.sajeev.mail.files", f)
+
+    private fun sizeText(n: Int) = when {
+        n < 0 -> ""
+        n < 1024 -> "$n B"
+        n < 1024 * 1024 -> "${n / 1024} KB"
+        else -> "%.1f MB".format(n / 1048576.0)
+    }
+
+    private fun typeIcon(mime: String) = when {
+        mime.startsWith("image/") -> R.drawable.ic_image
+        mime.startsWith("message/") -> R.drawable.ic_mail
+        else -> R.drawable.ic_attach
+    }
+
+    /** Horizontal row of cards (icon, name, size); tap one for Open / Share / Save. */
+    private fun attachmentCards(folder: String, uid: Long, atts: List<Imap.Att>): View {
+        val row = LinearLayout(this)
+        atts.forEachIndexed { i, att ->
+            val card = LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL; background = round(cBg, 12, cLine)
+                setPadding(px(10), px(8), px(14), px(8)); foreground = ripple()
+                addView(icon(typeIcon(att.mime), cAccent, 24))
+                addView(LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    addView(text(att.name, 14f, cText, true, 1).apply { maxWidth = px(200) })
+                    val ext = att.name.substringAfterLast('.', "").uppercase().take(5)
+                    addView(text(listOf(ext, sizeText(att.size)).filter { it.isNotEmpty() }.joinToString(" · "), 12f, cSub, lines = 1))
+                }, lp(-2, -2, l = 10))
+                setOnClickListener { attachmentMenu(folder, uid, i, att) }
+            }
+            row.addView(card, lp(-2, -2, r = 8))
+        }
+        return android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(row) }
+    }
+
+    private fun attachmentMenu(folder: String, uid: Long, i: Int, att: Imap.Att) {
+        fun get(then: (java.io.File) -> Unit) = busy("Downloading ${att.name}…", { Imap.attachment(this, folder, uid, i, attDir()) }, then)
+        popup(typeIcon(att.mime), att.name, sizeText(att.size).ifEmpty { null })
+            .item("Open", R.drawable.ic_inbox, sub = "View it in another app") { get { open(it, att.mime) } }
+            .item("Share", R.drawable.ic_forward, sub = "Send to WhatsApp, Drive…") { get { share(it, att.mime) } }
+            .item("Save to Downloads", R.drawable.ic_archive, sub = "Keep a copy on the phone") { get { save(it, att.mime) } }
+            .secondary("Close").show()
+    }
+
+    private fun open(f: java.io.File, mime: String) {
+        val i = Intent(Intent.ACTION_VIEW).setDataAndType(fileUri(f), mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        try { startActivity(Intent.createChooser(i, "Open with")) } catch (e: Exception) { toast("No app on this phone can open this file. Try Share or Save.") }
+    }
+
+    private fun share(f: java.io.File, mime: String) {
+        val i = Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, fileUri(f)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        startActivity(Intent.createChooser(i, "Share"))
+    }
+
+    private fun save(f: java.io.File, mime: String) {
+        if (android.os.Build.VERSION.SDK_INT < 29) { share(f, mime); return }
+        bg({
+            val v = android.content.ContentValues().apply {
+                put(android.provider.MediaStore.Downloads.DISPLAY_NAME, f.name)
+                put(android.provider.MediaStore.Downloads.MIME_TYPE, mime)
+                put(android.provider.MediaStore.Downloads.IS_PENDING, 1)
+            }
+            val uri = contentResolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, v)!!
+            contentResolver.openOutputStream(uri)!!.use { out -> f.inputStream().use { it.copyTo(out) } }
+            v.clear(); v.put(android.provider.MediaStore.Downloads.IS_PENDING, 0)
+            contentResolver.update(uri, v, null, null)
+        }) { toast("Saved ${f.name} to Downloads") }
     }
 
     /** Downloads the images on their own thread (not the Gmail worker), then shows the page with them. */

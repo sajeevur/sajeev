@@ -45,4 +45,6 @@ dependencies {
     implementation("com.google.android.gms:play-services-auth:21.3.0")
     // Pull down to refresh.
     implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.1.0")
+    // Share downloaded attachments with other apps (FileProvider).
+    implementation("androidx.core:core:1.13.1")
 }

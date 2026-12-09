@@ -1,6 +1,5 @@
 package com.sajeev.mail
 
-import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
@@ -114,13 +113,13 @@ class SenderActivity : BaseActivity() {
     }
 
     private fun mailMenu(m: Mail) {
-        val items = mutableListOf("Delete" to { busy("Deleting…", { Imap.delete(this, folder, listOf(m.uid)) }) { load() } })
-        if (folder == "inbox") items += "Archive" to { busy("Archiving…", { Imap.archive(this, listOf(m.uid)) }) { load() } }
-        items += (if (m.seen) "Mark unread" else "Mark read") to {
+        val p = popup(R.drawable.ic_mail, m.subject.ifBlank { "(no subject)" }, fmtDate(m.date))
+        p.item("Delete", R.drawable.ic_delete, color = cRed) { busy("Deleting…", { Imap.delete(this, folder, listOf(m.uid)) }) { load() } }
+        if (folder == "inbox") p.item("Archive", R.drawable.ic_archive) { busy("Archiving…", { Imap.archive(this, listOf(m.uid)) }) { load() } }
+        p.item(if (m.seen) "Mark unread" else "Mark read", R.drawable.ic_done) {
             busy("Updating…", { Imap.markRead(this, folder, listOf(m.uid), !m.seen) }) { load() }
         }
-        AlertDialog.Builder(this).setTitle(m.subject.ifBlank { "(no subject)" })
-            .setItems(items.map { it.first }.toTypedArray()) { _, i -> items[i].second() }.show()
+        p.secondary("Close").show()
     }
 
     private inner class MailAdapter : BaseAdapter() {

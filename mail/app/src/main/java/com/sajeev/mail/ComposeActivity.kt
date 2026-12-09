@@ -26,6 +26,7 @@ class ComposeActivity : BaseActivity() {
     private val suggest by lazy { ContactAdapter() }
     private lateinit var toolbarSlot: LinearLayout
     private var sent = false
+    private var startFiles = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -89,6 +90,10 @@ class ComposeActivity : BaseActivity() {
         subject.setText(intent.getStringExtra("subject").orEmpty())
         body.setText(intent.getStringExtra("body").orEmpty())
         body.setSelection(0)
+        // Forwarded attachments.
+        @Suppress("DEPRECATION")
+        intent.getParcelableArrayListExtra<Uri>("attach")?.let { list -> for (u in list) files += u to fileName(u); showFiles() }
+        startFiles = files.size
         (if (to.text.isBlank()) to else body).requestFocus()
 
         // Refresh "people you've written to" from Gmail's Sent folder now and then.
@@ -180,7 +185,7 @@ class ComposeActivity : BaseActivity() {
     }
 
     private fun leave() {
-        val typed = body.text.toString() != intent.getStringExtra("body").orEmpty() || files.isNotEmpty() ||
+        val typed = body.text.toString() != intent.getStringExtra("body").orEmpty() || files.size != startFiles ||
             (intent.getStringExtra("to").isNullOrBlank() && to.text.isNotBlank())
         if (sent || !typed) finish() else confirm("Discard this email?", "What you wrote will be lost.", "Discard") { finish() }
     }
@@ -243,10 +248,11 @@ class ComposeActivity : BaseActivity() {
 
         /** Opens the compose screen. */
         fun open(c: Context, title: String = "New email", to: String = "", cc: String = "", subject: String = "",
-                 body: String = "", inReplyTo: String? = null, references: String? = null) {
+                 body: String = "", inReplyTo: String? = null, references: String? = null, attach: List<Uri> = emptyList()) {
             c.startActivity(Intent(c, ComposeActivity::class.java).putExtra("title", title).putExtra("to", to)
                 .putExtra("cc", cc).putExtra("subject", subject).putExtra("body", body)
-                .putExtra("inReplyTo", inReplyTo).putExtra("references", references))
+                .putExtra("inReplyTo", inReplyTo).putExtra("references", references)
+                .putParcelableArrayListExtra("attach", ArrayList(attach)))
         }
     }
 }

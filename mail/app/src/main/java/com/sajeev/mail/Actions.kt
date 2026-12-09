@@ -88,14 +88,15 @@ fun BaseActivity.unsubscribeGroups(folder: String, groups: List<Group>, byDomain
                 append("\n\nAlso delete the ${BaseActivity.plural(cachedCount(groups), "email")} you already have from them?")
             }
             pages.firstOrNull()?.let { runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(it))) } }
-            android.app.AlertDialog.Builder(this).setTitle("Unsubscribe").setMessage(msg)
-                .setPositiveButton("Delete them") { _, _ ->
+            popup(if (done.isNotEmpty()) R.drawable.ic_check_circle else R.drawable.ic_unsub, "Unsubscribe", msg,
+                if (done.isNotEmpty()) cGreen else cAccent)
+                .secondary("Keep") { then() }
+                .primary("Delete them", danger = true) {
                     busy("Deleting…", {
                         val uids = Imap.uidsFor(this, folder, groups.map { it.key }, byDomain)
                         Imap.delete(this, folder, uids); uids.size
                     }) { n -> toast("Moved ${BaseActivity.plural(n, "email")} to Trash"); then() }
-                }
-                .setNegativeButton("Keep") { _, _ -> then() }.show()
+                }.apply { cancelable = false }.show()
         }
     }
 }

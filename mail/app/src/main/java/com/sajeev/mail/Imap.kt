@@ -334,8 +334,11 @@ object Imap {
 
     // ---- reading ----
 
+    /** An attachment as listed in the reader. */
+    class Att(val name: String, val mime: String, val size: Int)
+
     class Body(
-        val html: String, val attachments: List<String>, val to: String,
+        val html: String, val attachments: List<Att>, val to: String,
         /** Plain text of the email, for quoting in a reply / forward. */
         val plain: String,
         val messageId: String?, val references: String?,
@@ -344,12 +347,15 @@ object Imap {
         val inline: Map<String, String> = emptyMap(),
     )
 
-    /** Downloads one email's text and marks it read. */
-    fun body(c: Context, key: String, uid: Long): Body = withFolder(c, key, Folder.READ_WRITE) { f ->
-        val m = f.getMessageByUID(uid) ?: throw MessagingException("This email is no longer in the folder.")
+    /** What's inside an email: its text, its attachments (in a fixed order) and inline images. */
+    private class Scan {
         var html: String? = null; var plain: String? = null
-        val atts = ArrayList<String>()
+        val atts = ArrayList<Part>()
         val inline = HashMap<String, String>()
+    }
+
+    private fun scan(m: Message, readInline: Boolean): Scan {
+        val r = Scan()
         fun text(p: Part): String = try { p.content.toString() } catch (e: Exception) {
             p.inputStream.readBytes().toString(Charsets.UTF_8)
         }
@@ -364,21 +370,54 @@ object Imap {
                 // Logo etc. referenced from the HTML (cid:): keep it for display rather than listing it.
                 p.isMimeType("image/*") && (p as? javax.mail.internet.MimePart)?.contentID != null &&
                     !Part.ATTACHMENT.equals(disp, true) -> {
-                    val cid = (p as javax.mail.internet.MimePart).contentID.trim('<', '>', ' ')
-                    runCatching {
+                    if (readInline) runCatching {
+                        val cid = (p as javax.mail.internet.MimePart).contentID.trim('<', '>', ' ')
                         val bytes = p.inputStream.use { it.readBytes() }
-                        if (bytes.size < 4_000_000) inline[cid] = "data:" +
+                        if (bytes.size < 4_000_000) r.inline[cid] = "data:" +
                             p.contentType.substringBefore(';').trim().lowercase() + ";base64," +
                             android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
                     }
                 }
-                Part.ATTACHMENT.equals(disp, true) || (name != null && !p.isMimeType("text/*")) -> atts += name ?: "attachment"
-                p.isMimeType("text/html") -> if (html == null) html = text(p)
-                p.isMimeType("text/plain") -> if (plain == null) plain = text(p)
-                p.isMimeType("message/rfc822") -> atts += name ?: "attached email"
+                Part.ATTACHMENT.equals(disp, true) || (name != null && !p.isMimeType("text/*")) -> r.atts += p
+                p.isMimeType("text/html") -> if (r.html == null) r.html = text(p)
+                p.isMimeType("text/plain") -> if (r.plain == null) r.plain = text(p)
+                p.isMimeType("message/rfc822") -> r.atts += p
             }
         }
         walk(m)
+        return r
+    }
+
+    private fun attName(p: Part, i: Int): String {
+        val n = runCatching { p.fileName }.getOrNull()?.let { runCatching { javax.mail.internet.MimeUtility.decodeText(it) }.getOrDefault(it) }
+        return n?.ifBlank { null } ?: if (p.isMimeType("message/rfc822")) "attached-email-${i + 1}.eml" else "attachment-${i + 1}"
+    }
+    private fun attMime(p: Part) = runCatching { p.contentType.substringBefore(';').trim().lowercase() }.getOrDefault("application/octet-stream")
+
+    /** Downloads attachment number [index] of an email into [dir]; returns the file. */
+    fun attachment(c: Context, key: String, uid: Long, index: Int, dir: java.io.File): java.io.File =
+        withFolder(c, key, Folder.READ_ONLY) { f ->
+            val m = f.getMessageByUID(uid) ?: throw MessagingException("This email is no longer in the folder.")
+            val p = scan(m, false).atts.getOrNull(index) ?: throw MessagingException("Attachment not found.")
+            val safe = attName(p, index).replace(Regex("[\\\\/:*?\"<>|]"), "_").take(120)
+            val folder = java.io.File(dir, "$key-$uid-$index").apply { mkdirs() }
+            val out = java.io.File(folder, safe)
+            if (!out.exists() || out.length() == 0L) {
+                val tmp = java.io.File(folder, "$safe.part")
+                (if (p.isMimeType("message/rfc822")) java.io.ByteArrayInputStream(
+                    java.io.ByteArrayOutputStream().also { (p.content as Message).writeTo(it) }.toByteArray())
+                 else p.inputStream).use { inp -> tmp.outputStream().use { inp.copyTo(it) } }
+                tmp.renameTo(out)
+            }
+            out
+        }
+
+    /** Downloads one email's text and marks it read. */
+    fun body(c: Context, key: String, uid: Long): Body = withFolder(c, key, Folder.READ_WRITE) { f ->
+        val m = f.getMessageByUID(uid) ?: throw MessagingException("This email is no longer in the folder.")
+        val sc = scan(m, true)
+        val html = sc.html; val plain = sc.plain; val inline = sc.inline
+        val atts = sc.atts.mapIndexed { i, p -> Att(attName(p, i), attMime(p), runCatching { p.size }.getOrDefault(-1)) }
         if (!m.isSet(Flags.Flag.SEEN)) m.setFlag(Flags.Flag.SEEN, true)
         val to = runCatching { m.getRecipients(Message.RecipientType.TO)?.joinToString(", ") { (it as? InternetAddress)?.toUnicodeString() ?: it.toString() } }.getOrNull() ?: ""
         fun addrs(a: Array<Address>?) = a.orEmpty().mapNotNull { (it as? InternetAddress)?.address?.lowercase() }
