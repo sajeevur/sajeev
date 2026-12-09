@@ -22,7 +22,13 @@ class Group(val key: String, val label: String, val sub: String, val mails: List
 object Mailbox {
     val FOLDERS = listOf("inbox" to "Inbox", "spam" to "Spam", "all" to "All mail")
 
-    class Cache(var uidValidity: Long, @Volatile var mails: Map<Long, Mail>, var updated: Long)
+    class Cache(
+        var uidValidity: Long, @Volatile var mails: Map<Long, Mail>, var updated: Long,
+        /** Scan size the cache was built with (a change means a full re-scan). */
+        var limit: Int = -1,
+        /** Gmail's change counter (CONDSTORE HIGHESTMODSEQ) at the last check: only changes after it are fetched. */
+        var modseq: Long = -1,
+    )
     private val caches = HashMap<String, Cache>()
 
     @Synchronized fun cache(c: Context, key: String): Cache = caches.getOrPut(key) { load(c, key) }
@@ -39,7 +45,7 @@ object Mailbox {
                 m.getInt(5) == 1, m.getString(6), m.getInt(7) == 1)
             map[mail.uid] = mail
         }
-        Cache(o.getLong("uv"), map, o.getLong("t"))
+        Cache(o.getLong("uv"), map, o.getLong("t"), o.optInt("lim", -1), o.optLong("ms", -1))
     } catch (e: Exception) { Cache(-1, emptyMap(), 0) }
 
     @Synchronized fun save(c: Context, key: String) {
@@ -48,7 +54,8 @@ object Mailbox {
         for (m in cache.mails.values) a.put(JSONArray().put(m.uid).put(m.addr).put(m.name).put(m.subject)
             .put(m.date).put(if (m.seen) 1 else 0).put(m.unsub).put(if (m.oneClick) 1 else 0))
         val tmp = File(c.filesDir, "cache_$key.tmp")
-        tmp.writeText(JSONObject().put("uv", cache.uidValidity).put("t", cache.updated).put("m", a).toString())
+        tmp.writeText(JSONObject().put("uv", cache.uidValidity).put("t", cache.updated)
+            .put("lim", cache.limit).put("ms", cache.modseq).put("m", a).toString())
         tmp.renameTo(file(c, key))
     }
 
@@ -108,8 +115,9 @@ object Mailbox {
     fun byDomain(c: Context) = settings(c).getBoolean("byDomain", false)
     fun setByDomain(c: Context, b: Boolean) { settings(c).edit().putBoolean("byDomain", b).apply() }
 
-    fun sort(c: Context) = settings(c).getInt("sort", 0)
-    fun setSort(c: Context, s: Int) { settings(c).edit().putInt("sort", s).apply() }
+    /** 0 most emails, 1 newest (default), 2 unread, 3 A–Z. */
+    fun sort(c: Context) = settings(c).getInt("sort2", 1)
+    fun setSort(c: Context, s: Int) { settings(c).edit().putInt("sort2", s).apply() }
 
     /** Blocked entries: "someone@x.com" for a sender, "x.com" for a whole domain. */
     fun blocked(c: Context): Set<String> = settings(c).getStringSet("blocked", emptySet())!!.toSet()

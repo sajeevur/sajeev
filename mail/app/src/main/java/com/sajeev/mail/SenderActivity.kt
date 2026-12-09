@@ -54,7 +54,34 @@ class SenderActivity : BaseActivity() {
             }
             setOnItemLongClickListener { _, _, pos, _ -> mailMenu(mails[pos]); true }
         }
-        root.addView(list, lp(h = 0, weight = 1f))
+        // Pull down: check for new mail, and load this sender's older emails that the scan didn't cover.
+        swipe = androidx.swiperefreshlayout.widget.SwipeRefreshLayout(this).apply {
+            addView(list)
+            setColorSchemeColors(cAccent); setProgressBackgroundColorSchemeColor(cCard)
+            setOnRefreshListener { refreshSender() }
+        }
+        root.addView(swipe, lp(h = 0, weight = 1f))
+        // First visit: fetch everything from this sender once, quietly.
+        if (Mailbox.scanLimit(this) > 0) { swipe.isRefreshing = true; refreshSender(quiet = true) }
+    }
+
+    private lateinit var swipe: androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+
+    private fun refreshSender(quiet: Boolean = false) {
+        bg({
+            val r = Imap.sync(this, folder) { }
+            r.added to Imap.fetchSender(this, folder, key, byDomain)
+        }, { e ->
+            swipe.isRefreshing = false
+            if (e is GoogleAuth.NeedsConsent) askGoogle(e) { refreshSender() } else toast(Imap.explain(e))
+        }) { (newMail, older) ->
+            swipe.isRefreshing = false
+            load()
+            if (!quiet || older > 0) toast(listOfNotNull(
+                if (newMail > 0) plural(newMail, "new email") else null,
+                if (older > 0) "${plural(older, "older email")} from them loaded" else null,
+            ).ifEmpty { listOf("Up to date") }.joinToString(" · "))
+        }
     }
 
     override fun onResume() { super.onResume(); load() }
@@ -69,7 +96,8 @@ class SenderActivity : BaseActivity() {
         info.text = "${plural(g.count, "email")}${if (g.unread > 0) " · ${n(g.unread)} unread" else ""} · " +
             (if (fmtDate(first) == fmtDate(last)) fmtDate(last) else "${fmtDate(first)} – ${fmtDate(last)}") +
             (if (byDomain) "\n${g.sub}" else "") +
-            (if (Mailbox.isBlocked(Mailbox.blocked(this), mails[0].addr)) "\n⛔ Blocked" else "")
+            (if (Mailbox.isBlocked(Mailbox.blocked(this), mails[0].addr)) "\n⛔ Blocked" else "") +
+            "\nPull down to refresh"
         actions.removeAllViews()
         val gs = listOf(g)
         val after = { load() }

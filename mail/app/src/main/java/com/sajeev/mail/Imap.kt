@@ -86,13 +86,27 @@ object Imap {
     private fun folder(c: Context, key: String): IMAPFolder { val s = store(c); return s.getFolder(folderName(s, key)) as IMAPFolder }
 
     /** Runs [block] on the open folder; reconnects once if the connection had dropped. */
-    private fun <T> withFolder(c: Context, key: String, mode: Int, block: (IMAPFolder) -> T): T {
-        val f = try { folder(c, key).also { it.open(mode) } } catch (e: Exception) {
+    private fun <T> withFolder(c: Context, key: String, mode: Int, block: (IMAPFolder) -> T): T =
+        withFolder(c, key, mode, false) { f, _ -> block(f) }
+
+    /**
+     * Same, optionally opening with CONDSTORE so Gmail reports its change counter (HIGHESTMODSEQ, passed to
+     * [block]; -1 if not available).
+     */
+    private fun <T> withFolder(c: Context, key: String, mode: Int, condstore: Boolean, block: (IMAPFolder, Long) -> T): T {
+        fun open(): IMAPFolder = folder(c, key).also { f ->
+            val cs = condstore && (f.store as com.sun.mail.imap.IMAPStore).hasCapability("CONDSTORE")
+            if (cs) f.open(mode, com.sun.mail.imap.ResyncData.CONDSTORE) else f.open(mode)
+        }
+        val f = try { open() } catch (e: Exception) {
             if (e is AuthenticationFailedException || e is GoogleAuth.NeedsConsent ||
                 e is com.google.android.gms.common.api.ApiException) throw e
-            disconnect(); folder(c, key).also { it.open(mode) }
+            disconnect(); open()
         }
-        try { return block(f) } finally { runCatching { if (f.isOpen) f.close(false) } }
+        try {
+            val ms = if (condstore) runCatching { f.highestModSeq }.getOrDefault(-1L) else -1L
+            return block(f, if (ms > 0 && ms != Long.MAX_VALUE) ms else -1L)
+        } finally { runCatching { if (f.isOpen) f.close(false) } }
     }
 
     private fun toMail(f: IMAPFolder, m: Message): Mail {
@@ -111,37 +125,94 @@ object Imap {
 
     class SyncResult(val total: Int, val added: Int, val autoDeleted: Int)
 
-    /** Brings the folder's cache up to date: downloads headers of new emails, drops removed ones, refreshes read state. */
+    private val headerProfile = FetchProfile().apply {
+        add(UIDFolder.FetchProfileItem.UID); add(FetchProfile.Item.FLAGS)
+        add(FetchProfile.Item.ENVELOPE); add("List-Unsubscribe"); add("List-Unsubscribe-Post")
+    }
+
+    /** Downloads headers of [msgs] in chunks of 300, reporting progress. */
+    private fun download(f: IMAPFolder, msgs: List<Message>, into: MutableMap<Long, Mail>, progress: (String) -> Unit) {
+        var done = 0
+        for (chunk in msgs.chunked(300)) {
+            if (msgs.size > 300) progress("Downloading ${"%,d".format(done)} of ${"%,d".format(msgs.size)} emails…")
+            val arr = chunk.toTypedArray()
+            f.fetch(arr, headerProfile)
+            for (m in arr) runCatching { toMail(f, m) }.getOrNull()?.let { into[it.uid] = it }
+            done += chunk.size
+        }
+    }
+
+    /** UIDs on the server from [from] upwards (one short command, used to spot deleted / new emails). */
+    private fun uidsFrom(f: IMAPFolder, from: Long): List<Long> {
+        @Suppress("UNCHECKED_CAST")
+        return f.doCommand(IMAPFolder.ProtocolCommand { p ->
+            val r = p.command("UID SEARCH UID ${from.coerceAtLeast(1)}:*", null)
+            val out = ArrayList<Long>()
+            if (r.last().isOK) for (x in r) {
+                val ir = x as? com.sun.mail.imap.protocol.IMAPResponse ?: continue
+                if (ir.keyEquals("SEARCH")) while (true) { val n = ir.readLong(); if (n < 0) break; out += n }
+            }
+            p.notifyResponseHandlers(r); p.handleResult(r.last())
+            out
+        }) as List<Long>
+    }
+
+    /**
+     * Brings the folder's cache up to date. The first time (or after the scan size changes) it scans the newest
+     * emails fully; after that it only asks Gmail what changed since the last check: new emails, read/unread
+     * changes (CONDSTORE) and deletions. That's what makes later refreshes take a second or two.
+     */
     fun sync(c: Context, key: String, progress: (String) -> Unit): SyncResult {
         val cache = Mailbox.cache(c, key)
+        val limit = Mailbox.scanLimit(c)
         var added = 0
-        val next = HashMap<Long, Mail>()
-        withFolder(c, key, Folder.READ_ONLY) { f ->
-            val old = if (cache.uidValidity == f.uidValidity) cache.mails else emptyMap()
-            progress("Checking ${Mailbox.FOLDERS.first { it.first == key }.second}…")
-            val all = f.messages
-            val limit = Mailbox.scanLimit(c)
-            val recent = if (limit > 0 && all.size > limit) all.copyOfRange(all.size - limit, all.size) else all
-            f.fetch(recent, FetchProfile().apply { add(UIDFolder.FetchProfileItem.UID); add(FetchProfile.Item.FLAGS) })
-            val todo = ArrayList<Message>()
-            for (m in recent) {
-                val o = old[f.getUID(m)]
-                if (o == null) todo += m
-                else { val seen = m.isSet(Flags.Flag.SEEN); next[o.uid] = if (o.seen == seen) o else o.copy(seen = seen) }
+        withFolder(c, key, Folder.READ_ONLY, condstore = true) { f, modseq ->
+            val uv = f.uidValidity
+            val incremental = cache.uidValidity == uv && cache.limit == limit && cache.modseq > 0 && modseq > 0 &&
+                cache.mails.isNotEmpty()
+            val next = HashMap<Long, Mail>()
+            if (incremental) {
+                progress("Checking for new mail…")
+                val minUid = cache.mails.keys.min()
+                val maxUid = cache.mails.keys.max()
+                val server = uidsFrom(f, minUid)
+                val onServer = server.toHashSet()
+                for ((u, m) in cache.mails) if (u in onServer) next[u] = m        // drop deleted / moved
+                // read / unread changes since the last check
+                if (modseq != cache.modseq) for (m in f.getMessagesByUIDChangedSince(minUid, UIDFolder.LASTUID, cache.modseq)) {
+                    val u = runCatching { f.getUID(m) }.getOrNull() ?: continue
+                    val o = next[u] ?: continue
+                    val seen = m.isSet(Flags.Flag.SEEN)
+                    if (o.seen != seen) next[u] = o.copy(seen = seen)
+                }
+                // new emails
+                val fresh = server.filter { it > maxUid }
+                if (fresh.isNotEmpty()) {
+                    progress("Downloading ${plural(fresh.size)}…")
+                    val msgs = fresh.chunked(1000).flatMap { ch -> f.getMessagesByUID(ch.toLongArray()).filterNotNull() }
+                    download(f, msgs, next, progress)
+                }
+                added = fresh.size
+                // keep roughly the newest [limit]
+                if (limit > 0 && next.size > limit + limit / 5) next.keys.sorted().take(next.size - limit).forEach { next.remove(it) }
+            } else {
+                progress("Checking ${Mailbox.FOLDERS.first { it.first == key }.second}…")
+                val old = if (cache.uidValidity == uv) cache.mails else emptyMap()
+                val all = f.messages
+                val recent = if (limit > 0 && all.size > limit) all.copyOfRange(all.size - limit, all.size) else all
+                f.fetch(recent, FetchProfile().apply { add(UIDFolder.FetchProfileItem.UID); add(FetchProfile.Item.FLAGS) })
+                val todo = ArrayList<Message>()
+                for (m in recent) {
+                    val o = old[f.getUID(m)]
+                    if (o == null) todo += m
+                    else { val seen = m.isSet(Flags.Flag.SEEN); next[o.uid] = if (o.seen == seen) o else o.copy(seen = seen) }
+                }
+                download(f, todo, next, progress)
+                added = todo.size
             }
-            val fp = FetchProfile().apply {
-                add(FetchProfile.Item.ENVELOPE); add("List-Unsubscribe"); add("List-Unsubscribe-Post")
-            }
-            var done = 0
-            for (chunk in todo.chunked(300)) {
-                progress("Downloading ${"%,d".format(done)} of ${"%,d".format(todo.size)} new emails…")
-                val arr = chunk.toTypedArray()
-                f.fetch(arr, fp)
-                for (m in arr) runCatching { toMail(f, m) }.getOrNull()?.let { next[it.uid] = it }
-                done += chunk.size
-            }
-            added = todo.size
-            cache.uidValidity = f.uidValidity
+            cache.uidValidity = uv
+            cache.limit = limit
+            cache.modseq = modseq
             cache.mails = next
             cache.updated = System.currentTimeMillis()
             Mailbox.save(c, key)
@@ -151,11 +222,38 @@ object Imap {
         if (key == "inbox") {
             val blocked = Mailbox.blocked(c)
             if (blocked.isNotEmpty()) {
-                val hit = next.values.filter { Mailbox.isBlocked(blocked, it.addr) }.map { it.uid }
+                val hit = cache.mails.values.filter { Mailbox.isBlocked(blocked, it.addr) }.map { it.uid }
                 if (hit.isNotEmpty()) { progress("Removing mail from blocked senders…"); delete(c, key, hit); auto = hit.size }
             }
         }
         return SyncResult(cache.mails.size, added, auto)
+    }
+
+    private fun plural(n: Int) = if (n == 1) "1 new email" else "${"%,d".format(n)} new emails"
+
+    /**
+     * Loads every email from these senders that the scan didn't cover (older than the newest N), so a sender's
+     * page shows all of them. Returns how many were added.
+     */
+    fun fetchSender(c: Context, key: String, groupKey: String, byDomain: Boolean): Int {
+        if (Mailbox.scanLimit(c) == 0) return 0
+        val cache = Mailbox.cache(c, key)
+        var added = 0
+        withFolder(c, key, Folder.READ_ONLY) { f ->
+            val found = f.search(FromStringTerm(groupKey))
+            if (found.isEmpty()) return@withFolder
+            f.fetch(found, FetchProfile().apply { add(UIDFolder.FetchProfileItem.UID) })
+            val have = cache.mails
+            val missing = found.filter { f.getUID(it) !in have }
+            if (missing.isEmpty()) return@withFolder
+            val got = HashMap<Long, Mail>()
+            download(f, missing, got) { }
+            val match = got.filterValues { Mailbox.groupKey(it, byDomain) == groupKey }
+            cache.mails = have + match
+            added = match.size
+            Mailbox.save(c, key)
+        }
+        return added
     }
 
     /**

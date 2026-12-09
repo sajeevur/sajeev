@@ -264,7 +264,8 @@ class MainActivity : BaseActivity() {
         if (syncing) return
         syncing = true
         val f = folder
-        syncMsg = "Connecting to Gmail…"; refresh()
+        val firstLoad = Mailbox.cache(this, f).mails.isEmpty()
+        syncMsg = if (firstLoad) "Connecting to Gmail…" else "Checking for new mail…"; refresh()
         bg({
             Imap.sync(this, f) { msg -> main.post { if (!isDestroyed && folder == f) { syncMsg = msg; status.text = msg } } }
         }, { e ->
@@ -279,7 +280,7 @@ class MainActivity : BaseActivity() {
         }) { r ->
             syncing = false; syncMsg = null; swipe.isRefreshing = false; refresh()
             val bits = mutableListOf<String>()
-            if (r.added > 0 && !force) bits += "${plural(r.added, "new email")}"
+            if (r.added > 0 && !firstLoad) bits += plural(r.added, "new email")
             if (r.autoDeleted > 0) bits += "${plural(r.autoDeleted, "email")} from blocked senders moved to Trash"
             if (bits.isNotEmpty()) toast(bits.joinToString(" · "))
         }
