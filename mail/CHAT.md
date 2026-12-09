@@ -2270,3 +2270,35 @@ Build...
 ### Claude · 2026-12-09 13:45 UTC
 
 Adding the fingerprint / screen-lock check to the remaining unlock, open and delete paths, then I'll build.
+
+---
+
+### Claude · 2026-12-09 13:47 UTC
+
+**Mail 1.24** is attached, signed with your permanent key. Open it and tap **Update**. It builds and the signature checks out, but I haven't run it on a phone, so please try the fingerprint and lock parts first.
+
+**Locked items now ask for your fingerprint, face or screen lock (PIN, pattern or password):**
+- **Opening** a locked email, or a locked sender or domain from the main list.
+- **Unlocking** an email (⋮ → Unlock, or the 🔒 chip), a sender (the lock at the top of its screen), or one under Settings → Locked senders.
+- **Deleting** a locked email:
+  - Deleting a locked email is now possible again, but only after you confirm it's you. It asks "Delete this locked email?", then the fingerprint or PIN check, then moves it to Trash.
+  - **Delete all** and **Block** still skip locked emails; to delete those in bulk, unlock first.
+
+One check covers the next 2 minutes across the app, so you aren't asked again and again. Locking something never asks.
+
+If your phone has no screen lock set, there's nothing to check against, so these steps go ahead without asking. Set a screen lock to make the protection work.
+
+Also new since 1.22:
+- Save as PDF (⋮ menu in an email)
+- Lock a single email
+- Lock a whole sender or domain
+- The refresh popup appears whenever you tap ⟳
+- About shows only the app name, version, developer and email
+
+Everything is pushed and the chat log on GitHub is updated.
+
+---
+
+### You · 2026-12-09 13:47 UTC
+
+If user is swiping or scrolling or using the app except clicking on refresh button dont auto update mails. If it is idle then can do. If possible update it from the backend and refresh the list and group.
