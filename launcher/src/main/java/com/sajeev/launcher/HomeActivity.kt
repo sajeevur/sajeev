@@ -302,6 +302,9 @@ class HomeActivity : Activity() {
             clipToPadding = false
             itemAnimator = null
             isVerticalScrollBarEnabled = false
+            // Rows fade out softly at the edges instead of being cut by a hard line.
+            isVerticalFadingEdgeEnabled = true
+            setFadingEdgeLength(dp(36))
             addOnScrollListener(object : RecyclerView.OnScrollListener() {
                 override fun onScrollStateChanged(rv: RecyclerView, st: Int) {
                     if (st == RecyclerView.SCROLL_STATE_DRAGGING) { Ui.hideKeyboard(search); search.clearFocus() }
@@ -636,7 +639,7 @@ class HomeActivity : Activity() {
     }
 
     private fun onDrawerOpened() {
-        if (P.autoKeyboard) Ui.showKeyboard(search)
+        if (P.autoKeyboard && P.searchPos != P.SEARCH_HIDDEN) Ui.showKeyboard(search)
     }
 
     private fun onDrawerClosed() {
@@ -885,6 +888,13 @@ class HomeActivity : Activity() {
         return if (pos == RecyclerView.NO_POSITION) homeAdapter.itemCount else pos
     }
 
+    /** Index of the home icon under (x, y), or -1 over empty space. */
+    private fun homeChildIndexAt(x: Float, y: Float): Int {
+        val r = rectIn(homeRv)
+        val child = homeRv.findChildViewUnder(x - r.left, y - r.top) ?: return -1
+        return homeRv.getChildAdapterPosition(child)
+    }
+
     private fun dockIndexAt(x: Float): Int {
         var i = 0
         for (c in 0 until dock.childCount) {
@@ -921,7 +931,8 @@ class HomeActivity : Activity() {
                 // Home icons make room as you move over them.
                 if (onHome && info.source == FROM_HOME) {
                     val from = homeAdapter.items.indexOfFirst { it.key == info.app.key }
-                    val to = homeIndexAt(e.x, e.y).coerceAtMost(homeAdapter.itemCount - 1)
+                    // Only over another icon: empty space must not throw the icon to the end.
+                    val to = homeChildIndexAt(e.x, e.y)
                     if (from >= 0 && to >= 0 && from != to) { homeAdapter.move(from, to); Ui.haptic(homeRv) }
                 }
             }

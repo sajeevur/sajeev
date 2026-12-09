@@ -378,6 +378,7 @@ class AppAdapter(
         val px = minOf(iconPx(), Ui.cellIconCap(h.itemView.context, cols()))
         h.icon.layoutParams = LinearLayout.LayoutParams(px, px)
         h.icon.setImageBitmap(app.icon)
+        h.icon.alpha = 1f   // a reused view may still be faded from a drag
         val gap = Ui.dp(h.itemView.context, P.rowGap) / 2
         h.itemView.setPadding(0, gap, 0, gap)
         h.label.text = app.label

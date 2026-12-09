@@ -48,6 +48,8 @@ object Repo {
     private var byKey: Map<String, AppItem> = emptyMap()
     private var iconPx = 0
     private var styleSig = ""
+    /** Bumped when every icon must be redrawn; a redraw still running for an older one stops. */
+    @Volatile private var gen = 0
 
     fun init(c: Context) {
         ctx = c.applicationContext
@@ -71,15 +73,17 @@ object Repo {
     fun applyStyle(px: Int, sig: String) {
         if (px == iconPx && sig == styleSig) return
         iconPx = px; styleSig = sig
-        icons.clear()
+        gen++
+        exec.execute { icons.clear() }   // on the worker, after any older redraw has stopped
         reload()
     }
 
     /** One app was renamed or got a new icon/shape. */
-    fun refreshApp(key: String) { icons.remove(key); reload() }
+    fun refreshApp(key: String) { exec.execute { icons.remove(key) }; reload() }
 
     fun reload(evictPkg: String? = null) {
         exec.execute {
+            val myGen = gen
             if (evictPkg != null) icons.keys.removeIf { it.startsWith("$evictPkg/") }
             val list = ArrayList<AppItem>()
             for (u in la.profiles) {
@@ -101,6 +105,7 @@ object Repo {
             if (missing.isEmpty()) return@execute
             val px = if (iconPx > 0) iconPx else (54 * ctx.resources.displayMetrics.density).toInt()
             missing.forEachIndexed { n, a ->
+                if (myGen != gen) return@execute   // style changed meanwhile: don't cache old-style icons
                 icons[a.key] = render(a, px)
                 if (n == 15 || n == missing.lastIndex) {   // first screenful quickly, then the rest
                     val snapshot = HashMap(icons)

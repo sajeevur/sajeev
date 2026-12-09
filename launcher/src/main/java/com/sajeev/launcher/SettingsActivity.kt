@@ -8,6 +8,14 @@ import android.os.Bundle
 import android.provider.Settings
 import android.view.Gravity
 import android.view.WindowInsets
+import android.app.Dialog
+import android.os.SystemClock
+import android.text.Editable
+import android.text.InputType
+import android.text.TextWatcher
+import android.view.inputmethod.EditorInfo
+import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -19,26 +27,93 @@ import android.widget.Switch
 /** Settings, built as cards. Optionally behind fingerprint/PIN. */
 class SettingsActivity : Activity() {
     private lateinit var list: LinearLayout
+    private lateinit var scroll: ScrollView
+    private lateinit var header: LinearLayout
+    private lateinit var searchBox: EditText
+    private lateinit var noMatch: TextView
     private var unlocked = false
+    /** Set while one of our own pickers (file, Home app…) is open: coming back from it needs no new unlock. */
+    private var pickerOpenSince = 0L
     private fun dp(v: Int) = Ui.dp(this, v)
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         window.setDecorFitsSystemWindows(false)
         list = Ui.vbox(this).apply { setPadding(dp(16), 0, dp(16), dp(24)) }
-        val scroll = ScrollView(this).apply {
-            addView(list)
-            setOnApplyWindowInsetsListener { v, ins ->
+        scroll = ScrollView(this).apply { addView(list); clipToPadding = false; isVerticalScrollBarEnabled = false }
+
+        // Fixed header: title + search through every setting.
+        searchBox = EditText(this).apply {
+            hint = "Search settings"
+            setHintTextColor(0x99FFFFFF.toInt()); setTextColor(0xFFFFFFFF.toInt()); textSize = 16f
+            isSingleLine = true
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            imeOptions = EditorInfo.IME_ACTION_SEARCH or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+            background = null
+            setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_search, 0, 0, 0)
+            compoundDrawablePadding = dp(12)
+            setPadding(dp(16), dp(12), dp(8), dp(12))
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun afterTextChanged(e: Editable?) { applySearch(); clear.visibility = if (e.isNullOrEmpty()) View.GONE else View.VISIBLE }
+            })
+            setOnEditorActionListener { v, _, _ -> Ui.hideKeyboard(v); true }
+        }
+        header = Ui.vbox(this).apply {
+            setPadding(dp(20), 0, dp(20), dp(10))
+            background = android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(0xFF0E0F13.toInt(), 0xF20E0F13.toInt(), 0x000E0F13))
+            addView(Ui.text(context, "Launcher settings", 28f, bold = true).apply { setPadding(dp(4), dp(18), 0, dp(12)) })
+            addView(LinearLayout(context).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                background = Ui.glass(context, 26, 0x24)
+                addView(searchBox, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(clear, LinearLayout.LayoutParams(dp(44), dp(44)))
+            }, LinearLayout.LayoutParams(-1, -2))
+        }
+        noMatch = Ui.text(this, "No settings match", 15f, color = 0x99FFFFFF.toInt()).apply {
+            gravity = Gravity.CENTER; setPadding(0, dp(48), 0, 0); visibility = View.GONE
+        }
+        val root = FrameLayout(this).apply {
+            setBackgroundColor(0xFF0E0F13.toInt())
+            addView(scroll, FrameLayout.LayoutParams(-1, -1))
+            addView(noMatch, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
+            addView(header, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
+            setOnApplyWindowInsetsListener { _, ins ->
                 val s = ins.getInsets(WindowInsets.Type.systemBars())
-                v.setPadding(0, s.top, 0, s.bottom); ins
+                val ime = ins.getInsets(WindowInsets.Type.ime())
+                header.setPadding(dp(20), s.top, dp(20), dp(10))
+                header.measure(View.MeasureSpec.makeMeasureSpec(resources.displayMetrics.widthPixels, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.UNSPECIFIED)
+                scroll.setPadding(0, header.measuredHeight, 0, maxOf(s.bottom, ime.bottom))
+                (noMatch.layoutParams as FrameLayout.LayoutParams).topMargin = header.measuredHeight
+                ins
             }
         }
-        setContentView(scroll)
+        setContentView(root)
+        // Don't start with the search field focused (no keyboard popping up on open).
+        root.isFocusableInTouchMode = true; root.requestFocus()
+    }
+
+    private val clear by lazy {
+        ImageView(this).apply {
+            setImageResource(android.R.drawable.ic_menu_close_clear_cancel); alpha = 0.7f
+            val p = dp(12); setPadding(p, p, p, p)
+            background = Ui.ripple(context, null, 22)
+            contentDescription = "Clear search"
+            visibility = View.GONE
+            setOnClickListener { searchBox.text.clear() }
+        }
     }
 
     override fun onResume() {
         super.onResume()
         if (Guard.busy) return
+        // Away in one of our own pickers for long? Then ask again, as if the screen had been left.
+        if (pickerOpenSince != 0L && P.protectSettings && SystemClock.elapsedRealtime() - pickerOpenSince > PICKER_GRACE_MS) unlocked = false
+        pickerOpenSince = 0L
         if (unlocked || !P.protectSettings) { unlocked = true; render() }
         else {
             list.removeAllViews()
@@ -48,19 +123,24 @@ class SettingsActivity : Activity() {
 
     override fun onStop() {
         super.onStop()
-        // Ask again after leaving the screen.
-        if (P.protectSettings && !isChangingConfigurations && !Guard.busy) { unlocked = false; list.removeAllViews() }
+        // Ask again after leaving the screen (but not for a file / Home-app picker we opened ourselves).
+        if (P.protectSettings && !isChangingConfigurations && !Guard.busy && pickerOpenSince == 0L) {
+            unlocked = false; list.removeAllViews()
+        }
     }
 
+    /** Opens a screen we come straight back from (file picker, Home-app chooser) without re-locking. */
+    private fun openPicker(go: () -> Unit) { pickerOpenSince = SystemClock.elapsedRealtime(); go() }
+
     private fun render() {
+        val y = scroll.scrollY
         list.removeAllViews()
+        entries.clear(); cards.clear(); viewEntry.clear(); curHeader = null; curSection = ""
         iconPreview = null; clockPreview = null
-        list.addView(Ui.text(this, "Launcher", 32f, bold = true).apply { setPadding(dp(4), dp(28), 0, dp(4)) })
-        list.addView(Ui.text(this, "Smooth, private home screen", 14f, color = 0x99FFFFFF.toInt()).apply { setPadding(dp(4), 0, 0, dp(12)) })
 
         // Always visible: whether Launcher is the Home app, and a way to set it or switch back.
         val isHome = HomeRole.isDefault(this)
-        list.addView(card {
+        list.addView(card(keywords = "home app default launcher moto set change") {
             background = Ui.round(context, if (isHome) 0xFF1B2A22.toInt() else 0xFF3A2320.toInt(), 24)
             addView(Ui.text(context, if (isHome) "✓  Launcher is your Home app" else "⚠  Launcher is not your Home app", 17f, bold = true))
             addView(Ui.text(context,
@@ -68,7 +148,7 @@ class SettingsActivity : Activity() {
                 else "Pressing Home still opens your old launcher. Set Launcher as the Home app to use it.",
                 14f, color = 0xB3FFFFFF.toInt()).apply { setPadding(0, dp(4), 0, dp(14)) })
             addView(Ui.pill(context, if (isHome) "Change Home app" else "Set as Home app", filled = !isHome) {
-                if (isHome) HomeRole.openSystemSettings(this@SettingsActivity) else HomeRole.request(this@SettingsActivity)
+                openPicker { if (isHome) HomeRole.openSystemSettings(this@SettingsActivity) else HomeRole.request(this@SettingsActivity) }
             }.apply { (layoutParams as LinearLayout.LayoutParams).gravity = Gravity.START })
         })
 
@@ -76,7 +156,7 @@ class SettingsActivity : Activity() {
         list.addView(card {
             choice("Grid columns", listOf("3", "4", "5", "6"), (P.columns - 3).coerceIn(0, 3)) { P.columns = it + 3 }
             slider("Row spacing", 0, 48, P.rowGap, { "$it dp" }) { P.rowGap = it }
-            choice("Search bar", listOf("Bottom", "Top", "Hidden"), P.searchPos) { P.searchPos = it }
+            choice("App drawer search bar", listOf("Bottom", "Top", "Hidden"), P.searchPos, sub = "Where the “Search apps” bar sits in the app drawer") { P.searchPos = it }
             toggle("Blur wallpaper behind app drawer", null, P.blur) { P.blur = it }
             if (P.blur && !WallBlur.hasAccess()) row("Allow wallpaper access for blur",
                 "Android only lets apps read the wallpaper with “All files access”. Used only to blur it; Launcher has no internet") {
@@ -100,8 +180,9 @@ class SettingsActivity : Activity() {
                 setPadding(dp(8), dp(14), dp(8), dp(14))
             }
             addView(iconPreview, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+            iconPreview!!.tag = KEEP
             slider("Icon size", 40, 96, P.iconDp, { "$it dp" }) { P.iconDp = it }
-            choice("Shape", Icons.SHAPES, P.iconShape) { P.iconShape = it }
+            choice("Shape", Icons.SHAPES, P.iconShape, preview = { i -> Icons.renderShape(this@SettingsActivity, i, dp(28), Ui.accent(this@SettingsActivity)) }) { P.iconShape = it }
             if (P.iconShape == 3) slider("Corner roundness", 0, 50, P.iconCorner, { "$it %" }) { P.iconCorner = it }
             choice("Style", Icons.STYLES, P.iconStyle) { P.iconStyle = it }
             addView(Ui.text(context, "Built-in styles use Launcher's own icon set, matched to each app. Change one app: long-press it → Edit icon & name.",
@@ -139,7 +220,7 @@ class SettingsActivity : Activity() {
                 addView(clockPreview, LinearLayout.LayoutParams(-1, -2))
                 addView(datePreview, LinearLayout.LayoutParams(-1, -2))
                 addView(infoPreview, LinearLayout.LayoutParams(-1, -2))
-            }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+            }.also { it.tag = KEEP }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
             choice("Style", ClockView.STYLES, P.clockStyle) { P.clockStyle = it }
             if (P.clockStyle == ClockView.ANALOG) choice("Dial", ClockView.DIALS, P.dialStyle) { P.dialStyle = it }
             if (P.clockStyle != ClockView.ANALOG) choice("Font", Ui.FONTS, P.clockFont) { P.clockFont = it }
@@ -205,7 +286,14 @@ class SettingsActivity : Activity() {
                 }
             }
             toggle("Protect these settings", "Fingerprint/PIN to open settings", P.protectSettings, guardOff = true) { on ->
-                if (on) Guard.ensureSecret(this@SettingsActivity) { P.protectSettings = true } else P.protectSettings = false
+                if (!on) P.protectSettings = false
+                else if (Guard.hasSecret(this@SettingsActivity)) P.protectSettings = true
+                else {
+                    render()   // stays off until a PIN is actually saved
+                    Guard.setPin(this@SettingsActivity, "Your phone has no screen lock, so set a Launcher PIN to protect settings.") {
+                        P.protectSettings = true; render()
+                    }
+                }
             }
             toggle("Lock home layout", "Long-press does nothing on the home screen and apps, so nothing can be changed, hidden or uninstalled", P.lockLayout, guardOff = true) { P.lockLayout = it }
             choice("Re-lock apps", listOf("Immediately", "After 30 s", "After 1 min", "After 5 min", "At screen off"),
@@ -225,30 +313,34 @@ class SettingsActivity : Activity() {
         section("Backup")
         list.addView(card {
             row("Export settings", "Layout, icons, names, groups, hidden & locked lists → a file you choose. PIN is not included") {
-                startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                openPicker { startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                     .setType("application/json").putExtra(Intent.EXTRA_TITLE,
-                        "launcher-backup-" + java.text.SimpleDateFormat("yyyyMMdd-HHmm", java.util.Locale.US).format(java.util.Date()) + ".json"), REQ_EXPORT)
+                        "launcher-backup-" + java.text.SimpleDateFormat("yyyyMMdd-HHmm", java.util.Locale.US).format(java.util.Date()) + ".json"), REQ_EXPORT) }
             }
             row("Import settings", "Replaces current settings with a backup file") {
-                startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                    .setType("*/*"), REQ_IMPORT)
+                openPicker { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("*/*"), REQ_IMPORT) }
             }
         })
 
         section("About")
-        list.addView(card {
+        list.addView(card(keywords = "about version gestures privacy help") {
             addView(Ui.text(context,
                 "No ads, no tracking, no internet permission.\n\n" +
                 "Gestures: swipe up = all apps · swipe down = notifications · double-tap = lock · long-press empty space = menu · long-press app = shortcuts & options.\n\n" +
                 "Hidden apps are hidden from the launcher only (they still appear in Android Settings → Apps).",
-                14f, color = 0xB3FFFFFF.toInt()))
+                14f, color = 0xB3FFFFFF.toInt()).also { it.tag = KEEP })
             addView(Ui.text(context, "Version " + runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull(),
                 12f, color = 0x66FFFFFF).apply { setPadding(0, dp(12), 0, 0) })
         })
+        applySearch()
+        scroll.post { scroll.scrollTo(0, y) }
     }
 
     override fun onActivityResult(req: Int, res: Int, data: Intent?) {
         super.onActivityResult(req, res, data)
+        pickerOpenSince = 0L
+        if (P.protectSettings && !unlocked) return   // onResume asks for fingerprint/PIN first
         HomeRole.onResult(this, req)
         val uri = data?.data
         if (res == RESULT_OK && uri != null) when (req) {
@@ -265,7 +357,7 @@ class SettingsActivity : Activity() {
                 }
             }
         }
-        render()
+        if (unlocked) render()
     }
 
     // ───────────── live previews ─────────────
@@ -307,30 +399,87 @@ class SettingsActivity : Activity() {
         val i = ClockView.infoText(this); infoPreview!!.text = i ?: ""; infoPreview!!.visibility = if (i == null) View.GONE else View.VISIBLE
     }
 
-    companion object { private const val REQ_EXPORT = 10; private const val REQ_IMPORT = 11 }
+    companion object {
+        private const val REQ_EXPORT = 10; private const val REQ_IMPORT = 11
+        private const val PICKER_GRACE_MS = 3 * 60_000L
+        /** Tag for card content that stays visible while searching (previews). */
+        private const val KEEP = "keep"
+    }
+
+    // ───────────── search ─────────────
+
+    /** One setting: its views (row, plus slider bar), the words it can be found by, and its card. */
+    private class Entry(val views: MutableList<View>, val words: String, val card: LinearLayout)
+    private val entries = ArrayList<Entry>()
+    private val cards = ArrayList<Pair<LinearLayout, View?>>()      // card → its section title
+    private val viewEntry = HashMap<View, Entry>()
+    private var curHeader: View? = null
+    private var curSection = ""
+    private var curCard: LinearLayout? = null
+
+    private fun applySearch() {
+        val words = Repo.normalize(searchBox.text.toString()).split(' ').filter { it.isNotBlank() }
+        val searching = words.isNotEmpty()
+        val hits = entries.filter { e -> words.all { e.words.contains(it) } }.toHashSet()
+        var any = false
+        for ((card, head) in cards) {
+            val cardKeywords = card.getTag(R.id.keywords) as? String ?: ""
+            val wholeCard = searching && cardKeywords.isNotEmpty() && words.all { cardKeywords.contains(it) }
+            var cardHit = !searching || wholeCard
+            for (i in 0 until card.childCount) {
+                val v = card.getChildAt(i)
+                val e = viewEntry[v]
+                val show = when {
+                    !searching || wholeCard -> true
+                    e != null -> e in hits
+                    else -> false
+                }
+                if (e != null && show) cardHit = true
+                v.visibility = if (show) View.VISIBLE else View.GONE
+            }
+            if (searching && cardHit && !wholeCard) for (i in 0 until card.childCount) card.getChildAt(i).let {
+                if (it.tag == KEEP) it.visibility = View.VISIBLE
+            }
+            card.visibility = if (cardHit) View.VISIBLE else View.GONE
+            head?.visibility = card.visibility
+            if (cardHit) any = true
+        }
+        noMatch.visibility = if (searching && !any) View.VISIBLE else View.GONE
+    }
 
     // ───────────── building blocks ─────────────
 
-    private fun section(t: String) = list.addView(Ui.text(this, t.uppercase(), 12f, bold = true, color = Ui.accent(this)).apply {
-        letterSpacing = 0.1f; setPadding(dp(6), dp(22), 0, dp(8)) })
+    private fun section(t: String) {
+        val h = Ui.text(this, t.uppercase(), 12f, bold = true, color = Ui.accent(this)).apply {
+            letterSpacing = 0.1f; setPadding(dp(6), dp(22), 0, dp(8)) }
+        list.addView(h)
+        curHeader = h; curSection = t
+    }
 
-    private fun card(fill: LinearLayout.() -> Unit) = Ui.vbox(this).apply {
+    /** keywords: words that find the whole card (for cards that are mostly text). */
+    private fun card(keywords: String = "", fill: LinearLayout.() -> Unit) = Ui.vbox(this).apply {
         background = Ui.round(context, 0xFF1B1C22.toInt(), 24)
-        setPadding(dp(18), dp(14), dp(18), dp(14))
+        setPadding(dp(18), dp(8), dp(18), dp(8))
+        if (keywords.isNotEmpty()) setTag(R.id.keywords, Repo.normalize(keywords))
+        cards += this to curHeader
+        curHeader = null
+        curCard = this
         fill()
     }
 
-    private fun LinearLayout.rowBase(title: String, sub: String?): LinearLayout {
+    private fun LinearLayout.rowBase(title: String, sub: String?, extra: String = ""): LinearLayout {
         val texts = Ui.vbox(context).apply {
             addView(Ui.text(context, title, 16f))
             if (sub != null) addView(Ui.text(context, sub, 13f, color = 0x99FFFFFF.toInt()).apply { setPadding(0, dp(2), 0, 0) })
         }
         val r = LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(10), 0, dp(10))
+            setPadding(dp(4), dp(12), dp(4), dp(12))
             addView(texts, LinearLayout.LayoutParams(0, -2, 1f))
         }
         addView(r, LinearLayout.LayoutParams(-1, -2))
+        val e = Entry(mutableListOf(r), Repo.normalize("$curSection $title ${sub ?: ""} $extra"), this)
+        entries += e; viewEntry[r] = e
         return r
     }
 
@@ -355,13 +504,37 @@ class SettingsActivity : Activity() {
         }
     }
 
-    private fun LinearLayout.choice(title: String, options: List<String>, current: Int, set: (Int) -> Unit) {
-        val value = Ui.text(context, options[current], 14f, bold = true, color = Ui.accent(context))
-        rowBase(title, null).apply {
+    /** A setting with a few options: tap → bottom sheet with every option (optionally with a preview picture). */
+    private fun LinearLayout.choice(title: String, options: List<String>, current0: Int, sub: String? = null,
+                                    preview: ((Int) -> android.graphics.Bitmap?)? = null, set: (Int) -> Unit) {
+        val current = current0.coerceIn(0, options.lastIndex)   // an imported backup may hold an old value
+        val value = Ui.text(context, options[current], 14f, bold = true, color = Ui.accent(context)).apply {
+            maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; maxWidth = dp(160)
+            setPadding(dp(12), 0, 0, 0)
+        }
+        rowBase(title, sub, options.joinToString(" ")).apply {
+            background = Ui.ripple(context, null, 14)
             addView(value)
             setOnClickListener {
-                AlertDialog.Builder(this@SettingsActivity).setTitle(title)
-                    .setSingleChoiceItems(options.toTypedArray(), current) { d, i -> set(i); d.dismiss(); render() }.show()
+                lateinit var d: Dialog
+                val box = Ui.vbox(context)
+                options.forEachIndexed { i, o ->
+                    val on = i == current
+                    box.addView(LinearLayout(context).apply {
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding(dp(14), dp(12), dp(14), dp(12))
+                        background = Ui.ripple(context, if (on) Ui.round(context, 0x26FFFFFF, 16) else null, 16)
+                        preview?.invoke(i)?.let { bm ->
+                            addView(ImageView(context).apply { setImageBitmap(bm) },
+                                LinearLayout.LayoutParams(dp(28), dp(28)).apply { marginEnd = dp(14) })
+                        }
+                        addView(Ui.text(context, o, 16f, bold = on, color = if (on) Ui.accent(context) else 0xFFFFFFFF.toInt()),
+                            LinearLayout.LayoutParams(0, -2, 1f))
+                        if (on) addView(Ui.text(context, "✓", 18f, bold = true, color = Ui.accent(context)))
+                        setOnClickListener { Ui.haptic(this); d.dismiss(); if (i != current) { set(i); render() } }
+                    }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(2) })
+                }
+                d = Ui.sheet(this@SettingsActivity, title, ScrollView(context).apply { addView(box); isVerticalScrollBarEnabled = false })
             }
         }
     }
@@ -369,13 +542,15 @@ class SettingsActivity : Activity() {
     private fun LinearLayout.slider(title: String, min: Int, max: Int, value: Int, fmt: (Int) -> String, set: (Int) -> Unit) {
         val label = Ui.text(context, fmt(value), 14f, bold = true, color = Ui.accent(context))
         rowBase(title, null).addView(label)
-        addView(SeekBar(context).apply {
+        val bar = SeekBar(context).apply {
             this.min = min; this.max = max; progress = value
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(s: SeekBar, v: Int, user: Boolean) { label.text = fmt(v) }
                 override fun onStartTrackingTouch(s: SeekBar) {}
                 override fun onStopTrackingTouch(s: SeekBar) { set(s.progress); refreshPreviews() }
             })
-        }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+        }
+        addView(bar, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+        entries.last().views += bar; viewEntry[bar] = entries.last()
     }
 }

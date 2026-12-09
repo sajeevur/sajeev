@@ -15,7 +15,7 @@ object WallBlur {
     private val exec = Executors.newSingleThreadExecutor()
     @Volatile var bitmap: Bitmap? = null; private set
 
-    fun hasAccess() = Environment.isExternalStorageManager()
+    fun hasAccess() = runCatching { Environment.isExternalStorageManager() }.getOrDefault(false)
 
     fun load(c: Context, done: (Bitmap?) -> Unit) {
         val ctx = c.applicationContext
