@@ -133,17 +133,36 @@ object Icons {
     private fun isDefault(glyph: String?, shapeOv: Int) = glyph == null && shapeOv < 0 && P.iconShape == SYSTEM &&
         P.iconStyle == ST_ORIGINAL && P.iconBg == 0 && P.iconBorder == 0 && !P.iconShadow && P.iconPad == 0
 
+    /** Built-in styles change every app: a matching icon, or else the app's first letter. */
     fun glyphFor(info: LauncherActivityInfo, key: String, override: String?): String? = when {
         override == "orig" -> null
         override != null -> override
-        builtinStyle(P.iconStyle) -> Glyphs.auto(info)
+        builtinStyle(P.iconStyle) -> Glyphs.auto(info) ?: letterId(info, key)
         else -> null
+    }
+
+    fun letterId(info: LauncherActivityInfo, key: String): String {
+        val name = P.nameOverride(key) ?: info.label.toString()
+        val ch = name.firstOrNull { it.isLetterOrDigit() }?.uppercaseChar() ?: '•'
+        return "letter:$ch"
     }
 
     /** App icon with all styling applied. */
     fun render(c: Context, info: LauncherActivityInfo, key: String, user: UserHandle, px: Int,
-               glyphOv: String? = P.iconOverride(key), shapeOv: Int = P.shapeOverride(key)): Bitmap {
-        val glyph = glyphFor(info, key, glyphOv)
+               glyphOv: String? = P.iconOverride(key), shapeOv: Int = P.shapeOverride(key)): Bitmap =
+        try { renderStyled(c, info, key, user, px, glyphOv, shapeOv) }
+        catch (e: Throwable) {
+            // Never show a generic icon because styling failed: fall back to the app's real icon.
+            val d = runCatching { info.getBadgedIcon(0) }.getOrElse { c.packageManager.defaultActivityIcon }
+            Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888).also { b -> d.setBounds(0, 0, px, px); d.draw(Canvas(b)) }
+        }
+
+    private fun renderStyled(c: Context, info: LauncherActivityInfo, key: String, user: UserHandle, px: Int,
+                             glyphOv: String?, shapeOv: Int): Bitmap {
+        val art = runCatching { info.getIcon(0) }.getOrElse { c.packageManager.defaultActivityIcon }
+        var glyph = glyphFor(info, key, glyphOv)
+        // Themed: old-style (non-adaptive) icons can't be tinted nicely, so they get a themed letter.
+        if (glyph == null && glyphOv != "orig" && P.iconStyle == ST_THEMED && art !is AdaptiveIconDrawable) glyph = letterId(info, key)
         if (isDefault(glyph, shapeOv)) {
             val d = runCatching { info.getBadgedIcon(0) }.getOrElse { c.packageManager.defaultActivityIcon }
             return Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888).also { b ->
@@ -152,7 +171,7 @@ object Icons {
         }
         val shape = if (shapeOv >= 0) shapeOv else P.iconShape
         val b = draw(c, px, shape, glyph) { canvas, rect ->
-            drawArt(c, canvas, rect, runCatching { info.getIcon(0) }.getOrElse { c.packageManager.defaultActivityIcon })
+            drawArt(c, canvas, rect, art)
         }
         if (user == Process.myUserHandle()) return b
         // Work profile: keep the briefcase badge.
@@ -224,13 +243,16 @@ object Icons {
         val pad = P.iconPad / 100f
         if (d is AdaptiveIconDrawable) {
             val full = Rect(); rect.roundOut(full)
-            if (P.iconStyle == ST_THEMED && Build.VERSION.SDK_INT >= 33 && d.monochrome != null) {
+            if (P.iconStyle == ST_THEMED) {
+                // Android's own themed icon if the app has one, otherwise a tinted silhouette of its logo.
                 canvas.drawColor(c.getColor(android.R.color.system_accent1_100))
                 d.setBounds(full)
-                val mono = d.monochrome!!
-                mono.bounds = expanded(full, pad)
-                mono.colorFilter = PorterDuffColorFilter(c.getColor(android.R.color.system_accent1_800), PorterDuff.Mode.SRC_IN)
-                mono.draw(canvas)
+                val layer = (if (Build.VERSION.SDK_INT >= 33) d.monochrome else null) ?: d.foreground
+                layer?.mutate()?.let { l ->
+                    l.bounds = expanded(full, pad)
+                    l.colorFilter = PorterDuffColorFilter(c.getColor(android.R.color.system_accent1_800), PorterDuff.Mode.SRC_IN)
+                    l.draw(canvas)
+                }
                 return
             }
             d.setBounds(full)   // layers get the standard 108/72 bleed around the visible area
@@ -270,8 +292,17 @@ object Icons {
             ST_MONO -> { canvas.drawColor(Color.WHITE); glyphColor = 0xFF111214.toInt() }
             else -> { canvas.drawColor(c.getColor(android.R.color.system_accent1_100)); glyphColor = c.getColor(android.R.color.system_accent1_800) }
         }
-        val path = Glyphs.path(id) ?: return
         val size = rect.width() * 0.56f * (1f - P.iconPad / 100f)
+        if (id.startsWith("letter:")) {
+            paint.color = glyphColor
+            paint.typeface = Ui.font(0, 4)
+            paint.textSize = size * 1.05f
+            paint.textAlign = Paint.Align.CENTER
+            val t = id.removePrefix("letter:")
+            canvas.drawText(t, rect.centerX(), rect.centerY() - (paint.descent() + paint.ascent()) / 2, paint)
+            return
+        }
+        val path = Glyphs.path(id) ?: return
         val m = Matrix().apply {
             setScale(size / 24f, size / 24f)
             postTranslate(rect.centerX() - size / 2, rect.centerY() - size / 2)

@@ -118,10 +118,9 @@ object Repo {
 
     private fun render(a: AppItem, px: Int): Bitmap =
         try { Icons.render(ctx, a.info, a.key, a.user, px) }
-        catch (e: Exception) {
-            Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888).also { b ->
-                ctx.packageManager.defaultActivityIcon.apply { setBounds(0, 0, px, px); draw(Canvas(b)) }
-            }
+        catch (e: Throwable) {
+            val d = runCatching { a.info.getBadgedIcon(0) }.getOrElse { ctx.packageManager.defaultActivityIcon }
+            Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888).also { b -> d.setBounds(0, 0, px, px); d.draw(Canvas(b)) }
         }.also { it.prepareToDraw() }
 
     fun normalize(s: String): String =
