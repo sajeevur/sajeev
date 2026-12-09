@@ -40,6 +40,29 @@ class IconsTest {
         }
     }
 
+    /** The shadow must be dark grey (not the icon's colour) and fade out before the bitmap's edge. */
+    @Test fun shadowIsDarkAndNotCut() {
+        P.init(c)
+        P.iconStyle = 0; P.iconBorder = 0; P.iconShadow = true
+        val px = 192
+        val b = Icons.renderDrawable(c, AdaptiveIconDrawable(ColorDrawable(0xFFFFD000.toInt()), ColorDrawable(0)), px, 3, null)
+        save(b, "shadow_check")
+        P.iconShadow = false
+        // Just below the icon's bottom edge, in the middle: shadow pixels, grey not yellow.
+        var found = false
+        for (y in (px - px * .085f).toInt() + 2 until px) {
+            val p = b.getPixel(px / 2, y)
+            if (Color.alpha(p) in 1..254) {
+                found = true
+                assertTrue("shadow is coloured at y=$y: ${Integer.toHexString(p)}",
+                    Color.red(p) < 40 && Color.green(p) < 40 && Color.blue(p) < 40)
+            }
+        }
+        assertTrue("no shadow under the icon", found)
+        // Bottom row and bottom corners of the bitmap must be (almost) empty: no hard cut-off line.
+        for (x in 0 until px) assertTrue("shadow cut at bottom edge x=$x", Color.alpha(b.getPixel(x, px - 1)) < 12)
+    }
+
     @Test fun stylesDiffer() {
         P.init(c)
         P.iconShape = 2

@@ -204,7 +204,8 @@ object Icons {
     private fun draw(c: Context, px: Int, shape: Int, glyph: String?, art: (Canvas, RectF) -> Unit): Bitmap {
         val b = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(b)
-        val margin = if (P.iconShadow) px * .07f else px * .01f
+        // Leave room for the shadow so its blur fades out inside the bitmap instead of being cut off.
+        val margin = if (P.iconShadow) px * .085f else px * .01f
         val s = px - 2 * margin
         val rect = RectF(margin, margin, margin + s, margin + s)
         val path = shapePath(shape, s).apply { offset(margin, margin) }
@@ -220,7 +221,13 @@ object Icons {
         val shaderPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
             shader = android.graphics.BitmapShader(content, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
             if (P.iconStyle == ST_MONO) colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0f) })
-            if (P.iconShadow) setShadowLayer(px * .045f, 0f, px * .025f, 0x66000000)
+        }
+        if (P.iconShadow) {
+            // Shadow from a plain black fill: a shadow layer on the shader paint takes the icon's colours.
+            canvas.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.TRANSPARENT
+                setShadowLayer(px * .03f, 0f, px * .02f, 0x73000000)
+            })
         }
         canvas.drawPath(path, shaderPaint)
         content.recycle()
