@@ -135,7 +135,7 @@ class MainActivity : BaseActivity() {
             setOnRefreshListener { if (syncing) quietRun = false else sync(force = true) }
         }
         // Compose button floating over the list.
-        val listArea = FrameLayout(this)
+        listArea = FrameLayout(this)
         listArea.addView(swipe)
         fab = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL; background = round(cFill, 28); elevation = px(6).toFloat()
@@ -206,13 +206,52 @@ class MainActivity : BaseActivity() {
             tabs.addView(text(label, 14f, if (on) cAccent else cSub, true).apply {
                 gravity = Gravity.CENTER; setPadding(px(8), px(8), px(8), px(8))
                 background = if (on) round(cBlueSoft, 18) else null
-                setOnClickListener {
-                    if (folder == k) return@setOnClickListener
-                    folder = k; selected.clear(); syncError = null; sort = NEWEST; buildTabs(); buildChips(); refresh()
-                    autoSync()
-                }
+                setOnClickListener { openFolder(k) }
             }, lp(0, -2, 1f, l = 2, r = 2))
         }
+    }
+
+    private fun openFolder(k: String) {
+        if (folder == k) return
+        folder = k; selected.clear(); syncError = null; sort = NEWEST; buildTabs(); buildChips(); refresh()
+        autoSync()
+    }
+
+    // ---- swipe left / right on the list to move between tabs ----
+    private lateinit var listArea: FrameLayout
+    private val swipeTabs by lazy {
+        android.view.GestureDetector(this, object : android.view.GestureDetector.SimpleOnGestureListener() {
+            override fun onFling(e1: android.view.MotionEvent?, e2: android.view.MotionEvent, vx: Float, vy: Float): Boolean {
+                if (e1 == null || selected.isNotEmpty()) return false
+                val dx = e2.rawX - e1.rawX; val dy = e2.rawY - e1.rawY
+                // Clearly sideways and quick: not a scroll that drifted a little.
+                if (Math.abs(dx) < px(80) || Math.abs(dx) < Math.abs(dy) * 2 || Math.abs(vx) < px(250)) return false
+                val keys = Mailbox.FOLDERS.map { it.first }
+                val next = keys.indexOf(folder) + if (dx < 0) 1 else -1
+                if (next !in keys.indices) {   // first / last tab: a small nudge says there's nothing further
+                    listArea.animate().translationX(if (dx < 0) -px(24).toFloat() else px(24).toFloat()).setDuration(90)
+                        .withEndAction { listArea.animate().translationX(0f).setDuration(140).start() }.start()
+                    return true
+                }
+                openFolder(keys[next])
+                // The new tab's list slides in from the side you swiped towards.
+                listArea.translationX = (if (dx < 0) 1 else -1) * listArea.width * 0.3f; listArea.alpha = 0.4f
+                listArea.animate().translationX(0f).alpha(1f).setDuration(200).start()
+                return true
+            }
+        })
+    }
+    private var swipeFromList = false
+
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        if (::listArea.isInitialized) {
+            if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
+                val r = android.graphics.Rect(); listArea.getGlobalVisibleRect(r)
+                swipeFromList = r.contains(ev.rawX.toInt(), ev.rawY.toInt())
+            }
+            if (swipeFromList) swipeTabs.onTouchEvent(ev)
+        }
+        return super.dispatchTouchEvent(ev)
     }
 
     private fun chip(label: String, on: Boolean, onClick: () -> Unit) = text(label, 13.5f, if (on) Color.WHITE else cText, on).apply {
