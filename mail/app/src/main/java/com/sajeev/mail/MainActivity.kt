@@ -42,11 +42,12 @@ class MainActivity : BaseActivity() {
     private val adapter = GroupAdapter()
 
     private val sorts = listOf("Most emails", "Newest", "Unread", "A–Z")
+    private val NEWEST = 1
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (!Account.signedIn(this)) { startActivity(Intent(this, LoginActivity::class.java)); finish(); return }
-        byDomain = Mailbox.byDomain(this); sort = Mailbox.sort(this)
+        byDomain = Mailbox.byDomain(this); sort = NEWEST   // newest emails on top, always
 
         subTitle = headerTitle("Mail", Account.email(this)).second
         header.addView(headerIcon(R.drawable.ic_settings) { settings() })
@@ -171,7 +172,7 @@ class MainActivity : BaseActivity() {
                 background = if (on) round(cBlueSoft, 18) else null
                 setOnClickListener {
                     if (folder == k) return@setOnClickListener
-                    folder = k; selected.clear(); syncError = null; buildTabs(); refresh()
+                    folder = k; selected.clear(); syncError = null; sort = NEWEST; buildTabs(); buildChips(); refresh()
                     if (System.currentTimeMillis() - Mailbox.cache(this@MainActivity, k).updated > 2 * 60_000) sync()
                 }
             }, lp(0, -2, 1f, l = 2, r = 2))
@@ -205,7 +206,7 @@ class MainActivity : BaseActivity() {
             setOnClickListener {
                 AlertDialog.Builder(this@MainActivity).setTitle("Sort by")
                     .setSingleChoiceItems(sorts.toTypedArray(), sort) { d, i ->
-                        d.dismiss(); sort = i; Mailbox.setSort(this@MainActivity, i); buildChips(); refresh()
+                        d.dismiss(); sort = i; buildChips(); refresh()   // only until you switch tab or reopen
                     }.show()
             }
         })
