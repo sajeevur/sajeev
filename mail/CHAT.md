@@ -2356,3 +2356,27 @@ Do you want that?
 ### You · 2026-12-09 13:51 UTC
 
 Its not showing in the list
+
+---
+
+### Claude · 2026-12-09 13:52 UTC
+
+There was no list of locked emails in Settings, only **Locked senders**. I've added one, assuming that's the list you meant.
+
+**Settings → Locked emails** shows how many emails are locked. Tap it to see them, newest first, each with:
+- 🔒 and the subject
+- the sender's name and the date
+
+Tap an email to open it. It asks for your fingerprint or screen lock first, then you can read it or unlock it from ⋮.
+
+If some locked emails aren't among the emails loaded on this phone (for example, older than the scan limit), the bottom of the list says how many.
+
+If you meant a different list, such as the lock icon not showing on the main list, send me a screenshot.
+
+It compiles but I haven't tried it on a phone. It's pushed and the chat log is updated. The version on your phone (1.24) doesn't have this list yet. Say **Build** for a signed APK with it and the silent idle updates.
+
+---
+
+### You · 2026-12-09 13:53 UTC
+
+Got it. But there's no authentication when opening the mail grop or mail
