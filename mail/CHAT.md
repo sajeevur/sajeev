@@ -2568,3 +2568,36 @@ Say "Build" for a signed APK.
 ### You · 2026-12-09 14:19 UTC
 
 Build
+
+---
+
+### Claude · 2026-12-09 14:20 UTC
+
+Here's Mail 1.31. It's signed with your usual key, so it installs over 1.30 without uninstalling. I haven't run it on a phone.
+
+**New in this build:**
+- **Multiple Gmail accounts:** tap the letter badge at the top right to switch accounts or add another (also in Settings → Accounts). Each account keeps its own emails, locks, blocked senders, draft, name and signature. Sign out only removes the current account.
+- **Save as PDF:** wide emails like the IRCTC ticket now wrap to fit the A4 page instead of being cut off on the right.
+
+Your existing account stays signed in after updating. Please try adding a second account and switching back and forth; that's the part most likely to have problems I couldn't catch without a phone.
+
+The chat log on GitHub is updated.
+
+---
+
+### You · 2026-12-09 17:10 UTC
+
+[screenshot]
+Mail content too small for me. Is it possible auto zoomed or fit to window size or increase fon't.. do it intelligently. .. smartly
+
+---
+
+### Claude · 2026-12-09 17:12 UTC
+
+Compiles. Checking the result in a mobile-sized browser with an email laid out like that Google one, before and after:
+
+---
+
+### Claude · 2026-12-09 17:13 UTC
+
+The test confirms it: on the left is how the app shows that kind of email now, on the right with the change. Text stays full size and nothing runs off the right edge. Committing.

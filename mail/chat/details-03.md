@@ -3086,6 +3086,399 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && for i in 1 2 3 4; do git push -q -u origin ccr-0ad41868-k71xph && break; sleep $((2**i)); done; git log --oneline -1
 ```
 
+Output:
+
+```
+253 messages, 317 steps, 3 detail parts
+c822475 Mail: update chat log
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-09 14:20 UTC
+
+Here's Mail 1.31. It's signed with your usual key, so it installs over 1.30 without uninstalling. I haven't run it on a phone.
+
+**New in this build:**
+- **Multiple Gmail accounts:** tap the letter badge at the top right to switch accounts or add another (also in Settings → Accounts). Each account keeps its own emails, locks, blocked senders, draft, name and signature. Sign out only removes the current account.
+- **Save as PDF:** wide emails like the IRCTC ticket now wrap to fit the A4 page instead of being cut off on the right.
+
+Your existing account stays signed in after updating. Please try adding a second account and switching back and forth; that's the part most likely to have problems I couldn't catch without a phone.
+
+The chat log on GitHub is updated.
+
+
+---
+
+### You · 2026-12-09 17:10 UTC
+
+[screenshot]
+Mail content too small for me. Is it possible auto zoomed or fit to window size or increase fon't.. do it intelligently. .. smartly
+
+<details><summary>🔧 Inspect email WebView rendering</summary>
+
+```bash
+cd /home/user/sajeev/mail/app/src/main/java/com/sajeev/mail && grep -n "fun render" -A40 ReadActivity.kt; grep -n "settings\.\|textZoom\|ZoomControls\|setInitialScale\|viewport\|text size\|textSize(" ReadActivity.kt | head -40
+```
+
+Output:
+
+```
+362:    private fun render(h: String) {
+363-        val design = Regex("(?i)(?:\\bwidth\\s*=\\s*[\"']?|[;\"'\\s]width\\s*:\\s*)(\\d{3,4})(?:px)?")
+364-            .findAll(h).map { it.groupValues[1].toInt() }.filter { it in 320..1400 }.maxOrNull()
+365-        val screen = (resources.displayMetrics.widthPixels / resources.displayMetrics.density).toInt()
+366-        val viewport = if (design != null && design + 24 > screen) "width=${design + 24}" else "width=device-width, initial-scale=1"
+367-        shown = h
+368-        html = "<html><head><meta name=\"viewport\" content=\"$viewport\"><style>" +
+369-            "body{margin:12px;word-wrap:break-word;overflow-wrap:break-word}" +
+370-            "img{max-width:100% !important;height:auto !important}" +
+371-            "</style></head><body>$h</body></html>"
+372-        web.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
+373-    }
+374-
+375-    /** The email body as shown now (with images once they're loaded), for Save as PDF. */
+376-    private var shown = ""
+377-    private var printWeb: WebView? = null
+378-
+379-    /**
+380-     * Save as PDF: the email with a header (subject, from, to, cc, date) goes to Android's print screen, where
+381-     * "Save as PDF" keeps all the formatting and images.
+382-     */
+383-    private fun exportPdf(m: Mail) {
+384-        val b = body ?: run { toast("Still loading the email…"); return }
+385-        fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+386-        val date = if (m.date > 0) DateFormat.getDateTimeInstance(DateFormat.LONG, DateFormat.SHORT).format(Date(m.date)) else ""
+387-        val row = { k: String, v: String -> if (v.isBlank()) "" else "<tr><td style=\"color:#666;padding:2px 12px 2px 0;vertical-align:top\">$k</td><td>${esc(v)}</td></tr>" }
+388-        val head = "<div class=\"mailhead\" style=\"font-family:Arial,sans-serif;font-size:12px;color:#222;border-bottom:1px solid #ccc;padding-bottom:10px;margin-bottom:16px\">" +
+389-            "<div style=\"font-size:18px;font-weight:bold;margin-bottom:8px\">${esc(m.subject.ifBlank { "(no subject)" })}</div><table style=\"border-collapse:collapse;font-size:12px\">" +
+390-            row("From", b.from.ifBlank { m.addr }) + row("To", b.to) + row("Cc", b.ccList.joinToString(", ")) + row("Date", date) + "</table></div>"
+391-        // Emails are often laid out for a wide screen (fixed 800–900 px tables, no-wrap cells): make everything fit
+392-        // the page width, wrapping text instead of cutting off the right side.
+393-        val fit = "@page{size:A4;margin:10mm}" +
+394-            "html,body{margin:0;padding:0;width:auto!important;min-width:0!important}" +
+395-            "body{word-wrap:break-word;overflow-wrap:anywhere}" +
+396-            "*{max-width:100%!important;box-sizing:border-box}" +
+397-            "table{width:100%!important;table-layout:auto!important}" +
+398-            "td,th{white-space:normal!important;word-break:break-word;min-width:0!important}" +
+399-            "img{height:auto!important}pre,code{white-space:pre-wrap!important}" +
+400-            ".mailhead table{width:auto!important}"
+401-        val page = "<html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><style>$fit</style></head>" +
+402-            "<body>$head${shown.ifEmpty { b.html }}</body></html>"
+106:                if (android.os.Build.VERSION.SDK_INT >= 33) settings.isAlgorithmicDarkeningAllowed = true
+107:                else if (android.os.Build.VERSION.SDK_INT >= 29) @Suppress("DEPRECATION") run { settings.forceDark = android.webkit.WebSettings.FORCE_DARK_ON }
+109:            settings.javaScriptEnabled = false
+111:            settings.blockNetworkLoads = true
+112:            settings.blockNetworkImage = false
+113:            settings.loadWithOverviewMode = true
+114:            settings.useWideViewPort = true
+115:            settings.builtInZoomControls = true
+116:            settings.displayZoomControls = false
+117:            settings.allowFileAccess = false
+118:            settings.allowContentAccess = false
+119:            settings.domStorageEnabled = false
+120:            settings.setGeolocationEnabled(false)
+121:            if (android.os.Build.VERSION.SDK_INT >= 26) settings.safeBrowsingEnabled = true
+366:        val viewport = if (design != null && design + 24 > screen) "width=${design + 24}" else "width=device-width, initial-scale=1"
+368:        html = "<html><head><meta name=\"viewport\" content=\"$viewport\"><style>" +
+401:        val page = "<html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><style>$fit</style></head>" +
+406:            settings.javaScriptEnabled = false; settings.blockNetworkLoads = true
+407:            settings.allowFileAccess = false; settings.allowContentAccess = false
+```
+
+</details>
+<details><summary>🔧 View menu and WebView setup</summary>
+
+```bash
+sed -n 40,70p ReadActivity.kt; sed -n 98,125p ReadActivity.kt
+```
+
+Output:
+
+```
+            if (id.isBlank()) { showError("Can't lock this email. It has no Message-ID."); return }
+            val apply = {
+                Mailbox.setLocked(this, id, on)
+                lockChip.visibility = if (on || senderLocked()) View.VISIBLE else View.GONE
+                toast(if (on) "Locked. This email won't be deleted." else "Unlocked")
+            }
+            if (on) apply() else authenticate("Unlock this email") { apply() }
+        }
+        header.addView(headerIcon(R.drawable.ic_more) {
+            val p = popup(null, "")
+            p.item("Mark unread", R.drawable.ic_mail) {
+                busy("Updating…", { Imap.markRead(this, folder, listOf(uid), false) }) { toast("Marked as unread"); finish() }
+            }
+            p.item("Save as PDF", R.drawable.ic_pdf, sub = "With formatting and images") { exportPdf(m) }
+            if (locked()) p.item("Unlock", R.drawable.ic_lock_open, sub = "Allow deleting it again") { setLock(false) }
+            else if (!senderLocked()) p.item("Lock", R.drawable.ic_lock, sub = "Protect it from being deleted") { setLock(true) }
+            p.show()
+        }.apply { contentDescription = "More" })
+
+        // ---- subject / date / small actions ----
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setBackgroundColor(cCard); setPadding(px(16), px(14), px(16), px(12))
+        }
+        top.addView(text(m.subject.ifBlank { "(no subject)" }, 19f, cText, true))
+        val meta = text(if (m.date > 0) DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(m.date)) else "", 13f, cSub)
+        top.addView(meta, lp(t = 4))
+        val small = LinearLayout(this).apply { setPadding(0, px(10), 0, 0) }
+        top.addView(small)
+        root.addView(top)
+        root.addView(View(this).apply { setBackgroundColor(cLine) }, lp(h = 1))
+
+
+        // ---- body ----
+        val progress = ProgressBar(this).apply { isIndeterminate = true }
+        root.addView(progress, lp(-2, -2, t = 24).apply { gravity = Gravity.CENTER_HORIZONTAL })
+        web = WebView(this).apply {
+            setBackgroundColor(if (dark) cCard else Color.WHITE)
+            // Dark mode: let the WebView darken the email too, so the whole screen stays dark.
+            if (dark) {
+                if (android.os.Build.VERSION.SDK_INT >= 33) settings.isAlgorithmicDarkeningAllowed = true
+                else if (android.os.Build.VERSION.SDK_INT >= 29) @Suppress("DEPRECATION") run { settings.forceDark = android.webkit.WebSettings.FORCE_DARK_ON }
+            }
+            settings.javaScriptEnabled = false
+            // The page never loads anything itself: images come inlined (data:) from [Images].
+            settings.blockNetworkLoads = true
+            settings.blockNetworkImage = false
+            settings.loadWithOverviewMode = true
+            settings.useWideViewPort = true
+            settings.builtInZoomControls = true
+            settings.displayZoomControls = false
+            settings.allowFileAccess = false
+            settings.allowContentAccess = false
+            settings.domStorageEnabled = false
+            settings.setGeolocationEnabled(false)
+            if (android.os.Build.VERSION.SDK_INT >= 26) settings.safeBrowsingEnabled = true
+            webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(view: WebView, req: WebResourceRequest): Boolean {
+                    openLink(req.url); return true
+                }
+```
+
+</details>
+<details><summary>🔧 Smart fit-to-screen rendering and text size option</summary>
+
+```bash
+python3 - <<'EOF'
+def edit(p, pairs):
+    s=open(p).read()
+    for a,b in pairs:
+        assert s.count(a)==1,(p,a[:70],s.count(a)); s=s.replace(a,b)
+    open(p,'w').write(s)
+edit('ReadActivity.kt',[
+('''    private fun render(h: String) {
+        val design = Regex("(?i)(?:\\\\bwidth\\\\s*=\\\\s*[\\"']?|[;\\"'\\\\s]width\\\\s*:\\\\s*)(\\\\d{3,4})(?:px)?")
+            .findAll(h).map { it.groupValues[1].toInt() }.filter { it in 320..1400 }.maxOrNull()
+        val screen = (resources.displayMetrics.widthPixels / resources.displayMetrics.density).toInt()
+        val viewport = if (design != null && design + 24 > screen) "width=${design + 24}" else "width=device-width, initial-scale=1"
+        shown = h
+        html = "<html><head><meta name=\\"viewport\\" content=\\"$viewport\\"><style>" +
+            "body{margin:12px;word-wrap:break-word;overflow-wrap:break-word}" +
+            "img{max-width:100% !important;height:auto !important}" +
+            "</style></head><body>$h</body></html>"
+        web.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
+    }''','''    /**
+     * Shows the email at a readable size. Most emails are designed for a 600–900 px wide column, which a phone
+     * would have to shrink until the text is tiny. Instead, only the parts wider than the screen are narrowed
+     * to fit ([fitWidths]), so the text keeps its real size and wraps; the reading size from "Text size" (and
+     * Android's font size) applies on top. "Original layout" in ⋮ shows the email as designed, zoomed out to
+     * fit, with the text boosted where it's in long paragraphs.
+     */
+    private fun render(h: String) {
+        shown = h
+        val screen = (resources.displayMetrics.widthPixels / resources.displayMetrics.density).toInt()
+        val design = Regex("(?i)(?:\\\\bwidth\\\\s*=\\\\s*[\\"']?|[;\\"'\\\\s]width\\\\s*:\\\\s*)(\\\\d{3,4})(?:px)?")
+            .findAll(h).map { it.groupValues[1].toInt() }.filter { it in 320..1400 }.maxOrNull()
+        val wide = design != null && design + 24 > screen
+        val body = if (wide && !original) fitWidths(h, screen - 24) else h
+        val viewport = if (wide && original) "width=${design!! + 24}" else "width=device-width, initial-scale=1"
+        web.settings.layoutAlgorithm = if (original) WebSettings.LayoutAlgorithm.TEXT_AUTOSIZING else WebSettings.LayoutAlgorithm.NORMAL
+        web.settings.textZoom = (Mailbox.textZoom(this) * resources.configuration.fontScale).toInt()
+        html = "<html><head><meta name=\\"viewport\\" content=\\"$viewport\\"><style>" +
+            "html,body{min-width:0!important}body{margin:12px;word-wrap:break-word;overflow-wrap:break-word}" +
+            "img{max-width:100% !important;height:auto !important}pre{white-space:pre-wrap}" +
+            (if (wide && !original) "table{max-width:100%!important}td,th{min-width:0!important}" else "") +
+            "</style></head><body>$body</body></html>"
+        web.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
+    }
+
+    /** Any width (attribute or style) larger than [limit] becomes 100%; min-widths that large are dropped. */
+    private fun fitWidths(h: String, limit: Int): String {
+        var s = Regex("(?i)(\\\\swidth\\\\s*=\\\\s*[\\"']?)(\\\\d{3,4})(?:px)?").replace(h) { m ->
+            if (m.groupValues[2].toInt() > limit) m.groupValues[1] + "100%" else m.value
+        }
+        s = Regex("(?i)([;\\"'\\\\s{])(min-width|width)(\\\\s*:\\\\s*)(\\\\d{3,4})(?:\\\\.\\\\d+)?px").replace(s) { m ->
+            if (m.groupValues[4].toInt() <= limit) m.value
+            else m.groupValues[1] + m.groupValues[2] + m.groupValues[3] + if (m.groupValues[2].lowercase() == "width") "100%" else "0"
+        }
+        return s
+    }
+
+    /** "Original layout" chosen in ⋮ for this email. */
+    private var original = false'''),
+('''            p.item("Save as PDF", R.drawable.ic_pdf, sub = "With formatting and images") { exportPdf(m) }''',
+'''            p.item("Text size", R.drawable.ic_text_size, sub = Mailbox.TEXT_ZOOMS.first { it.first == Mailbox.textZoom(this) }.second) { textSize() }
+            if (shown.isNotEmpty()) p.item(if (original) "Fit to screen" else "Original layout", R.drawable.ic_image,
+                sub = if (original) "Readable text size" else "As the sender designed it") { original = !original; render(shown) }
+            p.item("Save as PDF", R.drawable.ic_pdf, sub = "With formatting and images") { exportPdf(m) }'''),
+('''    /** The email body as shown now''','''    private fun textSize() {
+        val cur = Mailbox.textZoom(this)
+        val p = popup(R.drawable.ic_text_size, "Text size", "For every email. Pinch to zoom works too.")
+        for ((z, label) in Mailbox.TEXT_ZOOMS) p.item(label, checked = z == cur) {
+            Mailbox.setTextZoom(this, z); if (shown.isNotEmpty()) render(shown)
+        }
+        p.secondary("Cancel").show()
+    }
+
+    /** The email body as shown now'''),
+])
+edit('Mailbox.kt',[
+('''    fun byDomain(c: Context) =''','''    /** Reading size for emails, in percent (on top of Android's font size). */
+    fun textZoom(c: Context) = global(c).getInt("textZoom", 100).let { z -> if (TEXT_ZOOMS.any { it.first == z }) z else 100 }
+    fun setTextZoom(c: Context, z: Int) { global(c).edit().putInt("textZoom", z).apply() }
+    val TEXT_ZOOMS = listOf(85 to "Small", 100 to "Normal", 115 to "Large", 130 to "Larger", 150 to "Largest")
+
+    fun byDomain(c: Context) ='''),
+])
+EOF
+grep -n "^import android.webkit" ReadActivity.kt
+```
+
+Output:
+
+```
+8:import android.webkit.WebResourceRequest
+9:import android.webkit.WebView
+10:import android.webkit.WebViewClient
+```
+
+</details>
+<details><summary>🔧 Fix import and naming, compile</summary>
+
+```bash
+sed -i 's/^import android.webkit.WebResourceRequest$/import android.webkit.WebResourceRequest\nimport android.webkit.WebSettings/' ReadActivity.kt && python3 - <<'EOF'
+p='ReadActivity.kt'; s=open(p).read()
+for a,b in [('''        val body = if (wide && !original) fitWidths''','''        val content = if (wide && !original) fitWidths'''),('''"</style></head><body>$body</body></html>"
+        web.loadDataWithBaseURL(null, html''','''"</style></head><body>$content</body></html>"
+        web.loadDataWithBaseURL(null, html''')]:
+    assert s.count(a)==1,a; s=s.replace(a,b)
+open(p,'w').write(s)
+EOF
+cd /home/user/sajeev/mail && timeout 600 gradle :app:assembleRelease -q --console=plain -Pkotlin.compiler.execution.strategy=in-process 2>&1 | grep -v 'Picked up\|^w:' | head
+```
+
+Output:
+
+```
+[This command modified 1 file you've previously read: app/src/main/java/com/sajeev/mail/ReadActivity.kt. Call Read before editing.]
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-09 17:12 UTC
+
+Compiles. Checking the result in a mobile-sized browser with an email laid out like that Google one, before and after:
+
+<details><summary>🔧 Render before/after email layouts at phone width</summary>
+
+```bash
+cd /tmp/claude-0/s/835631861002/scratchpad/pdf && cat > read.js <<'EOF'
+const { chromium } = require('playwright');
+const email = `<table width="100%" style="min-width:348px" border="0" cellspacing="0" cellpadding="0"><tr><td align="center">
+<table border="0" cellspacing="0" cellpadding="0" style="width:640px;background:#f8f9fa"><tr><td style="padding:16px;text-align:right;font:14px Roboto,Arial;color:#5f6368">[your Gmail]</td></tr></table>
+<table width="640" border="0" cellspacing="0" cellpadding="0"><tr><td width="24"></td><td style="font:14px/24px Roboto,Arial;color:#3c4043;padding:40px 0">
+<p>Hello Sajeev,</p><p>Laws in India require us to remind you about the rules for using Google products regularly. These include the <a href="#">Google Terms of Service</a> and the Indian Information Technology Rules.</p>
+<p>Because of these rules, you aren't allowed to make or publish certain types of fake images, videos or other content that is illegal.</p>
+<p><b>Information for parents and children</b></p><p>If you're a child and your account is managed by your parent, we've also sent them this email.</p>
+<table width="200"><tr><td style="background:#1a73e8;color:#fff;padding:10px;text-align:center;border-radius:4px">Review</td></tr></table>
+</td><td width="24"></td></tr></table></td></tr></table>`;
+const limit = 411 - 24;
+function fit(h){
+  h = h.replace(/(\swidth\s*=\s*["']?)(\d{3,4})(?:px)?/gi, (m,a,n)=> +n>limit ? a+'100%' : m);
+  h = h.replace(/([;"'\s{])(min-width|width)(\s*:\s*)(\d{3,4})(?:\.\d+)?px/gi, (m,a,p,c,n)=> +n<=limit ? m : a+p+c+(p.toLowerCase()=='width'?'100%':'0'));
+  return h;
+}
+const page = (vp, body, extra) => `<html><head><meta name="viewport" content="${vp}"><style>html,body{min-width:0!important}body{margin:12px;word-wrap:break-word;overflow-wrap:break-word}img{max-width:100% !important;height:auto !important}${extra}</style></head><body>${body}</body></html>`;
+(async () => {
+  const b = await chromium.launch();
+  for (const [name, html] of [['before', page('width=664', email, '')], ['after', page('width=device-width, initial-scale=1', fit(email), 'table{max-width:100%!important}td,th{min-width:0!important}')]]) {
+    const ctx = await b.newContext({ viewport: { width: 411, height: 700 }, isMobile: true, deviceScaleFactor: 1 });
+    const p = await ctx.newPage(); await p.setContent(html); await p.screenshot({ path: name + '.png' });
+    console.log(name, await p.evaluate(() => document.documentElement.scrollWidth));
+  }
+  await b.close();
+})();
+EOF
+node read.js
+```
+
+Output:
+
+```
+before 664
+after 411
+Shell cwd was reset to /home/user/sajeev
+```
+
+</details>
+<details><summary>🔧 Combine before/after screenshots</summary>
+
+```bash
+cd /tmp/claude-0/s/835631861002/scratchpad/pdf && python3 -c "
+from PIL import Image
+a=Image.open('before.png');b=Image.open('after.png')
+c=Image.new('RGB',(a.width+b.width+10,max(a.height,b.height)),'red');c.paste(a,(0,0));c.paste(b,(a.width+10,0));c.save('cmp.png')" && echo ok
+```
+
+Output:
+
+```
+ok
+Shell cwd was reset to /home/user/sajeev
+```
+
+</details>
+<details><summary>🔧 Read `/tmp/claude-0/s/835631861002/scratchpad/pdf/cmp.png`</summary>
+
+
+
+</details>
+
+---
+
+### Claude · 2026-12-09 17:13 UTC
+
+The test confirms it: on the left is how the app shows that kind of email now, on the right with the change. Text stays full size and nothing runs off the right edge. Committing.
+
+<details><summary>🔧 Compile, commit, update chat log, push</summary>
+
+```bash
+cd /home/user/sajeev/mail && python3 - <<'EOF'
+p='app/src/main/java/com/sajeev/mail/ReadActivity.kt'; s=open(p).read()
+a='''"table{max-width:100%!important}td,th{min-width:0!important}"'''
+assert s.count(a)==1; s=s.replace(a,'''"table{max-width:100%!important}td,th{min-width:0!important;white-space:normal!important}"''')
+open(p,'w').write(s)
+EOF
+timeout 600 gradle :app:assembleRelease -q --console=plain -Pkotlin.compiler.execution.strategy=in-process 2>&1 | grep -v 'Picked up\|^w:' | head && cd /home/user/sajeev && git add mail/app && git commit -q -m "Mail: emails open at a readable size
+
+Wide emails (600-900 px designs) used to be zoomed out to fit the phone, so
+their text was tiny. Now only the parts wider than the screen are narrowed
+to fit, so text keeps its real size and wraps. Text size (Small..Largest,
+on top of Android's font size) and Original layout are in the reader's menu.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && python3 /tmp/claude-0/s/835631861002/scratchpad/tools/chat2md.py /root/.claude/projects/-home-user-sajeev/f9980611-3be7-5afc-bf66-a85d6ba6f286.jsonl mail/CHAT.md && ! grep -rqF -f /tmp/claude-0/s/835631861002/scratchpad/tools/secrets.nonempty mail/CHAT.md mail/chat && git add mail/CHAT.md mail/chat && git commit -q -m "Mail: update chat log
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && for i in 1 2 3 4; do git push -q -u origin ccr-0ad41868-k71xph && break; sleep $((2**i)); done; git log --oneline -2
+```
+
 </details>
 
 ---
