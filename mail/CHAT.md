@@ -2019,3 +2019,30 @@ You haven't picked yet on adding accounts: reply **1** (several Gmail accounts) 
 ### You · 2026-12-09 13:19 UTC
 
 When click on the mail id on top, allow copy to clipboard and show a pop-up.
+
+---
+
+### Claude · 2026-12-09 13:20 UTC
+
+Done. Tapping your email address at the top of the main screen copies it, and a small popup with a green tick says "Copied …@gmail.com". Tapping the "Mail" title above it does the same.
+
+It also works on two other screens:
+- **Sender screen:** tapping the header copies that sender's address.
+- **Open email:** tapping the header copies the sender's address.
+
+It compiles, but I haven't tried it on a phone. It's pushed, together with the new sign-in screen, and the chat log on GitHub is updated.
+
+Say **Build** if you want a signed APK of these changes. You also haven't picked yet on adding accounts: **1** (several Gmail accounts) or **1 then 2** (then Yahoo, Zoho, iCloud and others).
+
+---
+
+### You · 2026-12-09 13:20 UTC
+
+[screenshot]
+In dark mode entire screen should be dark. That count background and foreground colors may be applied a suitable one
+
+---
+
+### Claude · 2026-12-09 13:23 UTC
+
+Dark mode changes compile. Committing, updating the chat log, and pushing now.
