@@ -30,6 +30,11 @@ class ComposeActivity : BaseActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Opened from another app's Share menu or a mailto: link before signing in.
+        if (!Account.signedIn(this)) {
+            toast("Sign in to Mail first, then share again.")
+            startActivity(Intent(this, LoginActivity::class.java)); finish(); return
+        }
         header.addView(headerIcon(R.drawable.ic_back) { leave() })
         headerTitle(intent.getStringExtra("title") ?: "New email", null)
         header.addView(headerIcon(R.drawable.ic_attach) { pickFile() })
@@ -93,6 +98,7 @@ class ComposeActivity : BaseActivity() {
         // Forwarded attachments.
         @Suppress("DEPRECATION")
         intent.getParcelableArrayListExtra<Uri>("attach")?.let { list -> for (u in list) files += u to fileName(u); showFiles() }
+        fromOtherApp(intent)
         startFiles = files.size
         (if (to.text.isBlank()) to else body).requestFocus()
 
@@ -113,6 +119,49 @@ class ComposeActivity : BaseActivity() {
         threshold = 1
         setAdapter(suggest)
         setDropDownBackgroundDrawable(round(cCard, 12, cLine))
+    }
+
+    // ---- shared from another app / mailto: link ----
+
+    private fun fromOtherApp(i: Intent) {
+        fun addTo(f: EditText, list: Collection<String>) {
+            val clean = list.map { it.trim() }.filter { '@' in it }
+            if (clean.isNotEmpty()) f.setText(f.text.toString().trimEnd(' ', ',').let { if (it.isEmpty()) "" else "$it, " } + clean.joinToString(", ") + ", ")
+        }
+        fun showCcFields() { for (v in listOf(cc, bcc)) (v.parent as View).visibility = View.VISIBLE }
+        when (i.action) {
+            Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE -> {
+                i.getStringArrayExtra(Intent.EXTRA_EMAIL)?.let { addTo(to, it.toList()) }
+                i.getStringArrayExtra(Intent.EXTRA_CC)?.let { addTo(cc, it.toList()); showCcFields() }
+                i.getStringArrayExtra(Intent.EXTRA_BCC)?.let { addTo(bcc, it.toList()); showCcFields() }
+                i.getStringExtra(Intent.EXTRA_SUBJECT)?.let { if (subject.text.isBlank()) subject.setText(it) }
+                (i.getCharSequenceExtra(Intent.EXTRA_TEXT))?.let { t ->
+                    body.text.insert(0, if (body.text.isEmpty()) t else "$t\n\n")
+                }
+                @Suppress("DEPRECATION")
+                val uris: List<Uri> = if (i.action == Intent.ACTION_SEND)
+                    listOfNotNull(i.getParcelableExtra(Intent.EXTRA_STREAM))
+                else i.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty()
+                // Some apps only put the file in clipData.
+                val all = uris.ifEmpty { i.clipData?.let { cd -> (0 until cd.itemCount).mapNotNull { cd.getItemAt(it).uri } }.orEmpty() }
+                for (u in all) files += u to fileName(u)
+                if (all.isNotEmpty()) showFiles()
+            }
+            Intent.ACTION_SENDTO, Intent.ACTION_VIEW -> i.data?.takeIf { it.scheme.equals("mailto", true) }?.let { u ->
+                val raw = u.toString().substringAfter(':')
+                val addr = Uri.decode(raw.substringBefore('?'))
+                val q = raw.substringAfter('?', "").split('&').filter { '=' in it }
+                    .associate { it.substringBefore('=').lowercase() to Uri.decode(it.substringAfter('=')) }
+                addTo(to, addr.split(','))
+                q["cc"]?.let { addTo(cc, it.split(',')); showCcFields() }
+                q["bcc"]?.let { addTo(bcc, it.split(',')); showCcFields() }
+                q["subject"]?.let { subject.setText(it) }
+                q["body"]?.let { body.setText(it) }
+                i.getStringExtra(Intent.EXTRA_SUBJECT)?.let { if (subject.text.isBlank()) subject.setText(it) }
+                i.getStringExtra(Intent.EXTRA_TEXT)?.let { if (body.text.isBlank()) body.setText(it) }
+            }
+        }
+        if (i.action != null && i.action != Intent.ACTION_MAIN) (if (to.text.isBlank()) to else body).requestFocus()
     }
 
     // ---- attachments ----
