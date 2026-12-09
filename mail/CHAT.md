@@ -2069,3 +2069,36 @@ It compiles, but I haven't seen it on a phone. It's pushed and the chat log on G
 In darkmod it should be pure dark..(depends upon the display)
 Each modal and popup must have a border.
 Load images automatically only with wifi - confirm
+
+---
+
+### Claude · 2026-12-09 13:24 UTC
+
+All three are done:
+
+**Pure dark mode**
+- In dark mode the background, list, top bar and status bar are now true black. On OLED phones those pixels switch off completely.
+- Thin dark-grey lines keep rows and boxes apart.
+- Popups and the address suggestions in Compose sit just above black, so they still stand out with their border.
+- On a phone with a normal LCD screen, black looks very dark grey; that's the screen, not the app.
+
+**Borders on every popup**
+- Every popup now has a clearer border: confirmations, errors, Settings, menus, "Copied" messages, the "Sending…" spinner, the loading card and the address suggestion list.
+- The border is light grey in light mode and grey in dark mode, so the popup's edge is clear on any background.
+
+**Images load only on Wi-Fi (confirmed)**
+- The setting is now **Settings → Load images automatically**, with three choices:
+  - **On Wi-Fi only:** the new default.
+  - **Always:** Wi-Fi and mobile data.
+  - **Never:** tap "Show images" in an email.
+- On mobile data, or a phone hotspot that Android marks as metered, images wait until you tap **Show images**.
+- If you had turned images off before, it stays on **Never**.
+- The app now asks Android whether you're on Wi-Fi. That's an automatic permission, so you won't see a prompt.
+
+It compiles, but I haven't seen it on a phone. It's pushed and the chat log on GitHub is updated. Say **Build** for a signed APK with all the recent changes: sign-in screen, copy-on-tap, dark mode, borders and Wi-Fi images.
+
+---
+
+### You · 2026-12-09 13:25 UTC
+
+An about button missing!
