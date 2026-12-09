@@ -2102,3 +2102,44 @@ It compiles, but I haven't seen it on a phone. It's pushed and the chat log on G
 ### You · 2026-12-09 13:25 UTC
 
 An about button missing!
+
+---
+
+### Claude · 2026-12-09 13:26 UTC
+
+**About** is now in **Settings**, just above Sign out, with the version number shown under it. Tapping it opens a popup with:
+- **Mail**, Version 1.xx
+- "Gmail, grouped by sender. Clean up in bulk: delete, archive, unsubscribe, block."
+- "No ads, no tracking. Emails come straight from Gmail and are kept only on this phone."
+- **Source code**, which opens the app's folder on GitHub
+- **Close**
+
+It compiles, but I haven't seen it on a phone. It's pushed and the chat log on GitHub is updated. Say **Build** for a signed APK with all the recent changes.
+
+---
+
+### You · 2026-12-09 13:26 UTC
+
+Build
+
+---
+
+### Claude · 2026-12-09 13:27 UTC
+
+**Mail 1.22** is attached, signed with your permanent key. Open it and tap **Update**; no uninstall needed. It hasn't been tested on a phone yet.
+
+New since 1.17:
+- **Sign-in screen:** app icon, large "Mail" title and one big Google button, with no small print.
+- **Copy:** tap the email address at the top to copy it, and a popup confirms it.
+- **Dark mode:** true black, with a black top bar, readable light-blue counts and links, and dark email bodies.
+- **Borders:** every popup and menu now has a clear border.
+- **Images:** they load by themselves on Wi-Fi only by default. You can change this under **Settings → Load images automatically** (Never / Wi-Fi only / Always).
+- **About:** in Settings, showing the version, what the app does, the privacy note and a source-code link.
+
+Everything is pushed and the chat log on GitHub is updated. You still haven't picked yet on adding accounts: **1** (several Gmail accounts) or **1 then 2** (then Yahoo, Zoho, iCloud and others).
+
+---
+
+### You · 2026-12-09 13:29 UTC
+
+In about just mention app name, version, my mail id, Developer Name. Thats it
