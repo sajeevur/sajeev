@@ -372,6 +372,8 @@ object Imap {
         val replyTo: List<String>, val toList: List<String>, val ccList: List<String>, val from: String,
         /** Images inside the email (Content-ID -> data URI), for <img src="cid:…">. */
         val inline: Map<String, String> = emptyMap(),
+        /** Exactly as in the email's headers: (name, address) for the sender, To, Cc and Reply-To. */
+        val people: Map<String, List<Pair<String, String>>> = emptyMap(),
     )
 
     /** What's inside an email: its text, its attachments (in a fixed order) and inline images. */
@@ -453,6 +455,12 @@ object Imap {
         if (!m.isSet(Flags.Flag.SEEN)) m.setFlag(Flags.Flag.SEEN, true)
         val to = runCatching { m.getRecipients(Message.RecipientType.TO)?.joinToString(", ") { (it as? InternetAddress)?.toUnicodeString() ?: it.toString() } }.getOrNull() ?: ""
         fun addrs(a: Array<Address>?) = a.orEmpty().mapNotNull { (it as? InternetAddress)?.address?.lowercase() }
+        fun named(a: () -> Array<Address>?) = runCatching { a() }.getOrNull().orEmpty().mapNotNull { x ->
+            (x as? InternetAddress)?.let { ia -> (ia.personal?.trim().orEmpty()) to ia.toUnicodeString().substringAfterLast('<').removeSuffix(">").trim() }
+                ?.takeIf { it.second.isNotEmpty() }
+        }
+        val people = mapOf("From" to named { m.from }, "To" to named { m.getRecipients(Message.RecipientType.TO) },
+            "Cc" to named { m.getRecipients(Message.RecipientType.CC) }, "Reply-To" to named { m.replyTo })
         fun header(n: String) = runCatching { m.getHeader(n)?.firstOrNull() }.getOrNull()
         val quote = (plain ?: html?.let {
             android.text.Html.fromHtml(it.replace(Regex("(?is)<(style|script|head)[^>]*>.*?</\\1>"), ""),
@@ -467,7 +475,7 @@ object Imap {
             runCatching { addrs(m.replyTo) }.getOrDefault(emptyList()),
             runCatching { addrs(m.getRecipients(Message.RecipientType.TO)) }.getOrDefault(emptyList()),
             runCatching { addrs(m.getRecipients(Message.RecipientType.CC)) }.getOrDefault(emptyList()),
-            fromAddr?.toUnicodeString() ?: "", inline)
+            fromAddr?.toUnicodeString() ?: "", inline, people)
     }.also { Mailbox.setSeen(c, key, listOf(uid), true); it.messageId?.let { id -> Mailbox.setMsgId(c, key, uid, id.trim()) } }
 
     // ---- writing ----

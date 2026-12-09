@@ -230,30 +230,57 @@ class ReadActivity : BaseActivity() {
 
     // ---- addresses (tap to copy / write) ----
 
+    /**
+     * Who sent it and who got it, one person per line: the name in bold, and under it the full address exactly
+     * as in the email (never shortened). Your own address says "(you)". Reply-To shows only when replies would go
+     * somewhere other than the sender, a common sign of a fake email. Tap a person to copy or write to them.
+     */
     private fun addressBlock(m: Mail, b: Imap.Body): View {
-        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val all = (listOf(m.addr) + b.toList + b.ccList).distinct()
-        fun line(label: String, addrs: List<Pair<String, String>>) {
-            if (addrs.isEmpty()) return
-            val sb = android.text.SpannableStringBuilder()
-            addrs.forEachIndexed { i, (shown, addr) ->
-                if (i > 0) sb.append(",  ")
-                val st = sb.length; sb.append(shown)
-                sb.setSpan(object : android.text.style.ClickableSpan() {
-                    override fun onClick(v: View) { addressMenu(addr, all) }
-                    override fun updateDrawState(ds: android.text.TextPaint) { ds.color = cAccent; ds.isUnderlineText = false }
-                }, st, sb.length, 0)
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; background = round(if (dark) 0xFF0E0F11.toInt() else 0xFFF6F8FB.toInt(), 14, cLine)
+            setPadding(px(12), px(8), px(12), px(8))
+        }
+        val me = Account.email(this)?.lowercase()
+        val from = b.people["From"].orEmpty().ifEmpty { listOf(m.name to m.addr) }
+        val replyTo = b.people["Reply-To"].orEmpty().filter { r -> from.none { it.second.equals(r.second, true) } }
+        val groups = listOf("From" to from, "To" to b.people["To"].orEmpty(), "Cc" to b.people["Cc"].orEmpty(), "Reply-To" to replyTo)
+        val all = groups.flatMap { g -> g.second.map { it.second.lowercase() } }.distinct()
+        var first = true
+        for ((label, list) in groups) {
+            if (list.isEmpty()) continue
+            val people = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            fun person(name: String, addr: String) {
+                val you = addr.equals(me, true)
+                val p = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL; setPadding(px(6), px(4), px(6), px(4)); background = ripple()
+                    setOnClickListener { addressMenu(addr.lowercase(), all) }
+                }
+                val title = when { you -> "You"; name.isNotBlank() && !name.equals(addr, true) -> name; else -> null }
+                if (title != null) p.addView(text(title, 15.5f, cText, true, 2))
+                p.addView(text(addr + if (you && title == null) " (you)" else "", if (title == null) 15.5f else 14.5f,
+                    if (label == "Reply-To") cRed else if (title == null) cText else cAccent, title == null).apply {
+                    setTextIsSelectable(false); breakStrategy = android.text.Layout.BREAK_STRATEGY_SIMPLE
+                })
+                people.addView(p)
             }
-            val row = LinearLayout(this).apply { setPadding(0, px(2), 0, px(2)) }
-            row.addView(text(label, 13.5f, cSub).apply { minWidth = px(44) })
-            row.addView(text(sb, 13.5f, cAccent).apply {
-                movementMethod = android.text.method.LinkMovementMethod.getInstance(); highlightColor = cBlueSoft
-            }, lp(0, -2, 1f))
+            val shownMax = if (list.size > 4) 3 else list.size
+            list.take(shownMax).forEach { (n, a) -> person(n, a) }
+            if (list.size > shownMax) {
+                val more = text("+ ${list.size - shownMax} more", 14.5f, cAccent, true).apply {
+                    setPadding(px(6), px(6), px(6), px(6)); background = ripple()
+                }
+                more.setOnClickListener { people.removeView(more); list.drop(shownMax).forEach { (n, a) -> person(n, a) } }
+                people.addView(more)
+            }
+            if (!first) col.addView(View(this).apply { setBackgroundColor(cLine) }, lp(h = 1, t = 4, b = 4))
+            first = false
+            val row = LinearLayout(this)
+            row.addView(text(label, 13.5f, if (label == "Reply-To") cRed else cSub, true).apply {
+                minWidth = px(70); setPadding(0, px(6), px(4), 0)
+            })
+            row.addView(people, lp(0, -2, 1f))
             col.addView(row)
         }
-        line("From", listOf((if (m.name.isNotBlank()) "${m.name} <${m.addr}>" else m.addr) to m.addr))
-        line("To", b.toList.map { it to it })
-        line("Cc", b.ccList.map { it to it })
         return col
     }
 
