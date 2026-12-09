@@ -3898,6 +3898,391 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && for i in 1 2 3 4; do git push -q -u origin ccr-0ad41868-k71xph && break; sleep $((2**i)); done; git log --oneline -1
 ```
 
+Output:
+
+```
+263 messages, 334 steps, 3 detail parts
+3daa041 Mail: update chat log
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-09 17:19 UTC
+
+Here's Mail 1.33. It's signed with your usual key, so it installs over 1.31 without uninstalling. I haven't run it on a phone.
+
+**New in this build:**
+- **From / To / Cc:** each person is on their own line, with the name in bold and the full address underneath, exactly as written in the email. Your own address shows as "You". Reply-To appears in red only when replies would go somewhere other than the sender.
+- **Readable email text:** wide emails like that Google one no longer shrink to fit the screen; the text stays full size and wraps.
+- **New options in an email's ⋮ menu:** "Text size" (Small to Largest) and "Original layout", for when an email looks better as the sender designed it.
+
+The chat log on GitHub is updated.
+
+
+---
+
+### You · 2026-12-09 17:19 UTC
+
+No part of the app should confuse the end user and no bugs also
+
+
+---
+
+### Claude · 2026-12-09 17:19 UTC
+
+I'll go through the whole app for bugs and for anything confusing, starting with the parts changed most recently (accounts, locks, button side, email display).
+
+<details><summary>🔧 Read `/home/user/sajeev/mail/app/src/main/java/com/sajeev/mail/MainActivity.kt`</summary>
+
+
+
+</details>
+<details><summary>🔧 Read `/home/user/sajeev/mail/app/src/main/java/com/sajeev/mail/Ui.kt`</summary>
+
+
+
+</details>
+<details><summary>🔧 Read `/home/user/sajeev/mail/app/src/main/java/com/sajeev/mail/ReadActivity.kt`</summary>
+
+
+
+</details>
+<details><summary>🔧 Read `/home/user/sajeev/mail/app/src/main/java/com/sajeev/mail/SenderActivity.kt`</summary>
+
+
+
+</details>
+<details><summary>🔧 Read `/home/user/sajeev/mail/app/src/main/java/com/sajeev/mail/Actions.kt`</summary>
+
+
+
+</details>
+<details><summary>🔧 Read compose screen setup</summary>
+
+```bash
+cd /home/user/sajeev/mail/app/src/main/java/com/sajeev/mail && sed -n 30,140p ComposeActivity.kt
+```
+
+Output:
+
+```
+    private var discarded = false
+    /** The saved draft is this email (restored from it, or saved from here): clear it once sent / discarded. */
+    private var ownsDraft = false
+    private var initial = ""
+    private var titleText = "New email"
+    private var inReplyTo: String? = null
+    private var references: String? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // Opened from another app's Share menu or a mailto: link before signing in.
+        if (!Account.signedIn(this)) {
+            toast("Sign in to Mail first, then share again.")
+            startActivity(Intent(this, LoginActivity::class.java)); finish(); return
+        }
+        // Only this app's own screens may prefill (another app could otherwise slip in files or reply headers).
+        val internal = intent.getStringExtra("k") == TOKEN
+        fun extra(n: String) = if (internal) intent.getStringExtra(n) else null
+        val draft = if (internal && intent.getBooleanExtra("blank", false)) Drafts.load(this) else null
+        titleText = draft?.title ?: extra("title") ?: "New email"
+        inReplyTo = draft?.inReplyTo ?: extra("inReplyTo")
+        references = draft?.references ?: extra("references")
+
+        header.addView(headerIcon(R.drawable.ic_back) { leave() })
+        headerTitle(titleText, null)
+        header.addView(headerIcon(R.drawable.ic_attach) { pickFile() })
+        header.addView(headerIcon(R.drawable.ic_send) { send() })
+
+        val scroll = ScrollView(this).apply { isFillViewport = true; setBackgroundColor(cCard) }
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        scroll.addView(col)
+        root.addView(scroll, lp(h = 0, weight = 1f))
+        toolbarSlot = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(toolbarSlot)
+
+        fun line() = col.addView(View(this).apply { setBackgroundColor(cLine) }, lp(h = 1, l = 16))
+        fun row(label: String, field: View, extra: View? = null): LinearLayout {
+            val r = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(px(16), px(2), px(8), px(2)) }
+            r.addView(text(label, 15f, cSub).apply { minWidth = px(52) })
+            r.addView(field, lp(0, -2, 1f))
+            extra?.let { r.addView(it) }
+            if (field is MultiAutoCompleteTextView) r.getChildAt(0).apply {
+                // Long-press the label for Copy all / Paste / Clear.
+                setOnLongClickListener { addressMenu(label, field); true }
+                setOnClickListener { field.requestFocus(); field.setSelection(field.text.length) }
+            }
+            col.addView(r); line()
+            return r
+        }
+
+        val me = Account.email(this) ?: ""; val myName = Account.name(this)
+        row("From", text(if (myName.isBlank()) me else "$myName <$me>", 15f, cText, lines = 1).apply { setPadding(0, px(14), 0, px(14)) })
+        to = addressField()
+        cc = addressField()
+        bcc = addressField()
+        val ccToggle = text("Cc/Bcc", 14f, cAccent, true).apply { setPadding(px(10), px(10), px(10), px(10)) }
+        row("To", to, ccToggle)
+        val ccRow = row("Cc", cc); val ccLine = col.getChildAt(col.childCount - 1)
+        val bccRow = row("Bcc", bcc); val bccLine = col.getChildAt(col.childCount - 1)
+        fun showCc(on: Boolean) { for (v in listOf(ccRow, ccLine, bccRow, bccLine)) v.visibility = if (on) View.VISIBLE else View.GONE }
+… (51 more lines)
+```
+
+</details>
+<details><summary>🔧 Check popup title handling</summary>
+
+```bash
+sed -n 20,66p Popup.kt
+```
+
+Output:
+
+```
+ * circle, a clear title and message, optional list items / custom view, and buttons. Pops in with a short zoom.
+ */
+class Popup(
+    private val a: BaseActivity, icon: Int?, title: String, message: CharSequence? = null,
+    private val tone: Int = a.cAccent, spinner: Boolean = false, compact: Boolean = false,
+) {
+    private val dialog = Dialog(a)
+    private val card: LinearLayout
+    private val items: LinearLayout
+    private val buttons: LinearLayout
+    private var hasItems = false
+    var cancelable = true
+    var dim = 0.5f
+    private var closed: (() -> Unit)? = null
+
+    init {
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        card = LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
+            background = a.round(a.cPopup, 22, a.cBorder, 1.5f); elevation = a.px(18).toFloat()
+            if (compact) setPadding(a.px(22), a.px(20), a.px(22), a.px(18))
+            else setPadding(a.px(22), a.px(24), a.px(22), a.px(20))
+        }
+        // Icon (or spinner) in a soft tinted circle.
+        if (icon != null || spinner) {
+            val circle = FrameLayout(a).apply {
+                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor((tone and 0x00FFFFFF) or 0x24000000) }
+            }
+            if (spinner) circle.addView(ProgressBar(a).apply {
+                isIndeterminate = true; indeterminateTintList = android.content.res.ColorStateList.valueOf(tone)
+            }, FrameLayout.LayoutParams(a.px(34), a.px(34), Gravity.CENTER))
+            else circle.addView(a.icon(icon!!, tone, 28), FrameLayout.LayoutParams(a.px(28), a.px(28), Gravity.CENTER))
+            val d = if (compact) 48 else 56
+            card.addView(circle, LinearLayout.LayoutParams(a.px(d), a.px(d)).apply { bottomMargin = a.px(if (compact) 10 else 14) })
+        }
+        if (title.isNotEmpty()) card.addView(a.text(title, if (compact) 17f else 19f, a.cText, true).apply { gravity = Gravity.CENTER },
+            LinearLayout.LayoutParams(-2, -2))
+        if (!message.isNullOrEmpty()) card.addView(a.text(message, 15.5f, a.cSub).apply {
+            gravity = Gravity.CENTER; setLineSpacing(0f, 1.2f)
+        }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = a.px(8) })
+        items = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+        card.addView(MaxScroll(a, (a.resources.displayMetrics.heightPixels * 0.55).toInt()).apply {
+            isVerticalScrollBarEnabled = false; addView(items)
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = a.px(10) })
+        // Buttons have no top margin (centred children with one get pushed down and cut off at the bottom).
+        buttons = LinearLayout(a).apply { gravity = Gravity.END or Gravity.CENTER_VERTICAL; isBaselineAligned = false }
+        card.addView(buttons, LinearLayout.LayoutParams(-1, -2).apply { topMargin = a.px(14) })
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-09 17:20 UTC
+
+Found several things to fix. Making the changes now:
+
+<details><summary>🔧 Apply clarity and bug fixes, compile</summary>
+
+```bash
+python3 - <<'EOF'
+def edit(p, pairs):
+    s=open(p).read()
+    for a,b in pairs:
+        assert s.count(a)==1,(p,a[:70],s.count(a)); s=s.replace(a,b)
+    open(p,'w').write(s)
+edit('ReadActivity.kt',[
+# stale docs
+('''/**
+ * Shows one email, zoomed to fit the screen. Images are put into the page by the app (see [Images]); any that
+ * can't load are left out. Remote images load by themselves per Settings (default: on Wi-Fi only); otherwise they wait for "Show images".
+ */''','''/**
+ * Shows one email at a readable size (see [render]). Images are put into the page by the app (see [Images]); any
+ * that can't load are left out. Remote images load by themselves per Settings (default: on Wi-Fi only);
+ * otherwise they wait for "Show images".
+ */'''),
+('''    /**
+     * Loads [h] zoomed to fit: if the email was designed for a fixed width wider than the screen (e.g. a 600 px
+     * newsletter), the page is laid out at that width and scaled down to fit; otherwise normal reading size.
+     */
+    /**
+     * Shows the email''','''    /**
+     * Shows the email'''),
+# Original layout only when it changes something
+('''            if (shown.isNotEmpty()) p.item(if (original)''','''            if (wideNow) p.item(if (original)'''),
+('''        val wide = design != null && design + 24 > screen
+''','''        val wide = design != null && design + 24 > screen
+        wideNow = wide
+'''),
+('''    /** "Original layout" chosen in ⋮ for this email. */
+    private var original = false''','''    /** "Original layout" chosen in ⋮ for this email. */
+    private var original = false
+    /** The email is wider than the screen, so "Original layout" would look different. */
+    private var wideNow = false'''),
+# class doc fix in addressBlock
+('''as in the email (never shortened). Your own address says "(you)".''','''as in the email (never shortened). Your own address is labelled "You".'''),
+])
+edit('Ui.kt',[
+('''    /** A bar of equal-width buttons, icon above label (like Gmail's bottom actions). */
+    /**
+     * The bottom row of action buttons.''','''    /**
+     * The bottom row of action buttons: equal widths, icon above label.'''),
+('''        if (km == null || !km.isDeviceSecure) {
+            if (!noLockWarned) { noLockWarned = true; showError("This phone has no screen lock. Set a PIN, pattern or fingerprint in Android Settings → Security so locked emails ask for it.") }
+            ok(); return
+        }''','''        if (km == null || !km.isDeviceSecure) {
+            // Say it once, before going on (so the message isn't hidden behind the screen that opens next).
+            if (noLockWarned) { ok(); return }
+            noLockWarned = true
+            popup(R.drawable.ic_lock, "No screen lock on this phone",
+                "Locked emails open without asking until you set a PIN, pattern or fingerprint in Android Settings → Security.")
+                .primary("OK") { ok() }.show()
+            return
+        }'''),
+])
+edit('SenderActivity.kt',[
+('''        if (folder == "inbox") p.item("Archive", R.drawable.ic_archive) { busy("Archiving…", { Imap.archive(this, listOf(m.uid)) }) { load() } }
+        p.item(if (m.seen) "Mark unread" else "Mark read", R.drawable.ic_done) {
+            busy("Updating…", { Imap.markRead(this, folder, listOf(m.uid), !m.seen) }) { load() }
+        }''','''        if (folder == "inbox") p.item("Archive", R.drawable.ic_archive) { busy("Archiving…", { Imap.archive(this, listOf(m.uid)) }) { toast("Archived"); load() } }
+        p.item(if (m.seen) "Mark unread" else "Mark read", R.drawable.ic_done) {
+            busy("Updating…", { Imap.markRead(this, folder, listOf(m.uid), !m.seen) }) { toast(if (m.seen) "Marked as unread" else "Marked as read"); load() }
+        }'''),
+('''        if (bySender || locked) p.item("Delete", R.drawable.ic_delete, color = cRed, sub = "Locked · asks to confirm it's you") { forceDelete() }
+        else p.item("Delete", R.drawable.ic_delete, color = cRed) {
+            busy("Deleting…", { Imap.delete(this, folder, listOf(m.uid)) }) { kept -> if (kept > 0) forceDelete() else load() }
+        }''','''        if (bySender || locked) p.item("Delete", R.drawable.ic_delete, color = cRed, sub = "Locked · asks to confirm it's you") { forceDelete() }
+        else p.item("Delete", R.drawable.ic_delete, color = cRed) {
+            busy("Deleting…", { Imap.delete(this, folder, listOf(m.uid)) }) { kept -> if (kept > 0) forceDelete() else { toast("Moved to Trash"); load() } }
+        }'''),
+])
+edit('ComposeActivity.kt',[
+('''        row("From", text(if (myName.isBlank()) me else "$myName <$me>", 15f, cText, lines = 1).apply { setPadding(0, px(14), 0, px(14)) })''',
+'''        // The account it's sent from: name, and the full address under it (never shortened).
+        row("From", LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(0, px(10), 0, px(10))
+            if (myName.isNotBlank()) addView(text(myName, 15f, cText, true))
+            addView(text(me, 15f, if (myName.isBlank()) cText else cSub).apply { breakStrategy = android.text.Layout.BREAK_STRATEGY_SIMPLE })
+        })'''),
+])
+edit('LoginActivity.kt',[
+('''        val scroll = ScrollView(this).apply { isFillViewport = true }''','''        // Adding an account: a back arrow to return to your mail.
+        if (adding) header.addView(headerIcon(R.drawable.ic_back) { finish() }.apply {
+            imageTintList = android.content.res.ColorStateList.valueOf(cText); contentDescription = "Back"
+        })
+        val scroll = ScrollView(this).apply { isFillViewport = true }'''),
+])
+EOF
+cd /home/user/sajeev/mail && timeout 600 gradle :app:assembleRelease -q --console=plain -Pkotlin.compiler.execution.strategy=in-process 2>&1 | grep -v 'Picked up\|^w:' | head
+```
+
+Output:
+
+```
+(Bash completed with no output)
+```
+
+</details>
+<details><summary>🔧 Read `/home/user/sajeev/mail/app/src/main/java/com/sajeev/mail/Imap.kt`</summary>
+
+
+
+</details>
+<details><summary>🔧 Read `/home/user/sajeev/mail/app/src/main/java/com/sajeev/mail/Imap.kt`</summary>
+
+
+
+</details>
+<details><summary>🔧 Namespace attachment cache per account; clearer message</summary>
+
+```bash
+cd /home/user/sajeev/mail/app/src/main/java/com/sajeev/mail && python3 - <<'EOF'
+def edit(p, pairs):
+    s=open(p).read()
+    for a,b in pairs:
+        assert s.count(a)==1,(p,a[:70],s.count(a)); s=s.replace(a,b)
+    open(p,'w').write(s)
+edit('Imap.kt',[
+('''            val folder = java.io.File(dir, "$key-$uid-$index").apply { mkdirs() }''',
+'''            // Per account too: two accounts can have an email with the same folder and number.
+            val folder = java.io.File(dir, "$key${Accounts.sfx(c)}-$uid-$index").apply { mkdirs() }'''),
+('''                "Gmail refused the Google sign-in. Sign out and sign in with Google again."''',
+'''                "Gmail refused the Google sign-in. Sign in with Google again (your emails stay on the phone)."'''),
+('''/** Talks to Gmail over IMAP (imap.gmail.com) using the account's app password. Call only from a background thread. */''',
+'''/** Talks to Gmail over IMAP / SMTP for the active account (Google sign-in or app password). Call only from a background thread. */'''),
+])
+EOF
+grep -n "Sign in again\|LoginActivity" MainActivity.kt SenderActivity.kt ReadActivity.kt ComposeActivity.kt | head
+```
+
+Output:
+
+```
+MainActivity.kt:52:        if (!Account.signedIn(this)) { startActivity(Intent(this, LoginActivity::class.java)); finish(); return }
+MainActivity.kt:403:                    .secondary("Close").primary("Sign in again") { startActivity(Intent(this, LoginActivity::class.java)) }.show()
+MainActivity.kt:474:            startActivity(Intent(this, LoginActivity::class.java).putExtra(LoginActivity.ADD, true))
+ComposeActivity.kt:43:            startActivity(Intent(this, LoginActivity::class.java)); finish(); return
+```
+
+</details>
+<details><summary>🔧 Back arrow on login when signed in; compile</summary>
+
+```bash
+python3 - <<'EOF'
+p='LoginActivity.kt'; s=open(p).read()
+a='''        // Adding an account: a back arrow to return to your mail.
+        if (adding) header.addView('''
+assert s.count(a)==1
+s=s.replace(a,'''        // Adding an account, or signing in again: a back arrow to return to your mail.
+        if (adding || Account.signedIn(this)) header.addView(''')
+open(p,'w').write(s)
+EOF
+cd /home/user/sajeev/mail && timeout 600 gradle :app:assembleRelease -q --console=plain -Pkotlin.compiler.execution.strategy=in-process 2>&1 | grep -v 'Picked up\|^w:' | head
+```
+
+Output:
+
+```
+(Bash completed with no output)
+```
+
+</details>
+<details><summary>🔧 Commit, update chat log, push</summary>
+
+```bash
+cd /home/user/sajeev && git add mail/app && git commit -q -m "Mail: review pass for bugs and anything confusing
+
+- Attachments cached per account (two accounts could share folder+number).
+- 'Original layout' only shows when the email is wider than the screen.
+- No-screen-lock notice waits for OK before opening, so it isn't hidden.
+- Compose shows the From address in full (name above it).
+- Sign-in screen has a back arrow when adding an account or signing in again.
+- Sender page: Archive / Mark read / Delete of one email now confirm with a message.
+- Clearer Google sign-in error; stale comments fixed.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && python3 /tmp/claude-0/s/835631861002/scratchpad/tools/chat2md.py /root/.claude/projects/-home-user-sajeev/f9980611-3be7-5afc-bf66-a85d6ba6f286.jsonl mail/CHAT.md && ! grep -rqF -f /tmp/claude-0/s/835631861002/scratchpad/tools/secrets.nonempty mail/CHAT.md mail/chat && git add mail/CHAT.md mail/chat && git commit -q -m "Mail: update chat log
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && for i in 1 2 3 4; do git push -q -u origin ccr-0ad41868-k71xph && break; sleep $((2**i)); done; git log --oneline -2
+```
+
 </details>
 
 ---

@@ -2677,3 +2677,34 @@ Say "Build" and I'll send the APK with this, plus the bigger email text from the
 ### You · 2026-12-09 17:18 UTC
 
 Build
+
+---
+
+### Claude · 2026-12-09 17:19 UTC
+
+Here's Mail 1.33. It's signed with your usual key, so it installs over 1.31 without uninstalling. I haven't run it on a phone.
+
+**New in this build:**
+- **From / To / Cc:** each person is on their own line, with the name in bold and the full address underneath, exactly as written in the email. Your own address shows as "You". Reply-To appears in red only when replies would go somewhere other than the sender.
+- **Readable email text:** wide emails like that Google one no longer shrink to fit the screen; the text stays full size and wraps.
+- **New options in an email's ⋮ menu:** "Text size" (Small to Largest) and "Original layout", for when an email looks better as the sender designed it.
+
+The chat log on GitHub is updated.
+
+---
+
+### You · 2026-12-09 17:19 UTC
+
+No part of the app should confuse the end user and no bugs also
+
+---
+
+### Claude · 2026-12-09 17:19 UTC
+
+I'll go through the whole app for bugs and for anything confusing, starting with the parts changed most recently (accounts, locks, button side, email display).
+
+---
+
+### Claude · 2026-12-09 17:20 UTC
+
+Found several things to fix. Making the changes now:
