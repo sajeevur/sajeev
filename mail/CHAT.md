@@ -2817,3 +2817,21 @@ Say "Build" for a signed APK.
 ### You · 2026-12-09 17:31 UTC
 
 Same icon size in all windows. Users can scroll if it not fits
+
+---
+
+### Claude · 2026-12-09 17:32 UTC
+
+Action buttons are now exactly the same size on every screen. It compiles and is pushed; I haven't seen it on a phone yet.
+
+- **Same size:** every button is the same fixed width, with the same icon and text size, whether a screen has 3 buttons or 7. Before, the buttons stretched to fill the row, so they were wide on screens with fewer of them.
+- **Scrolls when needed:** if a screen has more buttons than fit, slide the row sideways to reach the rest. The edge with hidden buttons fades out, so you can tell there's more. On your phone this mostly happens on the sender page, which can have up to 7 buttons. An opened email has up to 5 and the main list up to 5, which should fit.
+- **Right hand:** the row lines up on the right and starts scrolled to the right end, so Reply and Read are under your thumb straight away. With fewer buttons, the empty space is on the left.
+
+Say "Build" for a signed APK.
+
+---
+
+### You · 2026-12-09 17:32 UTC
+
+Build
