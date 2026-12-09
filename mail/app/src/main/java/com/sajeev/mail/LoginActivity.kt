@@ -124,9 +124,19 @@ class LoginActivity : BaseActivity() {
         @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == REQ_GOOGLE && resultCode != RESULT_OK) {
             googleBusy(false)
-            val signed = GoogleAuth.appSha1(this) == GoogleAuth.EXPECTED_SHA1
-            showError("Google sign-in didn't finish. " + if (signed) "If you didn't cancel it, try again, or use an app password."
-                else "This copy isn't signed with the registered Mail key, so Google refuses it. Use an app password for now.")
+            if (GoogleAuth.appSha1(this) != GoogleAuth.EXPECTED_SHA1) {
+                showError("Google sign-in didn't finish. This copy isn't signed with the registered Mail key, so Google refuses it. Use an app password for now.")
+                return
+            }
+            // Google often says why in the returned data: show its real reason and code.
+            val why = data?.let {
+                runCatching { com.google.android.gms.auth.api.identity.Identity.getAuthorizationClient(this).getAuthorizationResultFromIntent(it) }
+                    .exceptionOrNull() as? com.google.android.gms.common.api.ApiException
+            }
+            if (why != null && why.statusCode != 16 && why.statusCode != 12501) { googleError(why); return }
+            showError("Google sign-in didn't finish. If Google said \"Access blocked\", add your Gmail as a test user " +
+                "in Google Cloud (Google Auth Platform → Audience → Test users), then try again. Or use an app password." +
+                (why?.let { " (code ${it.statusCode})" } ?: ""))
         }
     }
 

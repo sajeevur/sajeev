@@ -70,6 +70,7 @@ object GoogleAuth {
             "(Android client with package com.sajeev.mail and this build's SHA-1), then try again."
         7 -> "No internet connection."
         12501, 16 -> "Sign-in was cancelled."
-        else -> "Google sign-in failed (code ${e.statusCode}). ${e.message ?: ""}"
+        8, 13 -> "Google had a problem signing you in (code ${e.statusCode}). Try again in a minute."
+        else -> "Google sign-in failed (code ${e.statusCode}). ${e.status.statusMessage ?: e.message ?: ""}".trim()
     }
 }
