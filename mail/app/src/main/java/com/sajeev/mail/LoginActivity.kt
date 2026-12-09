@@ -26,7 +26,8 @@ class LoginActivity : BaseActivity() {
         col.addView(card)
 
         fun field(hint: String, type: Int) = EditText(this).apply {
-            this.hint = hint; inputType = type; setSingleLine(); textSize = 16f; setTextColor(cText); setHintTextColor(cSub)
+            // setSingleLine() first: called after inputType it drops the password masking.
+            setSingleLine(); this.hint = hint; inputType = type; textSize = 16f; setTextColor(cText); setHintTextColor(cSub)
             background = round(cBg, 10, cLine); setPadding(px(12), px(12), px(12), px(12))
         }
         val email = field("you@gmail.com", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS)
@@ -45,6 +46,14 @@ class LoginActivity : BaseActivity() {
             val e = email.text.toString().trim().lowercase()
             val p = pass.text.toString().replace(" ", "")
             if ('@' !in e || p.isEmpty()) { status.text = "Enter your Gmail address and app password."; status.visibility = android.view.View.VISIBLE; return@setOnClickListener }
+            // App passwords are exactly 16 letters. Anything else is probably the normal Google password:
+            // refuse it here so it is never sent anywhere.
+            if (!Regex("[a-zA-Z]{16}").matches(p)) {
+                pass.setText("")
+                status.text = "That isn't an app password. Don't use your normal Google password here: " +
+                    "an app password is exactly 16 letters (like abcd efgh ijkl mnop). Tap \"Open App passwords\" below to make one."
+                status.visibility = android.view.View.VISIBLE; return@setOnClickListener
+            }
             signIn.isEnabled = false; signIn.text = "Signing in…"; status.visibility = android.view.View.GONE
             bg({ Imap.test(e, p) }, { err ->
                 signIn.isEnabled = true; signIn.text = "Sign in"
