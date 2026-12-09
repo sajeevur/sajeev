@@ -43,6 +43,11 @@ class LoginActivity : BaseActivity() {
         g.addView(googleBtn, lp())
         g.addView(text("If Google says \"Google hasn't verified this app\", tap Advanced → Go to Mail. " +
             "That's normal: Mail is your own private app, not a published one.", 12.5f, cSub), lp(t = 12))
+        val sha = GoogleAuth.appSha1(this)
+        g.addView(text(if (sha == GoogleAuth.EXPECTED_SHA1) "✓ This copy is signed with the registered Mail key."
+            else "⚠ This copy isn't signed with the registered Mail key, so Google will refuse it. " +
+                "Install a build made after the MAIL_SIGNING secrets were added on GitHub.\nThis copy's SHA-1: $sha",
+            12f, if (sha == GoogleAuth.EXPECTED_SHA1) cGreen else cRed), lp(t = 10))
 
         // ---- App password (fallback, hidden until asked for) ----
         val toggle = text("Use an app password instead ▾", 14f, cAccent, true).apply {
@@ -127,7 +132,12 @@ class LoginActivity : BaseActivity() {
 
     @Deprecated("Activity API") override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == REQ_GOOGLE && resultCode != RESULT_OK) googleBusy(false)
+        if (requestCode == REQ_GOOGLE && resultCode != RESULT_OK) {
+            googleBusy(false)
+            googleStatus.text = "Google sign-in didn't finish. If you didn't cancel it, Google doesn't recognise this app yet: " +
+                "check the warning below and the Google Cloud setup (package com.sajeev.mail, SHA-1 ${GoogleAuth.EXPECTED_SHA1})."
+            googleStatus.visibility = View.VISIBLE
+        }
     }
 
     private fun finishGoogle(token: String) {

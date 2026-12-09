@@ -52,6 +52,18 @@ object GoogleAuth {
         } finally { con.disconnect() }
     }
 
+    /** SHA-1 of the key this APK is signed with: must match the Android client in Google Cloud. */
+    fun appSha1(c: Context): String = runCatching {
+        val pm = c.packageManager
+        val sig = if (android.os.Build.VERSION.SDK_INT >= 28)
+            pm.getPackageInfo(c.packageName, android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES).signingInfo!!.apkContentsSigners[0]
+        else @Suppress("DEPRECATION") pm.getPackageInfo(c.packageName, android.content.pm.PackageManager.GET_SIGNATURES).signatures!![0]
+        java.security.MessageDigest.getInstance("SHA-1").digest(sig.toByteArray()).joinToString(":") { "%02X".format(it) }
+    }.getOrDefault("unknown")
+
+    /** The permanent Mail key registered in Google Cloud. */
+    const val EXPECTED_SHA1 = "65:C3:36:25:FA:4D:D7:E9:1C:BA:5D:39:8B:13:E1:CA:1E:2D:63:00"
+
     fun explain(e: ApiException): String = when (e.statusCode) {
         10 -> "Google doesn't recognise this app yet. Finish the one-time Google Cloud setup " +
             "(Android client with package com.sajeev.mail and this build's SHA-1), then try again."
