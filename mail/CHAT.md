@@ -2499,3 +2499,45 @@ Say "Build" for a signed APK with the hand-detection feature.
 ### You · 2026-12-09 14:09 UTC
 
 Build
+
+---
+
+### Claude · 2026-12-09 14:10 UTC
+
+Here's Mail 1.30. It's signed with your usual key, so it installs over 1.28 without uninstalling. I haven't run it on a phone.
+
+**New in this build:**
+- **Learns your hand:** after about 40 taps, the action buttons get bigger and the ones you use most move next to your thumb. On the left side for left-handers, the Compose button moves to the bottom-left too.
+- **Settings → Button side:** shows what the app has learned so far, and lets you choose Left hand, Right hand or Both hands instead. Both hands keeps the normal layout.
+
+The chat log on GitHub, including the detailed step-by-step part, is updated.
+
+---
+
+### You · 2026-12-09 14:14 UTC
+
+Multiple Gmail accounts — go with option 1
+
+---
+
+### Claude · 2026-12-09 14:15 UTC
+
+Now writing the multi-account support: each Gmail account gets its own separate storage, with a switcher in the top bar.
+
+---
+
+### Claude · 2026-12-09 14:17 UTC
+
+Login and switcher are wired in; removing leftover code and compiling.
+
+---
+
+### Claude · 2026-12-09 14:18 UTC
+
+Multi-account compiles. Now looking at the PDF: the right side of the email gets cut off at the page edge.
+
+---
+
+### Claude · 2026-12-09 14:18 UTC
+
+The test fixes it: with the new rules, wide tables wrap inside the page instead of running off the right edge. Applying them to Save as PDF.

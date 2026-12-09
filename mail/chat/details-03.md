@@ -2034,6 +2034,978 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && for i in 1 2 3 4; do git push -q -u origin ccr-0ad41868-k71xph && break; sleep $((2**i)); done; git log --oneline -1
 ```
 
+Output:
+
+```
+245 messages, 297 steps, 3 detail parts
+571540f Mail: update chat log
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-09 14:10 UTC
+
+Here's Mail 1.30. It's signed with your usual key, so it installs over 1.28 without uninstalling. I haven't run it on a phone.
+
+**New in this build:**
+- **Learns your hand:** after about 40 taps, the action buttons get bigger and the ones you use most move next to your thumb. On the left side for left-handers, the Compose button moves to the bottom-left too.
+- **Settings → Button side:** shows what the app has learned so far, and lets you choose Left hand, Right hand or Both hands instead. Both hands keeps the normal layout.
+
+The chat log on GitHub, including the detailed step-by-step part, is updated.
+
+
+---
+
+### You · 2026-12-09 14:14 UTC
+
+Multiple Gmail accounts — go with option 1
+
+<details><summary>🔧 Read account, auth and storage code</summary>
+
+```bash
+cd /home/user/sajeev/mail/app/src/main/java/com/sajeev/mail && cat Account.kt GoogleAuth.kt Drafts.kt Contacts.kt; sed -n 1,140p Mailbox.kt
+```
+
+Output:
+
+```
+package com.sajeev.mail
+
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+/** The Gmail address, and either Google sign-in or an app password. The password is encrypted with a key kept in the Android Keystore. */
+object Account {
+    private const val ALIAS = "mail_account_key"
+    private fun prefs(c: Context) = c.getSharedPreferences("account", Context.MODE_PRIVATE)
+
+    fun email(c: Context): String? = prefs(c).getString("email", null)
+    fun password(c: Context): String? {
+        val enc = prefs(c).getString("pass", null) ?: return null
+        return try { decrypt(enc) } catch (e: Exception) { null }
+    }
+    /** Signed in with Google (token) rather than an app password. */
+    fun google(c: Context) = (prefs(c).getString("mode", "password") == "google").also { googleMode = it }
+    /** Last known value of [google], for places without a Context (error messages). */
+    @Volatile var googleMode = false
+    fun signedIn(c: Context) = email(c) != null && (google(c) || password(c) != null)
+
+    fun save(c: Context, email: String, pass: String) {
+        prefs(c).edit().putString("email", email).putString("mode", "password").putString("pass", encrypt(pass)).apply()
+        googleMode = false
+    }
+    fun saveGoogle(c: Context, email: String, name: String = "") {
+        val e = prefs(c).edit().putString("email", email).putString("mode", "google").remove("pass")
+        if (name.isNotBlank() && this.name(c).isBlank()) e.putString("name", name.trim().take(80))
+        e.apply()
+        googleMode = true
+    }
+    /** Your name on emails you send ("Name <[your Gmail]>"); blank = address only. */
+    fun name(c: Context): String = prefs(c).getString("name", "") ?: ""
+    fun setName(c: Context, n: String) { prefs(c).edit().putString("name", n.replace(Regex("[\\p{Cntrl}<>\"]"), "").trim().take(80)).apply() }
+
+    /** Added under new emails, replies and forwards; blank = none. */
+    fun signature(c: Context): String = prefs(c).getString("sig", "") ?: ""
+    fun setSignature(c: Context, s: String) { prefs(c).edit().putString("sig", s.trimEnd().take(2000)).apply() }
+
+    fun clear(c: Context) { prefs(c).edit().clear().apply() }
+
+    private fun key(): SecretKey {
+        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (ks.getKey(ALIAS, null) as? SecretKey)?.let { return it }
+        val g = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        g.init(KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .build())
+        return g.generateKey()
+    }
+    private fun encrypt(s: String): String {
+        val c = Cipher.getInstance("AES/GCM/NoPadding"); c.init(Cipher.ENCRYPT_MODE, key())
+… (306 more lines)
+```
+
+</details>
+<details><summary>🔧 Survey account and storage usage</summary>
+
+```bash
+sed -n 140,195p Mailbox.kt; grep -n "Executors\|val worker\|val reader" Ui.kt; grep -n "Account\.\|store\b\|private var store\|fun connect\|fun disconnect\|GoogleAuth.token" Imap.kt | head -40; grep -rn "Account\.\|getSharedPreferences" --include=*.kt . | grep -v "^./Imap.kt\|^./Account.kt\|^./Mailbox.kt" | head -40; grep -n "auth" ../../../../../../build.gradle* 2>/dev/null; grep -rn "play-services-auth" ../../../../../../ 2>/dev/null | head -3
+```
+
+Output:
+
+```
+    fun setScanLimit(c: Context, n: Int) { settings(c).edit().putInt("scan", n).apply() }
+
+    /** Download images in emails automatically (default on). Off: images only after tapping "Show images". */
+    /** When images in emails load by themselves: 0 never (tap "Show images"), 1 on Wi-Fi only (default), 2 always. */
+    fun imageMode(c: Context): Int = settings(c).let { s ->
+        if (s.contains("images")) s.getInt("images", 1) else if (!s.getBoolean("autoImages", true)) 0 else 1
+    }
+    fun setImageMode(c: Context, m: Int) { settings(c).edit().putInt("images", m).apply() }
+    val IMAGE_MODES = listOf("Never" to "Tap \"Show images\" in an email", "On Wi-Fi only" to "Not on mobile data", "Always" to "Wi-Fi and mobile data")
+
+    /** Load images now? Wi-Fi only means an unmetered connection (no mobile data, no metered hotspot). */
+    fun autoImages(c: Context): Boolean = when (imageMode(c)) {
+        2 -> true
+        1 -> runCatching {
+            val cm = c.getSystemService(android.net.ConnectivityManager::class.java)
+            cm.getNetworkCapabilities(cm.activeNetwork)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == true
+        }.getOrDefault(false)
+        else -> false
+    }
+
+    fun byDomain(c: Context) = settings(c).getBoolean("byDomain", false)
+    fun setByDomain(c: Context, b: Boolean) { settings(c).edit().putBoolean("byDomain", b).apply() }
+
+    /** 0 most emails, 1 newest (default), 2 unread, 3 A–Z. */
+    fun sort(c: Context) = settings(c).getInt("sort2", 1)
+    fun setSort(c: Context, s: Int) { settings(c).edit().putInt("sort2", s).apply() }
+
+    /** Locked emails (by Message-ID): never deleted by this app, not even by Delete all or Block. */
+    fun locked(c: Context): Set<String> = settings(c).getStringSet("locked", emptySet())!!.toSet()
+    fun isLocked(c: Context, msgId: String) = msgId.isNotBlank() && msgId in locked(c)
+    fun setLocked(c: Context, msgId: String, on: Boolean) {
+        if (msgId.isBlank()) return
+        settings(c).edit().putStringSet("locked", if (on) locked(c) + msgId else locked(c) - msgId).apply()
+    }
+
+    /** Locked senders / domains ("someone@x.com" or "x.com"): none of their emails is ever deleted by this app. */
+    fun lockedSenders(c: Context): Set<String> = settings(c).getStringSet("lockedSenders", emptySet())!!.toSet()
+    fun setSenderLocked(c: Context, key: String, on: Boolean) {
+        settings(c).edit().putStringSet("lockedSenders", if (on) lockedSenders(c) + key else lockedSenders(c) - key).apply()
+    }
+    fun isSenderLocked(set: Set<String>, addr: String) =
+        set.isNotEmpty() && (addr in set || domain(addr) in set || addr.substringAfterLast('@') in set)
+    /** A group (sender address or domain key) is locked by its own entry, or a sender by its domain's. */
+    fun groupLocked(set: Set<String>, key: String) = key in set || ('@' in key && isSenderLocked(set, key))
+
+    /** Blocked entries: "someone@x.com" for a sender, "x.com" for a whole domain. */
+    fun blocked(c: Context): Set<String> = settings(c).getStringSet("blocked", emptySet())!!.toSet()
+    fun block(c: Context, keys: Collection<String>) {
+        settings(c).edit().putStringSet("blocked", blocked(c) + keys).apply()
+    }
+    fun unblock(c: Context, key: String) {
+        settings(c).edit().putStringSet("blocked", blocked(c) - key).apply()
+    }
+    fun isBlocked(blocked: Set<String>, addr: String) =
+        addr in blocked || domain(addr) in blocked || addr.substringAfterLast('@') in blocked
+}
+22:import java.util.concurrent.Executors
+392:        val worker = Executors.newSingleThreadExecutor()
+394:        val reader = Executors.newSingleThreadExecutor()
+18:    private var store: Store? = null
+… (50 more lines)
+```
+
+</details>
+<details><summary>🔧 Check setAccount API and login flow</summary>
+
+```bash
+cd /tmp && J=$(find /root/.gradle/caches -path "*play-services-auth-21.3.0/jars/classes.jar" | head -1); javap -cp $J com.google.android.gms.auth.api.identity.AuthorizationRequest\$Builder 2>/dev/null | grep -i account; sed -n 380,400p /home/user/sajeev/mail/app/src/main/java/com/sajeev/mail/Ui.kt; sed -n 1,160p /home/user/sajeev/mail/app/src/main/java/com/sajeev/mail/LoginActivity.kt | sed -n 40,162p
+```
+
+Output:
+
+```
+  public com.google.android.gms.auth.api.identity.AuthorizationRequest$Builder setAccount(android.accounts.Account);
+
+    fun avatarColor(key: String): Int {
+        val colors = intArrayOf(0xFF1A73E8.toInt(), 0xFFD93025.toInt(), 0xFF188038.toInt(), 0xFFE37400.toInt(),
+            0xFF9334E6.toInt(), 0xFF00796B.toInt(), 0xFFC2185B.toInt(), 0xFF5F6368.toInt(), 0xFF3949AB.toInt())
+        return colors[(key.hashCode() and 0x7fffffff) % colors.size]
+    }
+
+    companion object {
+        /** A status message whose screen closed before it was seen. */
+        private var pendingNote: String? = null
+
+        /** One worker thread: IMAP calls run in order and share one connection. */
+        val worker = Executors.newSingleThreadExecutor()
+        /** Opening an email / attachment runs here, so it doesn't wait behind a long refresh on [worker]. */
+        val reader = Executors.newSingleThreadExecutor()
+        val main = Handler(Looper.getMainLooper())
+        const val REQ_GOOGLE = 41
+        const val REQ_AUTH = 42
+        /** Automatic (silent) refreshes start only after this long without a touch. */
+        const val IDLE_MS = 8_000L
+        @Volatile private var lastTouch = 0L
+        col.addView(text("Mail", 32f, cText, true).apply { gravity = Gravity.CENTER }, lp(-2, -2, t = 24))
+        col.addView(text("Sign in with your Gmail account", 16f, cSub).apply { gravity = Gravity.CENTER }, lp(-2, -2, t = 6))
+        col.addView(View(this), lp(h = 0, weight = 1f))
+
+        googleBtn = pill("Continue with Google", cFill, Color.WHITE) { startGoogle() }.apply { textSize = 16.5f }
+        col.addView(googleBtn, lp(h = px(54), t = 24))
+
+        // ---- App password (fallback, hidden until asked for) ----
+        val toggle = text("Use an app password", 15f, cAccent, true).apply {
+            gravity = Gravity.CENTER; setPadding(px(16), px(14), px(16), px(14)); background = ripple()
+        }
+        col.addView(toggle, lp(-2, -2, t = 8))
+        val pw = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; background = round(cCard, 20, cLine); setPadding(px(16), px(16), px(16), px(12))
+            visibility = View.GONE
+        }
+        col.addView(pw, lp(t = 4))
+        toggle.setOnClickListener {
+            val show = pw.visibility != View.VISIBLE
+            pw.visibility = if (show) View.VISIBLE else View.GONE
+            if (show) scroll.post { scroll.smoothScrollTo(0, pw.bottom) }
+        }
+
+        fun field(hint: String, type: Int) = EditText(this).apply {
+            // setSingleLine() first: called after inputType it drops the password masking.
+            setSingleLine(); this.hint = hint; inputType = type; textSize = 16f; setTextColor(cText); setHintTextColor(cSub)
+            background = round(cBg, 14, cLine); setPadding(px(16), px(14), px(16), px(14))
+        }
+        val email = field("Gmail address", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS)
+        val pass = field("16-letter app password", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        Account.email(this)?.let { email.setText(it) }
+
+        pw.addView(email, lp(b = 10))
+        pw.addView(pass, lp(b = 14))
+        val signIn = pill("Sign in", cFill, Color.WHITE) {}
+        pw.addView(signIn, lp(h = px(50)))
+        pw.addView(text("Get an app password", 14.5f, cAccent, true).apply {
+            gravity = Gravity.CENTER; setPadding(px(12), px(14), px(12), px(6))
+… (84 more lines)
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-09 14:15 UTC
+
+Now writing the multi-account support: each Gmail account gets its own separate storage, with a switcher in the top bar.
+
+<details><summary>🔧 Add Accounts registry and scope storage per account</summary>
+
+```bash
+cd /home/user/sajeev/mail/app/src/main/java/com/sajeev/mail && cat > Accounts.kt <<'EOF'
+package com.sajeev.mail
+
+import android.content.Context
+
+/**
+ * Several Gmail accounts on one phone. Each account has an id and keeps everything of its own apart: sign-in
+ * ([Account]), cached emails, blocked / locked senders, contacts and the draft all live in files named with the
+ * id. The first account (from before there were several) has the empty id, so its files keep their old names.
+ * One account is active at a time; switching closes the connection and reopens the app on the other account.
+ */
+object Accounts {
+    private fun p(c: Context) = c.getSharedPreferences("accounts", Context.MODE_PRIVATE)
+    @Volatile private var activeId: String? = null
+
+    /** Accounts in the order they were added. */
+    fun ids(c: Context): List<String> {
+        val s = p(c).getString("ids", null)
+        if (s != null) return if (s.isEmpty()) emptyList() else s.split(',')
+        // First run of this version: the one account signed in so far (if any) becomes the first.
+        val legacy = c.getSharedPreferences("account", Context.MODE_PRIVATE).getString("email", null)
+        val ids = if (legacy != null) listOf("") else emptyList()
+        p(c).edit().putString("ids", ids.joinToString(",")).putString("active", "").apply()
+        return ids
+    }
+    private fun setIds(c: Context, ids: List<String>) { p(c).edit().putString("ids", ids.joinToString(",")).apply() }
+
+    fun active(c: Context): String = activeId ?: (p(c).getString("active", null) ?: ids(c).firstOrNull() ?: "").also { activeId = it }
+
+    /** File-name suffix for an account's data ("" for the first account). */
+    fun sfx(c: Context, id: String = active(c)) = if (id.isEmpty()) "" else "_$id"
+
+    fun email(c: Context, id: String): String? =
+        c.getSharedPreferences("account" + sfx(c, id), Context.MODE_PRIVATE).getString("email", null)
+
+    fun emails(c: Context) = ids(c).mapNotNull { id -> email(c, id)?.let { id to it } }
+
+    /** The account to sign [email] in to: its own if it's already here, else a new one. */
+    fun idFor(c: Context, email: String): String {
+        ids(c).firstOrNull { email(c, it) == email }?.let { return it }
+        if (ids(c).isEmpty() && email(c, "") == null) return ""
+        // Never reuse an id, so a new account can't pick up a removed one's leftovers.
+        val n = p(c).getInt("next", 2)
+        p(c).edit().putInt("next", n + 1).apply()
+        return n.toString()
+    }
+
+    /** Makes [id] the active account (and adds it to the list). Call with no IMAP work running. */
+    fun use(c: Context, id: String) {
+        if (id !in ids(c)) setIds(c, ids(c) + id)
+        activeId = id
+        p(c).edit().putString("active", id).apply()
+        Mailbox.forget()
+        Imap.disconnect()
+    }
+
+    /** Takes [id] off the list; its files must already be cleared. Returns the account to use next, if any. */
+    fun remove(c: Context, id: String): String? {
+        val left = ids(c) - id
+        setIds(c, left)
+        if (id.isNotEmpty()) for (n in listOf("account", "settings", "sender_fetch", "draft")) c.deleteSharedPreferences(n + sfx(c, id))
+        return left.firstOrNull()
+    }
+}
+EOF
+python3 - <<'EOF'
+def edit(p, pairs):
+    s=open(p).read()
+    for a,b in pairs:
+        assert s.count(a)==1,(p,a[:70],s.count(a)); s=s.replace(a,b)
+    open(p,'w').write(s)
+edit('Account.kt',[
+('''/** The Gmail address, and either Google sign-in or an app password. The password is encrypted with a key kept in the Android Keystore. */''',
+'''/**
+ * The active account ([Accounts]): its Gmail address, and either Google sign-in or an app password. The password
+ * is encrypted with a key kept in the Android Keystore.
+ */'''),
+('''    private fun prefs(c: Context) = c.getSharedPreferences("account", Context.MODE_PRIVATE)''',
+'''    private fun prefs(c: Context) = c.getSharedPreferences("account" + Accounts.sfx(c), Context.MODE_PRIVATE)'''),
+])
+edit('Drafts.kt',[('''c.getSharedPreferences("draft", Context.MODE_PRIVATE)''','''c.getSharedPreferences("draft" + Accounts.sfx(c), Context.MODE_PRIVATE)''')])
+edit('Contacts.kt',[('''File(c.filesDir, "contacts_sent.json")''','''File(c.filesDir, "contacts_sent${Accounts.sfx(c)}.json")''')])
+edit('Mailbox.kt',[
+('''    @Synchronized fun cache(c: Context, key: String): Cache = caches.getOrPut(key) { load(c, key) }
+
+    private fun file(c: Context, key: String) = File(c.filesDir, "cache_$key.json")''',
+'''    @Synchronized fun cache(c: Context, key: String): Cache = caches.getOrPut(Accounts.sfx(c) + "|" + key) { load(c, key) }
+
+    /** Drop what's in memory (switching account). */
+    @Synchronized fun forget() { caches.clear() }
+
+    private fun file(c: Context, key: String) = File(c.filesDir, "cache${Accounts.sfx(c)}_$key.json")'''),
+('''        val cache = caches[key] ?: return''','''        val cache = caches[Accounts.sfx(c) + "|" + key] ?: return'''),
+('''        val tmp = File(c.filesDir, "cache_$key.tmp")''','''        val tmp = File(c.filesDir, "cache${Accounts.sfx(c)}_$key.tmp")'''),
+('''    @Synchronized fun clearAll(c: Context) {
+        caches.clear()
+        for (f in FOLDERS + ("sent" to "")) file(c, f.first).delete()
+        c.getSharedPreferences("sender_fetch", Context.MODE_PRIVATE).edit().clear().apply()
+        File(c.filesDir, "contacts_sent.json").delete()''','''    /** Everything cached for the active account (signing out of it). */
+    @Synchronized fun clearAll(c: Context) {
+        caches.clear()
+        for (f in FOLDERS + ("sent" to "")) file(c, f.first).delete()
+        fetchPrefs(c).edit().clear().apply()
+        File(c.filesDir, "contacts_sent${Accounts.sfx(c)}.json").delete()'''),
+('''    private fun settings(c: Context) = c.getSharedPreferences("settings", Context.MODE_PRIVATE)''',
+'''    /** This account's settings (blocked / locked, grouping, sort). */
+    private fun settings(c: Context) = c.getSharedPreferences("settings" + Accounts.sfx(c), Context.MODE_PRIVATE)
+    /** Settings for the whole app (scan size, images). */
+    private fun global(c: Context) = c.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    private fun fetchPrefs(c: Context) = c.getSharedPreferences("sender_fetch" + Accounts.sfx(c), Context.MODE_PRIVATE)'''),
+('''    fun senderFetched(c: Context, folder: String, key: String) =
+        c.getSharedPreferences("sender_fetch", Context.MODE_PRIVATE).getLong("$folder|$key", 0L)
+    fun setSenderFetched(c: Context, folder: String, key: String) =
+        c.getSharedPreferences("sender_fetch", Context.MODE_PRIVATE).edit().putLong("$folder|$key", System.currentTimeMillis()).apply()''',
+'''    fun senderFetched(c: Context, folder: String, key: String) = fetchPrefs(c).getLong("$folder|$key", 0L)
+    fun setSenderFetched(c: Context, folder: String, key: String) =
+        fetchPrefs(c).edit().putLong("$folder|$key", System.currentTimeMillis()).apply()'''),
+('''    fun scanLimit(c: Context) = settings(c).getInt("scan", 10000)
+    fun setScanLimit(c: Context, n: Int) { settings(c).edit().putInt("scan", n).apply() }''',
+'''    fun scanLimit(c: Context) = global(c).getInt("scan", 10000)
+    fun setScanLimit(c: Context, n: Int) { global(c).edit().putInt("scan", n).apply() }'''),
+('''    fun imageMode(c: Context): Int = settings(c).let { s ->''','''    fun imageMode(c: Context): Int = global(c).let { s ->'''),
+('''    fun setImageMode(c: Context, m: Int) { settings(c).edit().putInt("images", m).apply() }''','''    fun setImageMode(c: Context, m: Int) { global(c).edit().putInt("images", m).apply() }'''),
+])
+edit('GoogleAuth.kt',[
+('''    private fun request() = AuthorizationRequest.builder().setRequestedScopes(scopes).build()''',
+'''    /** For [email] (one of the phone's Google accounts) when given, so each account gets its own token. */
+    private fun request(email: String?) = AuthorizationRequest.builder().setRequestedScopes(scopes).apply {
+        if (email != null) setAccount(android.accounts.Account(email, "com.google"))
+    }.build()'''),
+('''    /** A fresh access token (background thread only). Throws [NeedsConsent] when Google must ask the user. */
+    fun token(c: Context): String {
+        val r = try {
+            Tasks.await(Identity.getAuthorizationClient(c).authorize(request()), 60, TimeUnit.SECONDS)''',
+'''    /**
+     * A fresh access token for [email] (default: the active account) — background thread only. Throws
+     * [NeedsConsent] when Google must ask the user.
+     */
+    fun token(c: Context, email: String? = Account.email(c)): String {
+        val r = try {
+            Tasks.await(Identity.getAuthorizationClient(c).authorize(request(email)), 60, TimeUnit.SECONDS)'''),
+])
+EOF
+grep -n "askGoogle\|fun onGoogleAllowed" Ui.kt | head
+```
+
+Output:
+
+```
+293:                        e is GoogleAuth.NeedsConsent -> askGoogle(e)
+308:                e is GoogleAuth.NeedsConsent -> askGoogle(e) { busy(label, work, fail, pool, done) }
+356:    fun askGoogle(e: GoogleAuth.NeedsConsent, retry: (() -> Unit)? = null) {
+376:    open fun onGoogleAllowed(r: com.google.android.gms.auth.api.identity.AuthorizationResult) {
+```
+
+</details>
+<details><summary>🔧 Inspect bg/busy and sign-out code</summary>
+
+```bash
+sed -n 280,320p Ui.kt; sed -n 1,30p Ui.kt | grep import; sed -n 440,470p MainActivity.kt
+```
+
+Output:
+
+```
+        note?.let { val keep = pendingNote; it.dismiss(); pendingNote = keep; note = null }
+        super.onDestroy()
+    }
+
+    /** Runs [work] off the main thread, then [done] or an error toast on it (skipped if the screen has closed). */
+    fun <T> bg(work: () -> T, fail: ((Throwable) -> Unit)? = null, pool: java.util.concurrent.Executor = worker, done: (T) -> Unit) {
+        pool.execute {
+            val r = runCatching(work)
+            main.post {
+                if (isDestroyed) return@post
+                r.onSuccess(done).onFailure { e ->
+                    when {
+                        fail != null -> fail(e)
+                        e is GoogleAuth.NeedsConsent -> askGoogle(e)
+                        else -> toast(Imap.explain(e))
+                    }
+                }
+            }
+        }
+    }
+
+    /** A small blocking progress dialog for actions (delete, archive…). */
+    fun <T> busy(label: String, work: () -> T, fail: ((Throwable) -> Unit)? = null,
+                 pool: java.util.concurrent.Executor = worker, done: (T) -> Unit) {
+        val dlg = Popup(this, null, label, null, cAccent, spinner = true).apply { cancelable = false }.show()
+        bg(work, { e ->
+            dlg.dismiss()
+            when {
+                e is GoogleAuth.NeedsConsent -> askGoogle(e) { busy(label, work, fail, pool, done) }
+                fail != null -> fail(e)
+                else -> toast(Imap.explain(e))
+            }
+        }, pool) { r -> dlg.dismiss(); done(r) }
+    }
+
+    // ---- fingerprint / face / screen lock, for locked emails ----
+    private var pendingAuth: Pair<() -> Unit, () -> Unit>? = null
+
+    /**
+     * Asks for the phone's fingerprint, face or screen lock (PIN / pattern / password) before [ok]. A success
+     * covers only the next few seconds (so one tap doesn't ask twice, e.g. list → email); every new open,
+import android.app.Activity
+import android.content.res.Configuration
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.text.TextUtils
+import android.view.Gravity
+import android.view.View
+import android.view.WindowInsets
+import android.widget.LinearLayout
+import android.widget.TextView
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+… (32 more lines)
+```
+
+</details>
+<details><summary>🔧 Add account switcher, avatar and sign-out per account</summary>
+
+```bash
+cd /home/user/sajeev/mail/app/src/main && cat > res/drawable/ic_person_add.xml <<'EOF'
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FF000000" android:pathData="M15,12c2.21,0 4,-1.79 4,-4s-1.79,-4 -4,-4 -4,1.79 -4,4 1.79,4 4,4zM6,10V7H4v3H1v2h3v3h2v-3h3v-2H6zM15,14c-2.67,0 -8,1.34 -8,4v2h16v-2c0,-2.66 -5.33,-4 -8,-4z" />
+</vector>
+EOF
+cd java/com/sajeev/mail && python3 - <<'EOF'
+def edit(p, pairs):
+    s=open(p).read()
+    for a,b in pairs:
+        assert s.count(a)==1,(p,a[:70],s.count(a)); s=s.replace(a,b)
+    open(p,'w').write(s)
+edit('Ui.kt',[
+('''            main.post {
+                if (isDestroyed) return@post
+                r.onSuccess(done)''','''            main.post {
+                if (isDestroyed || switching) return@post
+                r.onSuccess(done)'''),
+('''    /** A small blocking progress dialog for actions (delete, archive…). */''','''    /**
+     * Moves to account [id] (null: no account left, so the sign-in screen): stops the current account's mail work,
+     * runs [prepare] once it has stopped (on the worker thread, before the switch for sign-out, after it for
+     * sign-in), then reopens the app fresh.
+     */
+    fun switchAccount(id: String?, before: () -> Unit = {}, after: () -> Unit = {}) {
+        switching = true
+        Popup(this, null, "Switching account", null, cAccent, spinner = true).apply { cancelable = false }.show()
+        val app = applicationContext
+        Imap.disconnect()   // a long refresh of the old account stops at its next step
+        worker.execute {
+            runCatching { before() }
+            if (id != null) { Accounts.use(app, id); runCatching { after() } } else { Mailbox.forget(); Imap.disconnect() }
+            main.post {
+                switching = false
+                val to = if (id != null && Account.signedIn(app)) MainActivity::class.java else LoginActivity::class.java
+                startActivity(android.content.Intent(app, to).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK))
+                finish()
+            }
+        }
+    }
+
+    /** Round badge with the first letter of an address, in its own colour. */
+    fun avatar(addr: String, sizeDp: Int) = TextView(this).apply {
+        text = addr.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?"
+        setTextColor(Color.WHITE); textSize = sizeDp * 0.45f; typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
+        background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(avatarColor(addr)); setStroke(px(2), 0x66FFFFFF) }
+    }
+
+    /** A small blocking progress dialog for actions (delete, archive…). */'''),
+('''        @Volatile private var lastTouch = 0L''','''        @Volatile private var lastTouch = 0L
+        /** An account switch is under way: results of the old account's work are dropped. */
+        @Volatile var switching = false'''),
+])
+edit('MainActivity.kt',[
+('''        header.addView(headerIcon(R.drawable.ic_settings) { settings() })''','''        header.addView(headerIcon(R.drawable.ic_settings) { settings() })
+        // The account you're in; tap to switch to another or add one.
+        header.addView(avatar(Account.email(this) ?: "?", 32).apply {
+            contentDescription = "Accounts"; setOnClickListener { accounts() }
+        }, LinearLayout.LayoutParams(px(32), px(32)).apply { leftMargin = px(6); rightMargin = px(8) })'''),
+('''            .item("About", R.drawable.ic_info, sub = "Version ${version()}") { about() }
+            .item("Sign out", R.drawable.ic_logout, color = cRed, sub = Account.email(this)) {
+                confirm("Sign out?", "Removes your sign-in and cached emails from this phone.", "Sign out") {
+                    worker.execute { Imap.disconnect() }
+                    Account.clear(this); Mailbox.clearAll(this)
+                    startActivity(Intent(this, LoginActivity::class.java)); finish()
+                }
+            }''','''            .item("Accounts", R.drawable.ic_person_add, sub = Accounts.emails(this).size.let { if (it == 1) "Add another Gmail account" else "$it accounts" }) { accounts() }
+            .item("About", R.drawable.ic_info, sub = "Version ${version()}") { about() }
+            .item("Sign out", R.drawable.ic_logout, color = cRed, sub = Account.email(this)) { signOut() }'''),
+('''    private fun version(): String =''','''    // ---- accounts ----
+
+    private fun accounts() {
+        val me = Accounts.active(this)
+        val list = Accounts.emails(this)
+        val p = popup(R.drawable.ic_mail, "Accounts", if (list.size == 1) "Add another Gmail account and switch between them here." else "Tap one to switch to it.")
+        for ((id, addr) in list) p.item(addr, R.drawable.ic_mail, sub = if (id == me) "Using now" else null, checked = id == me) {
+            if (id != me) switchAccount(id)
+        }
+        p.item("Add another account", R.drawable.ic_person_add, color = cAccent) {
+            startActivity(Intent(this, LoginActivity::class.java).putExtra(LoginActivity.ADD, true))
+        }
+        p.secondary("Close").show()
+    }
+
+    private fun signOut() {
+        val addr = Account.email(this) ?: ""
+        val others = Accounts.emails(this).size > 1
+        confirm("Sign out of $addr?", "Removes this account's sign-in and cached emails from this phone." +
+            if (others) " Your other accounts stay." else "", "Sign out") {
+            val app = applicationContext; val id = Accounts.active(this)
+            var next: String? = null
+            switchAccount(null, before = {
+                Account.clear(app); Mailbox.clearAll(app)
+                next = Accounts.remove(app, id)
+                next?.let { Accounts.use(app, it) }
+            })
+        }
+    }
+
+    private fun version(): String ='''),
+])
+EOF
+```
+
+Output:
+
+```
+(Bash completed with no output)
+```
+
+</details>
+<details><summary>🔧 Fix switch target; view login header</summary>
+
+```bash
+python3 - <<'EOF'
+def edit(p, pairs):
+    s=open(p).read()
+    for a,b in pairs:
+        assert s.count(a)==1,(p,a[:70],s.count(a)); s=s.replace(a,b)
+    open(p,'w').write(s)
+edit('Ui.kt',[
+('''                val to = if (id != null && Account.signedIn(app)) MainActivity::class.java else LoginActivity::class.java''',
+'''                val to = if (Account.signedIn(app)) MainActivity::class.java else LoginActivity::class.java'''),
+('''            if (id != null) { Accounts.use(app, id); runCatching { after() } } else { Mailbox.forget(); Imap.disconnect() }''',
+'''            if (id != null) { Accounts.use(app, id); runCatching { after() } }'''),
+])
+edit('MainActivity.kt',[
+('''            var next: String? = null
+            switchAccount(null, before = {
+                Account.clear(app); Mailbox.clearAll(app)
+                next = Accounts.remove(app, id)
+                next?.let { Accounts.use(app, it) }
+            })''','''            // Afterwards: the next account if there is one, else the sign-in screen.
+            switchAccount(null, before = {
+                Account.clear(app); Mailbox.clearAll(app)
+                Accounts.remove(app, id)?.let { Accounts.use(app, it) }
+            })'''),
+])
+EOF
+sed -n 1,40p LoginActivity.kt
+```
+
+Output:
+
+```
+package com.sajeev.mail
+
+import android.content.Intent
+import android.graphics.Color
+import android.net.Uri
+import android.os.Bundle
+import android.text.InputType
+import android.view.Gravity
+import android.view.View
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import com.google.android.gms.auth.api.identity.AuthorizationResult
+
+/** Sign in with Google (account picker + Allow screen), or, as a fallback, a Gmail address and app password. */
+class LoginActivity : BaseActivity() {
+    private lateinit var googleBtn: TextView
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // Clean welcome screen: the app icon and name, one big Google button; the app password is tucked away.
+        header.setBackgroundColor(cBg)
+        @Suppress("DEPRECATION") run {
+            window.statusBarColor = cBg
+            if (!dark) window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+        }
+        val scroll = ScrollView(this).apply { isFillViewport = true }
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(px(28), px(8), px(28), px(28))
+        }
+        scroll.addView(col)
+        root.addView(scroll, lp(h = 0, weight = 1f))
+
+        col.addView(View(this), lp(h = 0, weight = 1f))
+        val logo = android.widget.FrameLayout(this).apply { background = round(Color.WHITE, 30); elevation = px(10).toFloat() }
+        logo.addView(android.widget.ImageView(this).apply { setImageResource(R.drawable.ic_launcher_foreground) },
+            android.widget.FrameLayout.LayoutParams(-1, -1))
+        col.addView(logo, lp(px(112), px(112)))
+        col.addView(text("Mail", 32f, cText, true).apply { gravity = Gravity.CENTER }, lp(-2, -2, t = 24))
+```
+
+</details>
+<details><summary>🔧 Wire add-account into the login screen</summary>
+
+```bash
+python3 - <<'EOF'
+def edit(p, pairs):
+    s=open(p).read()
+    for a,b in pairs:
+        assert s.count(a)==1,(p,a[:70],s.count(a)); s=s.replace(a,b)
+    open(p,'w').write(s)
+edit('Ui.kt',[
+('''    fun switchAccount(id: String?, before: () -> Unit = {}, after: () -> Unit = {}) {
+        switching = true
+        Popup(this, null, "Switching account", null,''','''    fun switchAccount(id: String?, before: () -> Unit = {}, after: () -> Unit = {}, label: String = "Switching account") {
+        switching = true
+        Popup(this, null, label, null,'''),
+])
+edit('LoginActivity.kt',[
+('''/** Sign in with Google (account picker + Allow screen), or, as a fallback, a Gmail address and app password. */
+class LoginActivity : BaseActivity() {
+    private lateinit var googleBtn: TextView
+''','''/**
+ * Sign in with Google (account picker + Allow screen), or, as a fallback, a Gmail address and app password.
+ * Opened with [ADD] to add another account next to the ones already signed in.
+ */
+class LoginActivity : BaseActivity() {
+    companion object {
+        const val ADD = "add"
+        private const val REQ_PICK = 43
+    }
+    private lateinit var googleBtn: TextView
+    private val adding get() = intent.getBooleanExtra(ADD, false)
+'''),
+('''        col.addView(text("Sign in with your Gmail account", 16f, cSub)''','''        col.addView(text(if (adding) "Add another Gmail account" else "Sign in with your Gmail account", 16f, cSub)'''),
+('''        Account.email(this)?.let { email.setText(it) }''','''        if (!adding) Account.email(this)?.let { email.setText(it) }'''),
+('''                if (Account.email(this) != e) Mailbox.clearAll(this)
+                Imap.disconnect()
+                Account.save(this, e, p)
+                openMail()''','''                val app = applicationContext
+                switchAccount(Accounts.idFor(this, e), after = { Account.save(app, e, p) }, label = "Signing in")'''),
+('''    private fun startGoogle() {
+        googleBusy(true)
+        bg({ GoogleAuth.token(this) }, { e ->''','''    /** Android's own list of the Google accounts on this phone first, so you choose which one to add. */
+    private fun startGoogle() {
+        googleBusy(true)
+        val pick = android.accounts.AccountManager.newChooseAccountIntent(null, null, arrayOf("com.google"), null, null, null, null)
+        try { @Suppress("DEPRECATION") startActivityForResult(pick, REQ_PICK) } catch (e: Exception) { googleFor(null) }
+    }
+
+    private fun googleFor(email: String?) {
+        googleBusy(true)
+        bg({ GoogleAuth.token(this, email) }, { e ->'''),
+('''        @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data)
+''','''        @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_PICK) {
+            val name = data?.getStringExtra(android.accounts.AccountManager.KEY_ACCOUNT_NAME)
+            if (resultCode == RESULT_OK && name != null) googleFor(name) else googleBusy(false)
+            return
+        }
+'''),
+('''            if (Account.email(this) != e) Mailbox.clearAll(this)
+            Imap.disconnect()
+            Account.saveGoogle(this, e, name)
+            openMail()''','''            val app = applicationContext
+            switchAccount(Accounts.idFor(this, e), after = { Account.saveGoogle(app, e, name) }, label = "Signing in")'''),
+])
+EOF
+grep -n "openMail" LoginActivity.kt; grep -n "Account.signedIn" ComposeActivity.kt
+```
+
+Output:
+
+```
+173:    private fun openMail() {
+41:        if (!Account.signedIn(this)) {
+```
+
+</details>
+<details><summary>🔧 View openMail function</summary>
+
+```bash
+sed -n 170,185p LoginActivity.kt
+```
+
+Output:
+
+```
+        }
+    }
+
+    private fun openMail() {
+        // Fresh start, so no screen from the previous sign-in is left underneath.
+        startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        finish()
+    }
+}
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-09 14:17 UTC
+
+Login and switcher are wired in; removing leftover code and compiling.
+
+<details><summary>🔧 Remove unused function and compile</summary>
+
+```bash
+python3 - <<'EOF'
+p='LoginActivity.kt'; s=open(p).read()
+a='''
+    private fun openMail() {
+        // Fresh start, so no screen from the previous sign-in is left underneath.
+        startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        finish()
+    }
+'''
+assert s.count(a)==1; open(p,'w').write(s.replace(a,''))
+EOF
+cd /home/user/sajeev/mail && timeout 600 gradle :app:assembleRelease -q --console=plain -Pkotlin.compiler.execution.strategy=in-process 2>&1 | grep -v 'Picked up' | head -20
+```
+
+Output:
+
+```
+(Bash completed with no output)
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-09 14:18 UTC
+
+Multi-account compiles. Now looking at the PDF: the right side of the email gets cut off at the page edge.
+
+<details><summary>🔧 Read PDF export code</summary>
+
+```bash
+cd /home/user/sajeev/mail/app/src/main/java/com/sajeev/mail && grep -n "fun exportPdf" -A50 ReadActivity.kt
+```
+
+Output:
+
+```
+383:    private fun exportPdf(m: Mail) {
+384-        val b = body ?: run { toast("Still loading the email…"); return }
+385-        fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+386-        val date = if (m.date > 0) DateFormat.getDateTimeInstance(DateFormat.LONG, DateFormat.SHORT).format(Date(m.date)) else ""
+387-        val row = { k: String, v: String -> if (v.isBlank()) "" else "<tr><td style=\"color:#666;padding:2px 12px 2px 0;vertical-align:top\">$k</td><td>${esc(v)}</td></tr>" }
+388-        val head = "<div style=\"font-family:Arial,sans-serif;font-size:12px;color:#222;border-bottom:1px solid #ccc;padding-bottom:10px;margin-bottom:16px\">" +
+389-            "<div style=\"font-size:18px;font-weight:bold;margin-bottom:8px\">${esc(m.subject.ifBlank { "(no subject)" })}</div><table style=\"border-collapse:collapse;font-size:12px\">" +
+390-            row("From", b.from.ifBlank { m.addr }) + row("To", b.to) + row("Cc", b.ccList.joinToString(", ")) + row("Date", date) + "</table></div>"
+391-        val page = "<html><head><meta charset=\"utf-8\"><style>body{margin:0;word-wrap:break-word;overflow-wrap:break-word}" +
+392-            "img{max-width:100% !important;height:auto !important}</style></head><body>$head${shown.ifEmpty { b.html }}</body></html>"
+393-        val name = m.subject.ifBlank { "Email" }.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), " ").trim().take(80)
+394-        var started = false
+395-        val w = WebView(this).apply {
+396-            settings.javaScriptEnabled = false; settings.blockNetworkLoads = true
+397-            settings.allowFileAccess = false; settings.allowContentAccess = false
+398-            webViewClient = object : WebViewClient() {
+399-                override fun shouldOverrideUrlLoading(view: WebView, req: WebResourceRequest) = true
+400-                override fun onPageFinished(view: WebView, url: String?) {
+401-                    if (started || isDestroyed) return
+402-                    started = true
+403-                    runCatching {
+404-                        getSystemService(android.print.PrintManager::class.java).print(name, view.createPrintDocumentAdapter(name),
+405-                            android.print.PrintAttributes.Builder().setMediaSize(android.print.PrintAttributes.MediaSize.ISO_A4).build())
+406-                    }.onFailure { toast("Couldn't open the print screen.") }
+407-                }
+408-            }
+409-        }
+410-        printWeb = w   // keep it alive while printing
+411-        w.loadDataWithBaseURL(null, page, "text/html", "utf-8", null)
+412-    }
+413-
+414-    override fun onDestroy() { if (::web.isInitialized) web.destroy(); printWeb?.destroy(); super.onDestroy() }
+415-}
+```
+
+</details>
+<details><summary>🔧 Test PDF fit CSS in headless Chromium</summary>
+
+```bash
+mkdir -p /tmp/claude-0/s/835631861002/scratchpad/pdf && cd /tmp/claude-0/s/835631861002/scratchpad/pdf && cat > test.js <<'EOF'
+const { chromium } = require('playwright');
+const fit = process.argv[2] === 'fit';
+const css = fit ? `@page{size:A4;margin:12mm}
+html,body{margin:0;padding:0;width:auto!important;min-width:0!important}
+body{word-wrap:break-word;overflow-wrap:anywhere}
+*{max-width:100%!important;box-sizing:border-box}
+table{width:100%!important;table-layout:auto!important}
+td,th{white-space:normal!important;word-break:break-word;min-width:0!important}
+img{height:auto!important}
+pre,code{white-space:pre-wrap!important}` : `body{margin:0;word-wrap:break-word;overflow-wrap:break-word} img{max-width:100% !important;height:auto !important}`;
+const email = `<table width="900" cellpadding="4" border="0" style="width:900px"><tr><td colspan=6 style="color:red;font-weight:bold">From 01st July 2025, Aadhaar authentication is mandatory to book Tatkal tickets.</td></tr>
+<tr>${['PNR No.','8836876674','Train No. / Name','10104 / MANDOVI EXPRESS','Quota :','GENERAL'].map(x=>`<td nowrap style="white-space:nowrap;border-bottom:1px solid #ccc">${x}</td>`).join('')}</tr>
+<tr>${['Reservation Up to','C SHIVAJI MAH T ( CSMT)','Scheduled Arrival :','24-Nov-2026 21:45','Scheduled Departure* :','24-Nov-2026 09:15'].map(x=>`<td nowrap>${x}</td>`).join('')}</tr></table>
+<table width="900"><tr>${['Sl. No.','Name','Age','Gender','Catering Service Option','Status','Coach','Seat / Berth / WL No'].map(x=>`<th nowrap>${x}</th>`).join('')}</tr></table>
+<p>${'*'.repeat(160)}</p><img width="1000" height="80" style="background:#09f" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7">`;
+(async () => {
+  const b = await chromium.launch(); const p = await b.newPage();
+  await p.setContent(`<html><head><style>${css}</style></head><body><div style="font-size:18px;font-weight:bold">Booking Confirmation</div>${email}</body></html>`);
+  await p.emulateMedia({ media: 'print' });
+  await p.pdf({ path: `out-${fit?'fit':'old'}.pdf`, format: 'A4', preferCSSPageSize: true });
+  await b.close();
+})();
+EOF
+node test.js old && node test.js fit && pdftoppm -r 50 -png out-old.pdf old && pdftoppm -r 50 -png out-fit.pdf fit && ls
+```
+
+Output:
+
+```
+fit-1.png
+old-1.png
+out-fit.pdf
+out-old.pdf
+test.js
+Shell cwd was reset to /home/user/sajeev
+```
+
+</details>
+<details><summary>🔧 Read `/tmp/claude-0/s/835631861002/scratchpad/pdf/old-1.png`</summary>
+
+
+
+</details>
+<details><summary>🔧 Read `/tmp/claude-0/s/835631861002/scratchpad/pdf/fit-1.png`</summary>
+
+
+
+</details>
+
+---
+
+### Claude · 2026-12-09 14:18 UTC
+
+The test fixes it: with the new rules, wide tables wrap inside the page instead of running off the right edge. Applying them to Save as PDF.
+
+<details><summary>🔧 Apply fit-to-page CSS to PDF export and compile</summary>
+
+```bash
+cd /home/user/sajeev/mail/app/src/main/java/com/sajeev/mail && python3 - <<'EOF'
+p='ReadActivity.kt'; s=open(p).read()
+pairs=[
+('''        val head = "<div style=\\"font-family''','''        val head = "<div class=\\"mailhead\\" style=\\"font-family'''),
+('''        val page = "<html><head><meta charset=\\"utf-8\\"><style>body{margin:0;word-wrap:break-word;overflow-wrap:break-word}" +
+            "img{max-width:100% !important;height:auto !important}</style></head><body>$head${shown.ifEmpty { b.html }}</body></html>"''',
+'''        // Emails are often laid out for a wide screen (fixed 800–900 px tables, no-wrap cells): make everything fit
+        // the page width, wrapping text instead of cutting off the right side.
+        val fit = "@page{size:A4;margin:10mm}" +
+            "html,body{margin:0;padding:0;width:auto!important;min-width:0!important}" +
+            "body{word-wrap:break-word;overflow-wrap:anywhere}" +
+            "*{max-width:100%!important;box-sizing:border-box}" +
+            "table{width:100%!important;table-layout:auto!important}" +
+            "td,th{white-space:normal!important;word-break:break-word;min-width:0!important}" +
+            "img{height:auto!important}pre,code{white-space:pre-wrap!important}" +
+            ".mailhead table{width:auto!important}"
+        val page = "<html><head><meta charset=\\"utf-8\\"><meta name=\\"viewport\\" content=\\"width=device-width\\"><style>$fit</style></head>" +
+            "<body>$head${shown.ifEmpty { b.html }}</body></html>"'''),
+]
+for a,b in pairs:
+    assert s.count(a)==1,a[:60]; s=s.replace(a,b)
+open(p,'w').write(s)
+EOF
+cd /home/user/sajeev/mail && timeout 600 gradle :app:assembleRelease -q --console=plain -Pkotlin.compiler.execution.strategy=in-process 2>&1 | grep -v 'Picked up\|^w:' | head
+```
+
+Output:
+
+```
+(Bash completed with no output)
+```
+
+</details>
+<details><summary>🔧 Commit, update chat log, push</summary>
+
+```bash
+cd /home/user/sajeev && git add mail/app && git commit -q -m "Mail: several Gmail accounts, and Save as PDF fits the page
+
+Accounts: each account keeps its own sign-in, cache, blocked/locked lists,
+contacts and draft (files named by account id; the first account keeps its
+old file names). Avatar in the top bar and Settings -> Accounts switch or add
+accounts; Google sign-in asks which phone account to use and requests the
+token for that account. Sign out removes only the current account.
+
+PDF: wide email layouts (fixed-width tables, no-wrap cells) now wrap to the
+A4 page width instead of being cut off on the right.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && python3 /tmp/claude-0/s/835631861002/scratchpad/tools/chat2md.py /root/.claude/projects/-home-user-sajeev/f9980611-3be7-5afc-bf66-a85d6ba6f286.jsonl mail/CHAT.md && ! grep -rqF -f /tmp/claude-0/s/835631861002/scratchpad/tools/secrets.nonempty mail/CHAT.md mail/chat && git add mail/CHAT.md mail/chat && git commit -q -m "Mail: update chat log
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && for i in 1 2 3 4; do git push -q -u origin ccr-0ad41868-k71xph && break; sleep $((2**i)); done; git log --oneline -2
+```
+
 </details>
 
 ---
