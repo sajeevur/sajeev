@@ -2999,3 +2999,35 @@ Say "Build" for a signed APK.
 ### You · 2026-12-09 18:13 UTC
 
 Build
+
+---
+
+### Claude · 2026-12-09 18:14 UTC
+
+Here's Mail 1.41. It's signed with your usual key, so it installs over 1.40 without uninstalling. I haven't run it on a phone.
+
+**New in this build:**
+- **Smoother tab swipe:** the list now moves with your finger. Let go after about a quarter of the screen, or flick, and the next tab slides in; let go sooner and it springs back. Curved thumb swipes now count.
+
+Please tell me how the swipe feels. If it switches too easily or not easily enough, I can change how far you need to drag.
+
+The chat log on GitHub is updated.
+
+---
+
+### You · 2026-12-09 18:15 UTC
+
+[screenshot]
+Check top mail icon. Icon is is small i.e. white border is big the actual icon is small. Make a png and make little big
+
+---
+
+### Claude · 2026-12-09 18:15 UTC
+
+The top-bar logo uses the launcher icon's artwork, which Android pads with a wide empty margin, so inside the white tile the actual picture only fills about half. I'll make a tightly cropped version and render it here to check before building.
+
+---
+
+### Claude · 2026-12-09 18:15 UTC
+
+The cropped artwork fills the frame. It's slightly too tight at the edges, so I'm adding a hair of margin, then using it in the top bar and on the sign-in screen.

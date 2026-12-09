@@ -5572,6 +5572,149 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && for i in 1 2 3 4; do git push -q -u origin ccr-0ad41868-k71xph && break; sleep $((2**i)); done; git log --oneline -1
 ```
 
+Output:
+
+```
+294 messages, 379 steps, 3 detail parts
+c80747f Mail: update chat log
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-09 18:14 UTC
+
+Here's Mail 1.41. It's signed with your usual key, so it installs over 1.40 without uninstalling. I haven't run it on a phone.
+
+**New in this build:**
+- **Smoother tab swipe:** the list now moves with your finger. Let go after about a quarter of the screen, or flick, and the next tab slides in; let go sooner and it springs back. Curved thumb swipes now count.
+
+Please tell me how the swipe feels. If it switches too easily or not easily enough, I can change how far you need to drag.
+
+The chat log on GitHub is updated.
+
+
+---
+
+### You · 2026-12-09 18:15 UTC
+
+[screenshot]
+Check top mail icon. Icon is is small i.e. white border is big the actual icon is small. Make a png and make little big
+
+
+---
+
+### Claude · 2026-12-09 18:15 UTC
+
+The top-bar logo uses the launcher icon's artwork, which Android pads with a wide empty margin, so inside the white tile the actual picture only fills about half. I'll make a tightly cropped version and render it here to check before building.
+
+<details><summary>🔧 Create cropped logo drawable and render preview</summary>
+
+```bash
+cd /home/user/sajeev/mail/app/src/main/res/drawable && python3 - <<'EOF'
+src=open('ic_launcher_foreground.xml').read()
+import re
+body=src[src.index('<group'):src.rindex('</vector>')]
+out='''<?xml version="1.0" encoding="utf-8"?>
+<!-- The app logo cropped to its artwork (the launcher icon has Android's wide safe-zone margin), for the
+     top bar and the sign-in screen. Vector, so it stays sharp at any size. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="64dp" android:height="64dp"
+    android:viewportWidth="64" android:viewportHeight="64">
+    <group android:translateX="-22" android:translateY="-23">
+''' + '\n'.join('        '+l for l in body.strip().split('\n')) + '''
+    </group>
+</vector>
+'''
+open('ic_logo.xml','w').write(out)
+# SVG preview
+svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="256" height="256"><rect width="64" height="64" rx="12" fill="#fff"/><g transform="translate(-22,-23)">'
+for g in re.finditer(r'<group android:rotation="([-\d]+)" android:pivotX="54" android:pivotY="54">\s*<path android:fillColor="#FF(\w{6})" android:pathData="([^"]+)"',src):
+    svg+=f'<path transform="rotate({g[1]} 54 54)" fill="#{g[2]}" d="{g[3]}"/>'
+m=re.search(r'</group>\s*<path android:fillColor="#FF(\w{6})" android:pathData="([^"]+)"',src); svg+=f'<path fill="#{m[1]}" d="{m[2]}"/>'
+m=re.search(r'android:pathData="(M31[^"]+)"',src); svg+=f'<path fill="none" stroke="#fff" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" d="{m[1]}"/>'
+svg+='</g></svg>'
+open('/tmp/claude-0/s/835631861002/scratchpad/pdf/logo.svg','w').write(svg)
+EOF
+cd /tmp/claude-0/s/835631861002/scratchpad/pdf && node -e "
+const {chromium}=require('playwright');(async()=>{const b=await chromium.launch();const p=await b.newPage({viewport:{width:256,height:256}});await p.goto('file://'+process.cwd()+'/logo.svg');await p.screenshot({path:'logo.png'});await b.close()})()"
+```
+
+Output:
+
+```
+Shell cwd was reset to /home/user/sajeev
+```
+
+</details>
+<details><summary>🔧 Read `/tmp/claude-0/s/835631861002/scratchpad/pdf/logo.png`</summary>
+
+
+
+</details>
+
+---
+
+### Claude · 2026-12-09 18:15 UTC
+
+The cropped artwork fills the frame. It's slightly too tight at the edges, so I'm adding a hair of margin, then using it in the top bar and on the sign-in screen.
+
+<details><summary>🔧 Use cropped logo in header and login; compile</summary>
+
+```bash
+cd /home/user/sajeev/mail/app/src/main && sed -i 's/android:viewportWidth="64" android:viewportHeight="64"/android:viewportWidth="68" android:viewportHeight="68"/; s/android:translateX="-22" android:translateY="-23"/android:translateX="-20" android:translateY="-21"/' res/drawable/ic_logo.xml && cd java/com/sajeev/mail && python3 - <<'EOF'
+def edit(p, pairs):
+    s=open(p).read()
+    for a,b in pairs:
+        assert s.count(a)==1,(p,a[:70],s.count(a)); s=s.replace(a,b)
+    open(p,'w').write(s)
+edit('Ui.kt',[
+('''    fun headerLogo() = android.widget.FrameLayout(this).apply {
+        background = round(Color.WHITE, 10)
+        addView(android.widget.ImageView(context).apply { setImageResource(R.drawable.ic_launcher_foreground) },
+            android.widget.FrameLayout.LayoutParams(-1, -1))
+        header.addView(this, LinearLayout.LayoutParams(px(36), px(36)).apply { leftMargin = px(6); rightMargin = px(12) })
+    }''','''    fun headerLogo() = android.widget.FrameLayout(this).apply {
+        background = round(Color.WHITE, 11); setPadding(px(4), px(4), px(4), px(4))
+        addView(android.widget.ImageView(context).apply { setImageResource(R.drawable.ic_logo) },
+            android.widget.FrameLayout.LayoutParams(-1, -1))
+        header.addView(this, LinearLayout.LayoutParams(px(40), px(40)).apply { leftMargin = px(4); rightMargin = px(12) })
+    }'''),
+])
+edit('LoginActivity.kt',[
+('''        val logo = android.widget.FrameLayout(this).apply { background = round(Color.WHITE, 30); elevation = px(10).toFloat() }
+        logo.addView(android.widget.ImageView(this).apply { setImageResource(R.drawable.ic_launcher_foreground) },''','''        val logo = android.widget.FrameLayout(this).apply {
+            background = round(Color.WHITE, 30); elevation = px(10).toFloat(); setPadding(px(16), px(16), px(16), px(16))
+        }
+        logo.addView(android.widget.ImageView(this).apply { setImageResource(R.drawable.ic_logo) },'''),
+])
+EOF
+cd /home/user/sajeev/mail && timeout 600 gradle :app:assembleRelease -q --console=plain -Pkotlin.compiler.execution.strategy=in-process 2>&1 | grep -v 'Picked up\|^w:' | head
+```
+
+Output:
+
+```
+[This command modified 1 file you've previously read: app/src/main/java/com/sajeev/mail/Ui.kt. Call Read before editing.]
+```
+
+</details>
+<details><summary>🔧 Commit, update chat log, push</summary>
+
+```bash
+cd /home/user/sajeev && git add mail/app && git commit -q -m "Mail: bigger logo in the top bar and on the sign-in screen
+
+ic_logo is the app artwork cropped to its own edges (the launcher icon carries
+Android's wide safe-zone margin), so it fills the white tile.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && python3 /tmp/claude-0/s/835631861002/scratchpad/tools/chat2md.py /root/.claude/projects/-home-user-sajeev/f9980611-3be7-5afc-bf66-a85d6ba6f286.jsonl mail/CHAT.md && ! grep -rqF -f /tmp/claude-0/s/835631861002/scratchpad/tools/secrets.nonempty mail/CHAT.md mail/chat && git add mail/CHAT.md mail/chat && git commit -q -m "Mail: update chat log
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && for i in 1 2 3 4; do git push -q -u origin ccr-0ad41868-k71xph && break; sleep $((2**i)); done; git log --oneline -2
+```
+
 </details>
 
 ---
