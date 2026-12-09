@@ -19,10 +19,12 @@ class ComposeActivity : BaseActivity() {
     private lateinit var cc: MultiAutoCompleteTextView
     private lateinit var bcc: MultiAutoCompleteTextView
     private lateinit var subject: EditText
-    private lateinit var body: EditText
+    private lateinit var body: RichEditText
+    private lateinit var rich: RichEditor
     private lateinit var attachRow: LinearLayout
     private val files = ArrayList<Pair<Uri, String>>()
     private val suggest by lazy { ContactAdapter() }
+    private lateinit var toolbarSlot: LinearLayout
     private var sent = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -36,6 +38,8 @@ class ComposeActivity : BaseActivity() {
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         scroll.addView(col)
         root.addView(scroll, lp(h = 0, weight = 1f))
+        toolbarSlot = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(toolbarSlot)
 
         fun line() = col.addView(View(this).apply { setBackgroundColor(cLine) }, lp(h = 1, l = 16))
         fun row(label: String, field: View, extra: View? = null): LinearLayout {
@@ -64,11 +68,18 @@ class ComposeActivity : BaseActivity() {
         attachRow = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(px(16), 0, px(16), 0) }
         col.addView(attachRow)
 
-        body = plainField("Write your email").apply {
+        body = RichEditText(this).apply {
+            hint = "Write your email"; setTextColor(cText); setHintTextColor(cSub); background = null
+            setPadding(0, px(14), 0, px(14))
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             isSingleLine = false; gravity = Gravity.TOP; minLines = 10; textSize = 16f
         }
         col.addView(body, lp(l = 16, r = 16, b = 24))
+
+        // Formatting toolbar, docked above the keyboard.
+        rich = RichEditor(this, body)
+        toolbarSlot.addView(View(this).apply { setBackgroundColor(cLine) }, lp(h = 1))
+        toolbarSlot.addView(rich.toolbar())
 
         // ---- prefill (reply / forward / write to a sender) ----
         to.setText(intent.getStringExtra("to")?.let { if (it.isBlank()) "" else "$it, " } ?: "")
@@ -155,14 +166,14 @@ class ComposeActivity : BaseActivity() {
     private fun send() {
         val t = parse(to) ?: return; val c = parse(cc) ?: return; val b = parse(bcc) ?: return
         if (t.isEmpty() && c.isEmpty() && b.isEmpty()) { toast("Add at least one recipient"); to.requestFocus(); return }
-        val subj = subject.text.toString().trim(); val text = body.text.toString()
+        val subj = subject.text.toString().trim(); val text = rich.plain(); val html = rich.html()
         val go = {
             busy("Sending…", {
                 val att = files.map { (u, n) ->
                     Imap.Attachment(n, contentResolver.getType(u) ?: "application/octet-stream",
                         contentResolver.openInputStream(u)!!.use { it.readBytes() })
                 }
-                Imap.send(this, t, c, b, subj, text, intent.getStringExtra("inReplyTo"), intent.getStringExtra("references"), att)
+                Imap.send(this, t, c, b, subj, text, html, intent.getStringExtra("inReplyTo"), intent.getStringExtra("references"), att)
             }) { sent = true; toast("Sent"); finish() }
         }
         if (subj.isEmpty()) confirm("Send without a subject?", "", "Send") { go() } else go()

@@ -394,7 +394,7 @@ object Imap {
 
     /** Sends through Gmail (smtp.gmail.com); Gmail keeps a copy in Sent. */
     fun send(
-        c: Context, to: List<String>, cc: List<String>, bcc: List<String>, subject: String, text: String,
+        c: Context, to: List<String>, cc: List<String>, bcc: List<String>, subject: String, text: String, html: String?,
         inReplyTo: String?, references: String?, files: List<Attachment>,
     ) {
         val email = Account.email(c) ?: throw MessagingException("Not signed in")
@@ -407,9 +407,14 @@ object Imap {
             inReplyTo?.let { setHeader("In-Reply-To", it) }
             (listOfNotNull(references, inReplyTo).joinToString(" ").ifBlank { null })?.let { setHeader("References", it) }
             sentDate = java.util.Date()
-            if (files.isEmpty()) setText(text, "UTF-8")
-            else setContent(javax.mail.internet.MimeMultipart().apply {
+            // Rich text: multipart/alternative with a plain copy for old mail apps.
+            fun alternative() = javax.mail.internet.MimeMultipart("alternative").apply {
                 addBodyPart(javax.mail.internet.MimeBodyPart().apply { setText(text, "UTF-8") })
+                addBodyPart(javax.mail.internet.MimeBodyPart().apply { setContent(html, "text/html; charset=UTF-8") })
+            }
+            if (files.isEmpty()) { if (html == null) setText(text, "UTF-8") else setContent(alternative()) }
+            else setContent(javax.mail.internet.MimeMultipart().apply {
+                addBodyPart(javax.mail.internet.MimeBodyPart().apply { if (html == null) setText(text, "UTF-8") else setContent(alternative()) })
                 for (f in files) addBodyPart(javax.mail.internet.MimeBodyPart().apply {
                     dataHandler = javax.activation.DataHandler(javax.mail.util.ByteArrayDataSource(f.bytes, f.mime))
                     fileName = javax.mail.internet.MimeUtility.encodeText(f.name, "UTF-8", null)
