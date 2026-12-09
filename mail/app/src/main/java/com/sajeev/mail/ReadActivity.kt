@@ -15,7 +15,7 @@ import java.util.Date
 
 /**
  * Shows one email, zoomed to fit the screen. Images are put into the page by the app (see [Images]); any that
- * can't load are left out. With "Load images automatically" off, remote images wait for "Show images".
+ * can't load are left out. Remote images load by themselves per Settings (default: on Wi-Fi only); otherwise they wait for "Show images".
  */
 class ReadActivity : BaseActivity() {
     private lateinit var web: WebView

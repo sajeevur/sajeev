@@ -149,7 +149,7 @@ class ComposeActivity : BaseActivity() {
         setTokenizer(MultiAutoCompleteTextView.CommaTokenizer())
         threshold = 1
         setAdapter(suggest)
-        setDropDownBackgroundDrawable(round(cCard, 12, cLine))
+        setDropDownBackgroundDrawable(round(cPopup, 12, cBorder, 1.5f))
         Chips(this)
     }
 
@@ -180,7 +180,7 @@ class ComposeActivity : BaseActivity() {
             val cy = (top + bottom) / 2f
             val r = android.graphics.RectF(x, cy - h / 2, x + w, cy + h / 2)
             val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-            p.color = if (dark) 0xFF2A2F37.toInt() else 0xFFEEF0F4.toInt(); c.drawRoundRect(r, h / 2, h / 2, p)
+            p.color = if (dark) 0xFF1E2126.toInt() else 0xFFEEF0F4.toInt(); c.drawRoundRect(r, h / 2, h / 2, p)
             p.style = android.graphics.Paint.Style.STROKE; p.strokeWidth = px(1).toFloat(); p.color = cLine
             c.drawRoundRect(r, h / 2, h / 2, p); p.style = android.graphics.Paint.Style.FILL
             // initial in a coloured circle

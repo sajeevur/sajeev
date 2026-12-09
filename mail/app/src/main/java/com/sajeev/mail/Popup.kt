@@ -36,7 +36,7 @@ class Popup(
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
         card = LinearLayout(a).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
-            background = a.round(a.cCard, 22, a.cLine); elevation = a.px(18).toFloat()
+            background = a.round(a.cPopup, 22, a.cBorder, 1.5f); elevation = a.px(18).toFloat()
             if (compact) setPadding(a.px(22), a.px(20), a.px(22), a.px(18))
             else setPadding(a.px(22), a.px(24), a.px(22), a.px(20))
         }

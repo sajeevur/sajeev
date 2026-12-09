@@ -24,17 +24,21 @@ import java.util.concurrent.Executors
 /** Palette, view helpers and background work shared by every screen (plain views, no libraries, like Firewall). */
 open class BaseActivity : Activity() {
     val dark by lazy { (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES }
-    val cBg get() = if (dark) 0xFF101317.toInt() else 0xFFF2F4F8.toInt()
-    val cCard get() = if (dark) 0xFF1C2027.toInt() else Color.WHITE
+    // Dark mode is true black (OLED screens switch those pixels off); lines and borders keep things apart.
+    val cBg get() = if (dark) Color.BLACK else 0xFFF2F4F8.toInt()
+    val cCard get() = if (dark) Color.BLACK else Color.WHITE
+    /** Popups and dropdowns: a hair above black in dark mode, always with a [cBorder] border. */
+    val cPopup get() = if (dark) 0xFF111215.toInt() else Color.WHITE
+    val cBorder get() = if (dark) 0xFF3C4048.toInt() else 0xFFCDD3DC.toInt()
     val cText get() = if (dark) 0xFFE8EAED.toInt() else 0xFF1B1F24.toInt()
     val cSub get() = if (dark) 0xFF9AA0A6.toInt() else 0xFF5F6368.toInt()
-    val cLine get() = if (dark) 0xFF2A2F37.toInt() else 0xFFE3E6EB.toInt()
+    val cLine get() = if (dark) 0xFF25282D.toInt() else 0xFFE3E6EB.toInt()
     /** Accent for text and icons: a lighter blue in dark mode so it reads well on dark backgrounds. */
     val cAccent get() = if (dark) 0xFF8AB4F8.toInt() else 0xFF1A56DB.toInt()
     /** Accent for filled buttons and chips (white text on top). */
     val cFill get() = if (dark) 0xFF2F64E0.toInt() else 0xFF1A56DB.toInt()
     /** Top bar: blue in light mode, dark grey in dark mode (the whole screen stays dark). */
-    val cHeader get() = if (dark) 0xFF1A1E25.toInt() else 0xFF1A56DB.toInt()
+    val cHeader get() = if (dark) Color.BLACK else 0xFF1A56DB.toInt()
     val cRed = 0xFFD93025.toInt()
     val cGreen = 0xFF1E8E3E.toInt()
     val cBlueSoft get() = if (dark) 0xFF1F3354.toInt() else 0xFFE8F0FE.toInt()
@@ -74,8 +78,9 @@ open class BaseActivity : Activity() {
             if (lines > 0) { maxLines = lines; ellipsize = TextUtils.TruncateAt.END }
         }
 
-    fun round(color: Int, radiusDp: Int = 12, stroke: Int? = null) = GradientDrawable().apply {
-        setColor(color); cornerRadius = px(radiusDp).toFloat(); stroke?.let { setStroke(px(1), it) }
+    fun round(color: Int, radiusDp: Int = 12, stroke: Int? = null, strokeDp: Float = 1f) = GradientDrawable().apply {
+        setColor(color); cornerRadius = px(radiusDp).toFloat()
+        stroke?.let { setStroke((strokeDp * resources.displayMetrics.density + 0.5f).toInt().coerceAtLeast(1), it) }
     }
 
     /** Rounded button. */

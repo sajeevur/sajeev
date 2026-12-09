@@ -353,7 +353,6 @@ class MainActivity : BaseActivity() {
     private fun settings() {
         val lim = Mailbox.scanLimit(this)
         val blocked = Mailbox.blocked(this)
-        val auto = Mailbox.autoImages(this)
         popup(R.drawable.ic_settings, "Settings")
             .item("Emails to scan per folder", R.drawable.ic_list, sub = if (lim == 0) "All emails" else "Newest ${n(lim)}") {
                 val opts = intArrayOf(2000, 10000, 50000, 0)
@@ -368,9 +367,13 @@ class MainActivity : BaseActivity() {
             .item("Blocked senders", R.drawable.ic_block, sub = if (blocked.isEmpty()) "None" else plural(blocked.size, "sender")) { blockedList() }
             .item("Your name", R.drawable.ic_edit, sub = Account.name(this).ifBlank { "Not set" }) { editName() }
             .item("Signature", R.drawable.ic_text_size, sub = Account.signature(this).lines().firstOrNull()?.ifBlank { null } ?: "None") { editSignature() }
-            .item("Load images automatically", R.drawable.ic_image, sub = if (auto) "On · tap to turn off (blocks trackers)" else "Off · tap to turn on") {
-                Mailbox.setAutoImages(this, !auto)
-                toast(if (!auto) "Images load automatically" else "Images load only when you tap \"Show images\"")
+            .item("Load images automatically", R.drawable.ic_image, sub = Mailbox.IMAGE_MODES[Mailbox.imageMode(this)].first) {
+                val cur = Mailbox.imageMode(this)
+                val p = popup(R.drawable.ic_image, "Load images automatically")
+                Mailbox.IMAGE_MODES.forEachIndexed { i, (label, sub) ->
+                    p.item(label, sub = sub, checked = i == cur) { Mailbox.setImageMode(this, i) }
+                }
+                p.secondary("Cancel").show()
             }
             .item("Sign out", R.drawable.ic_logout, color = cRed, sub = Account.email(this)) {
                 confirm("Sign out?", "Removes your sign-in and cached emails from this phone.", "Sign out") {

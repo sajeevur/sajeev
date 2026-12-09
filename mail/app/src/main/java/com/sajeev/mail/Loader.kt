@@ -35,7 +35,7 @@ class Loader(private val a: BaseActivity, parent: FrameLayout) {
     init {
         card = LinearLayout(a).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
-            background = a.round(a.cCard, 24); elevation = a.px(12).toFloat()
+            background = a.round(a.cPopup, 24, a.cBorder, 1.5f); elevation = a.px(12).toFloat()
             setPadding(a.px(28), a.px(26), a.px(28), a.px(22)); visibility = View.GONE
             isClickable = true   // don't let taps fall through to the list
         }

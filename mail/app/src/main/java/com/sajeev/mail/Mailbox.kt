@@ -131,8 +131,22 @@ object Mailbox {
     fun setScanLimit(c: Context, n: Int) { settings(c).edit().putInt("scan", n).apply() }
 
     /** Download images in emails automatically (default on). Off: images only after tapping "Show images". */
-    fun autoImages(c: Context) = settings(c).getBoolean("autoImages", true)
-    fun setAutoImages(c: Context, b: Boolean) { settings(c).edit().putBoolean("autoImages", b).apply() }
+    /** When images in emails load by themselves: 0 never (tap "Show images"), 1 on Wi-Fi only (default), 2 always. */
+    fun imageMode(c: Context): Int = settings(c).let { s ->
+        if (s.contains("images")) s.getInt("images", 1) else if (!s.getBoolean("autoImages", true)) 0 else 1
+    }
+    fun setImageMode(c: Context, m: Int) { settings(c).edit().putInt("images", m).apply() }
+    val IMAGE_MODES = listOf("Never" to "Tap \"Show images\" in an email", "On Wi-Fi only" to "Not on mobile data", "Always" to "Wi-Fi and mobile data")
+
+    /** Load images now? Wi-Fi only means an unmetered connection (no mobile data, no metered hotspot). */
+    fun autoImages(c: Context): Boolean = when (imageMode(c)) {
+        2 -> true
+        1 -> runCatching {
+            val cm = c.getSystemService(android.net.ConnectivityManager::class.java)
+            cm.getNetworkCapabilities(cm.activeNetwork)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == true
+        }.getOrDefault(false)
+        else -> false
+    }
 
     fun byDomain(c: Context) = settings(c).getBoolean("byDomain", false)
     fun setByDomain(c: Context, b: Boolean) { settings(c).edit().putBoolean("byDomain", b).apply() }
