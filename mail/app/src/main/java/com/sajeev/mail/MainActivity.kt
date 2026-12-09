@@ -24,6 +24,9 @@ class MainActivity : BaseActivity() {
     private var shown = listOf<Group>()
     private var syncing = false
     private var syncMsg: String? = null
+    private lateinit var loader: Loader
+    /** Last refresh error for the current folder, shown in full until the next successful refresh. */
+    private var syncError: String? = null
 
     private lateinit var subTitle: TextView
     private lateinit var status: TextView
@@ -73,6 +76,12 @@ class MainActivity : BaseActivity() {
 
         status = text("", 12.5f, cSub, lines = 2).apply { setPadding(px(16), px(4), px(16), px(6)) }
         root.addView(status)
+        val openLabels = View.OnClickListener {
+            if (syncError?.contains("Show in IMAP") == true) runCatching {
+                startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://mail.google.com/mail/u/0/#settings/labels")))
+            }
+        }
+        status.setOnClickListener(openLabels)
 
         // ---- list ----
         val frame = FrameLayout(this)
@@ -90,6 +99,7 @@ class MainActivity : BaseActivity() {
         empty = text("", 15f, cSub).apply { gravity = Gravity.CENTER; setPadding(px(32), px(32), px(32), px(32)) }
         frame.addView(list); frame.addView(empty, FrameLayout.LayoutParams(-1, -1))
         list.emptyView = empty
+        empty.setOnClickListener(openLabels)
         // Pull down to refresh.
         swipe = androidx.swiperefreshlayout.widget.SwipeRefreshLayout(this).apply {
             addView(frame)
@@ -112,6 +122,7 @@ class MainActivity : BaseActivity() {
         listArea.addView(fab, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply {
             setMargins(px(16), px(16), px(16), px(20))
         })
+        loader = Loader(this, listArea)
         root.addView(listArea, lp(h = 0, weight = 1f))
 
         // ---- selection bar ----
@@ -160,7 +171,7 @@ class MainActivity : BaseActivity() {
                 background = if (on) round(cBlueSoft, 18) else null
                 setOnClickListener {
                     if (folder == k) return@setOnClickListener
-                    folder = k; selected.clear(); buildTabs(); refresh()
+                    folder = k; selected.clear(); syncError = null; buildTabs(); refresh()
                     if (System.currentTimeMillis() - Mailbox.cache(this@MainActivity, k).updated > 2 * 60_000) sync()
                 }
             }, lp(0, -2, 1f, l = 2, r = 2))
@@ -227,12 +238,17 @@ class MainActivity : BaseActivity() {
 
         val mails = cache.mails.size
         empty.text = when {
-            syncing && mails == 0 -> "Loading your emails…\nThe first time can take a minute for a big mailbox."
+            syncing && mails == 0 -> ""   // the animated popup is showing
+            syncError != null && mails == 0 -> "⚠ $syncError"
             query.isNotEmpty() -> "Nothing matches “$query”."
             cache.updated == 0L -> "Tap ⟳ to load your emails."
             else -> "No emails here. 🎉"
         }
-        status.text = syncMsg ?: buildString {
+        val err = syncError
+        status.maxLines = if (err != null) Int.MAX_VALUE else 2
+        status.setTextColor(if (err != null) cRed else cSub)
+        status.text = if (err != null) "⚠ $err" + (if ("Show in IMAP" in err) "\nTap here to open Gmail's Labels settings." else "")
+        else buildString {
             append("${plural(mails, "email")} from ${plural(total, if (byDomain) "domain" else "sender")}")
             if (query.isNotEmpty()) append(" · ${n(shown.size)} shown")
             if (cache.updated > 0) append(" · updated ${fmtDate(cache.updated)}")
@@ -265,20 +281,23 @@ class MainActivity : BaseActivity() {
         syncing = true
         val f = folder
         val firstLoad = Mailbox.cache(this, f).mails.isEmpty()
-        syncMsg = if (firstLoad) "Connecting to Gmail…" else "Checking for new mail…"; refresh()
+        refresh()
+        // Pull-to-refresh already shows its own spinner; otherwise the animated popup.
+        if (!swipe.isRefreshing) loader.show(if (firstLoad) "Connecting to Gmail" else "Checking for new mail",
+            if (firstLoad) "The first time can take a minute for a big mailbox." else "")
         bg({
-            Imap.sync(this, f) { msg -> main.post { if (!isDestroyed && folder == f) { syncMsg = msg; status.text = msg } } }
+            Imap.sync(this, f) { msg -> main.post { if (!isDestroyed && folder == f) loader.progress(msg.trimEnd('…')) } }
         }, { e ->
-            syncing = false; syncMsg = null; swipe.isRefreshing = false; refresh()
+            syncing = false; syncMsg = null; swipe.isRefreshing = false; loader.hide(); refresh()
             if (e is GoogleAuth.NeedsConsent) { askGoogle(e) { sync(force = true) }; return@bg }
-            status.text = "⚠ ${Imap.explain(e)}"
+            syncError = Imap.explain(e); refresh()
             if (e is javax.mail.AuthenticationFailedException) {
                 AlertDialog.Builder(this).setTitle("Sign-in failed").setMessage(Imap.explain(e))
                     .setPositiveButton("Sign in again") { _, _ -> startActivity(Intent(this, LoginActivity::class.java)) }
                     .setNegativeButton("Close", null).show()
             }
         }) { r ->
-            syncing = false; syncMsg = null; swipe.isRefreshing = false; refresh()
+            syncing = false; syncMsg = null; syncError = null; swipe.isRefreshing = false; loader.hide(); refresh()
             val bits = mutableListOf<String>()
             if (r.added > 0 && !firstLoad) bits += plural(r.added, "new email")
             if (r.autoDeleted > 0) bits += "${plural(r.autoDeleted, "email")} from blocked senders moved to Trash"
