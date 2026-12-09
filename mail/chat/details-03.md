@@ -5795,6 +5795,1032 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && for i in 1 2 3 4; do git push -q -u origin ccr-0ad41868-k71xph && break; sleep $((2**i)); done; git log --oneline -1
 ```
 
+Output:
+
+```
+300 messages, 388 steps, 3 detail parts
+8f521e4 Mail: update chat log
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-09 18:18 UTC
+
+Here's Mail 1.42. It's signed with your usual key, so it installs over 1.41 without uninstalling. I haven't run it on a phone.
+
+**New in this build:**
+- **Bigger logo:** the logo in the top bar now fills its white tile, so the envelope is roughly twice as large. The logo on the sign-in screen got the same fix.
+
+The chat log on GitHub is updated.
+
+
+---
+
+### You · 2026-12-09 18:20 UTC
+
+Other than gmail cant add any other mail provider
+
+
+---
+
+### Claude · 2026-12-09 18:20 UTC
+
+Right now the app only works with Gmail. I'll add other providers that allow mail apps to sign in with an app password: Yahoo, iCloud, Zoho, AOL, Yandex, Fastmail, GMX, and any other email server you enter by hand. First, checking which parts of the app assume Gmail:
+
+<details><summary>🔧 Find user-facing Gmail-specific strings</summary>
+
+```bash
+cd /home/user/sajeev/mail/app/src/main/java/com/sajeev/mail && grep -n "Gmail" *.kt | grep -v "^\s*//" | grep -v "^[A-Za-z]*.kt:[0-9]*:\s*\*\|/\*\*\|// " | head -60
+```
+
+Output:
+
+```
+ComposeActivity.kt:470:    private fun tooBig() = showError("Attachments are too big. Gmail takes up to 25 MB in total. Remove some and try again.")
+Imap.kt:65:        "trash" to listOf("[Gmail]/Trash", "[Gmail]/Bin", "[Google Mail]/Trash", "[Google Mail]/Bin"),
+Imap.kt:66:        "spam" to listOf("[Gmail]/Spam", "[Google Mail]/Spam"),
+Imap.kt:67:        "all" to listOf("[Gmail]/All Mail", "[Google Mail]/All Mail"),
+Imap.kt:68:        "sent" to listOf("[Gmail]/Sent Mail", "[Google Mail]/Sent Mail"),
+Imap.kt:84:        throw MessagingException("Gmail is hiding $label from this app. In Gmail on the web: Settings → " +
+Imap.kt:619:                "Gmail refused the Google sign-in. Sign in with Google again (your emails stay on the phone)."
+Imap.kt:621:                "Gmail refused the sign-in. Check the address and app password, and that IMAP is on in Gmail settings."
+Imap.kt:624:                "Gmail didn't respond. Check your connection and try again."
+Imap.kt:626:                "Couldn't make a secure connection to Gmail. Check the phone's date and time, or try another network."
+Imap.kt:627:            e is FolderClosedException || e is StoreClosedException -> "The connection to Gmail dropped. Try again."
+LoginActivity.kt:55:        col.addView(text(if (adding) "Add another Gmail account" else "Sign in with your Gmail account", 16f, cSub).apply { gravity = Gravity.CENTER }, lp(-2, -2, t = 6))
+LoginActivity.kt:82:        val email = field("Gmail address", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS)
+LoginActivity.kt:98:            if ('@' !in e || p.isEmpty()) { err("Enter your Gmail address and app password."); return@setOnClickListener }
+LoginActivity.kt:165:            showError("Google sign-in didn't finish. If Google said \"Access blocked\", add your Gmail as a test user " +
+MainActivity.kt:447:        showError(err, if ("Show in IMAP" in err) "Open Gmail settings" to {
+MainActivity.kt:464:            if (!swipe.isRefreshing) loader.show(if (firstLoad) "Connecting to Gmail" else if (now) "Refreshing" else "Checking for new mail",
+MainActivity.kt:543:            .item("Accounts", R.drawable.ic_person_add, sub = Accounts.emails(this).size.let { if (it == 1) "Add another Gmail account" else "$it accounts" }) { accounts() }
+MainActivity.kt:554:        val p = popup(R.drawable.ic_mail, "Accounts", if (list.size == 1) "Add another Gmail account and switch between them here." else "Tap one to switch to it.")
+Ui.kt:405:        if (resultCode != RESULT_OK) { if (this !is LoginActivity) toast("Gmail access wasn't allowed."); return }
+```
+
+</details>
+<details><summary>🔧 Read login password section</summary>
+
+```bash
+sed -n 56,128p LoginActivity.kt
+```
+
+Output:
+
+```
+        col.addView(View(this), lp(h = 0, weight = 1f))
+
+        googleBtn = pill("Continue with Google", cFill, Color.WHITE) { startGoogle() }.apply { textSize = 16.5f }
+        col.addView(googleBtn, lp(h = px(54), t = 24))
+
+        // ---- App password (fallback, hidden until asked for) ----
+        val toggle = text("Use an app password", 15f, cAccent, true).apply {
+            gravity = Gravity.CENTER; setPadding(px(16), px(14), px(16), px(14)); background = ripple()
+        }
+        col.addView(toggle, lp(-2, -2, t = 8))
+        val pw = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; background = round(cCard, 20, cLine); setPadding(px(16), px(16), px(16), px(12))
+            visibility = View.GONE
+        }
+        col.addView(pw, lp(t = 4))
+        toggle.setOnClickListener {
+            val show = pw.visibility != View.VISIBLE
+            pw.visibility = if (show) View.VISIBLE else View.GONE
+            if (show) scroll.post { scroll.smoothScrollTo(0, pw.bottom) }
+        }
+
+        fun field(hint: String, type: Int) = EditText(this).apply {
+            // setSingleLine() first: called after inputType it drops the password masking.
+            setSingleLine(); this.hint = hint; inputType = type; textSize = 16f; setTextColor(cText); setHintTextColor(cSub)
+            background = round(cBg, 14, cLine); setPadding(px(16), px(14), px(16), px(14))
+        }
+        val email = field("Gmail address", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS)
+        val pass = field("16-letter app password", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        if (!adding) Account.email(this)?.let { email.setText(it) }
+
+        pw.addView(email, lp(b = 10))
+        pw.addView(pass, lp(b = 14))
+        val signIn = pill("Sign in", cFill, Color.WHITE) {}
+        pw.addView(signIn, lp(h = px(50)))
+        pw.addView(text("Get an app password", 14.5f, cAccent, true).apply {
+            gravity = Gravity.CENTER; setPadding(px(12), px(14), px(12), px(6))
+            setOnClickListener { runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://myaccount.google.com/apppasswords"))) } }
+        }, lp(-2, -2).apply { gravity = Gravity.CENTER_HORIZONTAL })
+        signIn.setOnClickListener {
+            val e = email.text.toString().trim().lowercase()
+            val p = pass.text.toString().replace(" ", "")
+            fun err(s: String) { showError(s) }
+            if ('@' !in e || p.isEmpty()) { err("Enter your Gmail address and app password."); return@setOnClickListener }
+            // App passwords are exactly 16 letters. Anything else is probably the normal Google password:
+            // refuse it here so it is never sent anywhere.
+            if (!Regex("[a-zA-Z]{16}").matches(p)) {
+                pass.setText("")
+                err("That isn't an app password. An app password is exactly 16 letters, like abcd efgh ijkl mnop. " +
+                    "Don't use your normal Google password here.")
+                return@setOnClickListener
+            }
+            signIn.isEnabled = false; signIn.text = "Signing in…"
+            bg({ Imap.test(e, p) }, { x ->
+                signIn.isEnabled = true; signIn.text = "Sign in"; err(Imap.explain(x))
+            }) {
+                val app = applicationContext
+                switchAccount(Accounts.idFor(this, e), after = { Account.save(app, e, p) }, label = "Signing in")
+            }
+        }
+    }
+… (13 more lines)
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-09 18:21 UTC
+
+Writing the provider list and server settings:
+
+<details><summary>🔧 Add providers and per-account server settings</summary>
+
+```bash
+cat > Providers.kt <<'EOF'
+package com.sajeev.mail
+
+/** Where an account's mail lives: IMAP (reading) and SMTP (sending) servers. Port 587 means STARTTLS, else SSL. */
+data class Server(
+    val name: String, val imapHost: String, val imapPort: Int, val smtpHost: String, val smtpPort: Int,
+    /** Page where the provider makes app passwords (null: none known). */
+    val appPasswordUrl: String? = null,
+) {
+    val gmail get() = imapHost == "imap.gmail.com"
+}
+
+/**
+ * Known email providers, found from the address. All of these allow mail apps with an app password (a separate
+ * password made in the provider's security settings). Others: the server is guessed from the domain and can be
+ * edited. Outlook / Hotmail are not possible: Microsoft only allows its own sign-in for mail apps.
+ */
+object Providers {
+    val GMAIL = Server("Gmail", "imap.gmail.com", 993, "smtp.gmail.com", 465, "https://myaccount.google.com/apppasswords")
+    private val YAHOO = Server("Yahoo Mail", "imap.mail.yahoo.com", 993, "smtp.mail.yahoo.com", 465, "https://login.yahoo.com/account/security")
+    private val AOL = Server("AOL Mail", "imap.aol.com", 993, "smtp.aol.com", 465, "https://login.aol.com/account/security")
+    private val ICLOUD = Server("iCloud Mail", "imap.mail.me.com", 993, "smtp.mail.me.com", 587, "https://account.apple.com/account/manage")
+    private val ZOHO = Server("Zoho Mail", "imap.zoho.com", 993, "smtp.zoho.com", 465, "https://accounts.zoho.com/home#security/app_password")
+    private val ZOHO_IN = Server("Zoho Mail", "imap.zoho.in", 993, "smtp.zoho.in", 465, "https://accounts.zoho.in/home#security/app_password")
+    private val YANDEX = Server("Yandex Mail", "imap.yandex.com", 993, "smtp.yandex.com", 465, "https://id.yandex.com/security/app-passwords")
+    private val FASTMAIL = Server("Fastmail", "imap.fastmail.com", 993, "smtp.fastmail.com", 465, "https://app.fastmail.com/settings/security/apps")
+    private val GMX = Server("GMX", "imap.gmx.com", 993, "smtp.gmx.com", 465)
+    private val GMX_NET = Server("GMX", "imap.gmx.net", 993, "mail.gmx.net", 465)
+
+    private val byDomain = mapOf(
+        listOf("gmail.com", "googlemail.com") to GMAIL,
+        listOf("yahoo.com", "yahoo.co.in", "yahoo.in", "yahoo.co.uk", "ymail.com", "rocketmail.com") to YAHOO,
+        listOf("aol.com") to AOL,
+        listOf("icloud.com", "me.com", "mac.com") to ICLOUD,
+        listOf("zoho.com", "zohomail.com") to ZOHO,
+        listOf("zoho.in", "zohomail.in") to ZOHO_IN,
+        listOf("yandex.com", "yandex.ru", "ya.ru") to YANDEX,
+        listOf("fastmail.com", "fastmail.fm") to FASTMAIL,
+        listOf("gmx.com") to GMX,
+        listOf("gmx.net", "gmx.de") to GMX_NET,
+    ).flatMap { (ds, s) -> ds.map { it to s } }.toMap()
+
+    private val microsoft = setOf("outlook.com", "hotmail.com", "live.com", "msn.com", "outlook.in", "hotmail.co.uk", "live.in", "passport.com")
+
+    fun domain(email: String) = email.substringAfterLast('@', "").trim().lowercase()
+
+    /** A known provider for this address, or null. */
+    fun known(email: String): Server? = byDomain[domain(email)]
+
+    fun isMicrosoft(email: String) = domain(email) in microsoft
+
+    /** Best guess for an unknown domain (most hosts use these names); the user can change them. */
+    fun guess(email: String) = domain(email).let { Server(it, "imap.$it", 993, "smtp.$it", 465) }
+}
+EOF
+python3 - <<'EOF'
+def edit(p, pairs):
+    s=open(p).read()
+    for a,b in pairs:
+        assert s.count(a)==1,(p,a[:70],s.count(a)); s=s.replace(a,b)
+    open(p,'w').write(s)
+edit('Account.kt',[
+('''    fun save(c: Context, email: String, pass: String) {
+        prefs(c).edit().putString("email", email).putString("mode", "password").putString("pass", encrypt(pass)).apply()
+        googleMode = false
+    }
+    fun saveGoogle(c: Context, email: String, name: String = "") {
+        val e = prefs(c).edit().putString("email", email).putString("mode", "google").remove("pass")''','''    fun save(c: Context, email: String, pass: String, server: Server = Providers.GMAIL) {
+        prefs(c).edit().putString("email", email).putString("mode", "password").putString("pass", encrypt(pass))
+            .putString("srvName", server.name).putString("imapHost", server.imapHost).putInt("imapPort", server.imapPort)
+            .putString("smtpHost", server.smtpHost).putInt("smtpPort", server.smtpPort).apply()
+        googleMode = false; label = server.name
+    }
+    fun saveGoogle(c: Context, email: String, name: String = "") {
+        val e = prefs(c).edit().putString("email", email).putString("mode", "google").remove("pass")
+            .remove("srvName").remove("imapHost").remove("imapPort").remove("smtpHost").remove("smtpPort")'''),
+('''    /** Your name on emails you send''','''    /** The account's mail servers (accounts from before other providers were possible are Gmail). */
+    fun server(c: Context): Server {
+        val p = prefs(c)
+        val host = p.getString("imapHost", null)
+        val s = if (host == null) Providers.GMAIL else Server(p.getString("srvName", null) ?: host, host, p.getInt("imapPort", 993),
+            p.getString("smtpHost", null) ?: host.replaceFirst("imap", "smtp"), p.getInt("smtpPort", 465),
+            Providers.known(email(c) ?: "")?.appPasswordUrl)
+        label = s.name
+        return s
+    }
+    fun gmail(c: Context) = server(c).gmail
+    /** Last known provider name ("Gmail", "Yahoo Mail"…), for messages made without a Context. */
+    @Volatile var label = "Gmail"
+
+    /** Your name on emails you send'''),
+])
+EOF
+grep -n "fun test\|private fun props\|props()\|props(true)\|getTransport\|imap.gmail.com\"\|\"smtp.gmail.com\"" Imap.kt
+```
+
+Output:
+
+```
+22:    private fun props(oauth: Boolean = false) = Properties().apply {
+24:        put("mail.imaps.host", "imap.gmail.com"); put("mail.imaps.port", "993")
+27:        put("mail.smtps.host", "smtp.gmail.com"); put("mail.smtps.port", "465"); put("mail.smtps.auth", "true")
+33:    fun test(email: String, pass: String, oauth: Boolean = false) {
+34:        Session.getInstance(props(oauth)).getStore("imaps").apply { connect("imap.gmail.com", email, pass); close() }
+42:            return make(Session.getInstance(props())).also { it.connect(host, email, pass) }
+46:            return make(Session.getInstance(props(true))).also { it.connect(host, email, token) }
+49:            return make(Session.getInstance(props(true))).also { it.connect(host, email, GoogleAuth.token(c)) }
+56:        val s = login(c, "imap.gmail.com") { it.getStore("imaps") }
+502:        val msg = MimeMessage(Session.getInstance(props())).apply {
+526:        login(c, "smtp.gmail.com") { it.getTransport("smtps") }.use { t -> t.sendMessage(msg, msg.allRecipients) }
+601:        val msg = MimeMessage(Session.getInstance(props())).apply {
+607:        login(c, "smtp.gmail.com") { it.getTransport("smtps") }.use { t -> t.sendMessage(msg, arrayOf(to)) }
+```
+
+</details>
+<details><summary>🔧 Make IMAP/SMTP provider-aware</summary>
+
+```bash
+python3 - <<'EOF'
+def edit(p, pairs):
+    s=open(p).read()
+    for a,b in pairs:
+        assert s.count(a)==1,(p,a[:70],s.count(a)); s=s.replace(a,b)
+    open(p,'w').write(s)
+edit('Imap.kt',[
+('''    private fun props(oauth: Boolean = false) = Properties().apply {
+        if (oauth) { put("mail.imaps.auth.mechanisms", "XOAUTH2"); put("mail.smtps.auth.mechanisms", "XOAUTH2") }
+        put("mail.imaps.host", "imap.gmail.com"); put("mail.imaps.port", "993")
+        put("mail.imaps.connectiontimeout", "20000"); put("mail.imaps.timeout", "120000")
+        put("mail.imaps.ssl.checkserveridentity", "true")
+        put("mail.smtps.host", "smtp.gmail.com"); put("mail.smtps.port", "465"); put("mail.smtps.auth", "true")
+        put("mail.smtps.connectiontimeout", "20000"); put("mail.smtps.timeout", "60000")
+        put("mail.smtps.ssl.checkserveridentity", "true")
+    }
+
+    /** Signs in once to check the address and app password (or Google access token). */
+    fun test(email: String, pass: String, oauth: Boolean = false) {
+        Session.getInstance(props(oauth)).getStore("imaps").apply { connect("imap.gmail.com", email, pass); close() }
+    }
+
+    /** Opens an authenticated store or transport: with a Google token (retrying once with a new one) or the app password. */
+    private fun <T : Service> login(c: Context, host: String, make: (Session) -> T): T {
+        val email = Account.email(c) ?: throw MessagingException("Not signed in")
+        if (!Account.google(c)) {
+            val pass = Account.password(c) ?: throw MessagingException("Not signed in")
+            return make(Session.getInstance(props())).also { it.connect(host, email, pass) }
+        }
+        val token = GoogleAuth.token(c)
+        try {
+            return make(Session.getInstance(props(true))).also { it.connect(host, email, token) }
+        } catch (e: AuthenticationFailedException) {
+            GoogleAuth.invalidate(c, token)
+            return make(Session.getInstance(props(true))).also { it.connect(host, email, GoogleAuth.token(c)) }
+        }
+    }
+
+    @Synchronized private fun store(c: Context): Store {
+        val email = Account.email(c) ?: throw MessagingException("Not signed in")
+        store?.let { if (it.isConnected && storeUser == email) return it; runCatching { it.close() } }
+        val s = login(c, "imap.gmail.com") { it.getStore("imaps") }''','''    /** Connection settings for [s]: IMAP over SSL; SMTP over SSL (port 465) or STARTTLS (port 587). */
+    private fun props(s: Server = Providers.GMAIL, oauth: Boolean = false) = Properties().apply {
+        if (oauth) for (p in listOf("imaps", "smtps", "smtp")) put("mail.$p.auth.mechanisms", "XOAUTH2")
+        put("mail.imaps.host", s.imapHost); put("mail.imaps.port", s.imapPort.toString())
+        put("mail.imaps.connectiontimeout", "20000"); put("mail.imaps.timeout", "120000")
+        put("mail.imaps.ssl.checkserveridentity", "true")
+        for (p in listOf("smtps", "smtp")) {
+            put("mail.$p.host", s.smtpHost); put("mail.$p.port", s.smtpPort.toString()); put("mail.$p.auth", "true")
+            put("mail.$p.connectiontimeout", "20000"); put("mail.$p.timeout", "60000")
+            put("mail.$p.ssl.checkserveridentity", "true")
+        }
+        put("mail.smtp.starttls.enable", "true"); put("mail.smtp.starttls.required", "true")
+    }
+    private fun smtpProtocol(s: Server) = if (s.smtpPort == 587) "smtp" else "smtps"
+
+    /** Signs in once to check the address and password (or Google access token) on [server]. */
+    fun test(email: String, pass: String, oauth: Boolean = false, server: Server = Providers.GMAIL) {
+        Session.getInstance(props(server, oauth)).getStore("imaps").apply { connect(server.imapHost, server.imapPort, email, pass); close() }
+    }
+
+    /**
+     * Opens an authenticated IMAP store ([imap]) or SMTP transport on the account's servers: with a Google token
+     * (retrying once with a new one) or the account's password.
+     */
+    private fun <T : Service> login(c: Context, imap: Boolean, make: (Session, Server) -> T): T {
+        val email = Account.email(c) ?: throw MessagingException("Not signed in")
+        val s = Account.server(c)
+        val host = if (imap) s.imapHost else s.smtpHost; val port = if (imap) s.imapPort else s.smtpPort
+        if (!Account.google(c)) {
+            val pass = Account.password(c) ?: throw MessagingException("Not signed in")
+            return make(Session.getInstance(props(s)), s).also { it.connect(host, port, email, pass) }
+        }
+        val token = GoogleAuth.token(c)
+        try {
+            return make(Session.getInstance(props(s, true)), s).also { it.connect(host, port, email, token) }
+        } catch (e: AuthenticationFailedException) {
+            GoogleAuth.invalidate(c, token)
+            return make(Session.getInstance(props(s, true)), s).also { it.connect(host, port, email, GoogleAuth.token(c)) }
+        }
+    }
+
+    @Synchronized private fun store(c: Context): Store {
+        val email = Account.email(c) ?: throw MessagingException("Not signed in")
+        store?.let { if (it.isConnected && storeUser == email) return it; runCatching { it.close() } }
+        val s = login(c, true) { ss, _ -> ss.getStore("imaps") }'''),
+('''        login(c, "smtp.gmail.com") { it.getTransport("smtps") }.use { t -> t.sendMessage(msg, msg.allRecipients) }''',
+'''        login(c, false) { ss, s -> ss.getTransport(smtpProtocol(s)) }.use { t -> t.sendMessage(msg, msg.allRecipients) }
+        // Gmail files sent mail in Sent by itself; many others don't, so put a copy there unless it's already there.
+        if (!Account.gmail(c)) runCatching { saveToSent(c, msg) }'''),
+('''        login(c, "smtp.gmail.com") { it.getTransport("smtps") }.use { t -> t.sendMessage(msg, arrayOf(to)) }''',
+'''        login(c, false) { ss, s -> ss.getTransport(smtpProtocol(s)) }.use { t -> t.sendMessage(msg, arrayOf(to)) }'''),
+('''    /** Your address, with your name''','''    /** Adds a just-sent email to the Sent folder, unless the provider already filed it there. */
+    private fun saveToSent(c: Context, msg: MimeMessage) {
+        val id = msg.messageID ?: return
+        Thread.sleep(1500)
+        withFolder(c, "sent", Folder.READ_WRITE) { f ->
+            if (f.search(javax.mail.search.HeaderTerm("Message-ID", id)).isEmpty()) {
+                msg.setFlag(Flags.Flag.SEEN, true)
+                f.appendMessages(arrayOf(msg))
+            }
+        }
+    }
+
+    /** Your address, with your name'''),
+# folder names
+('''    private val knownNames = mapOf(
+        "trash" to listOf("[Gmail]/Trash", "[Gmail]/Bin", "[Google Mail]/Trash", "[Google Mail]/Bin"),
+        "spam" to listOf("[Gmail]/Spam", "[Google Mail]/Spam"),
+        "all" to listOf("[Gmail]/All Mail", "[Google Mail]/All Mail"),
+        "sent" to listOf("[Gmail]/Sent Mail", "[Google Mail]/Sent Mail"),
+    )''','''    private val knownNames = mapOf(
+        "trash" to listOf("[Gmail]/Trash", "[Gmail]/Bin", "[Google Mail]/Trash", "[Google Mail]/Bin",
+            "Trash", "Deleted Messages", "Deleted Items", "Deleted", "Bin", "INBOX.Trash"),
+        "spam" to listOf("[Gmail]/Spam", "[Google Mail]/Spam", "Spam", "Junk", "Bulk Mail", "Junk E-mail", "Junk Email", "INBOX.Spam", "INBOX.Junk"),
+        "all" to listOf("[Gmail]/All Mail", "[Google Mail]/All Mail"),
+        "sent" to listOf("[Gmail]/Sent Mail", "[Google Mail]/Sent Mail", "Sent", "Sent Messages", "Sent Items", "Sent Mail", "INBOX.Sent"),
+        "archive" to listOf("Archive", "Archives", "INBOX.Archive"),
+    )'''),
+('''        val attr = when (key) { "spam" -> "\\\\Junk"; "all" -> "\\\\All"; "trash" -> "\\\\Trash"; "sent" -> "\\\\Sent"; else -> return null }''',
+'''        val attr = when (key) { "spam" -> "\\\\Junk"; "all" -> "\\\\All"; "trash" -> "\\\\Trash"; "sent" -> "\\\\Sent"; "archive" -> "\\\\Archive"; else -> return null }'''),
+('''    private fun folderName(s: Store, key: String): String = findFolder(s, key) ?: run {
+        val label = when (key) { "spam" -> "Spam"; "sent" -> "Sent Mail"; "trash" -> "Trash"; else -> "All Mail" }
+        throw MessagingException("Gmail is hiding $label from this app. In Gmail on the web: Settings → " +
+            "See all settings → Labels → tick \\"Show in IMAP\\" for $label.")
+    }''','''    private fun folderName(s: Store, key: String): String = findFolder(s, key) ?: run {
+        val label = when (key) { "spam" -> "Spam"; "sent" -> "Sent Mail"; "trash" -> "Trash"; "archive" -> "Archive"; else -> "All Mail" }
+        if (Account.label != "Gmail") throw MessagingException("Couldn't find the $label folder in this account.")
+        throw MessagingException("Gmail is hiding $label from this app. In Gmail on the web: Settings → " +
+            "See all settings → Labels → tick \\"Show in IMAP\\" for $label.")
+    }'''),
+# delete without trash: gmail only
+('''                if (trash != null) f.moveMessages(m, f.store.getFolder(trash))
+                else gmailTrash(f, m.map { f.getUID(it) })   // Trash hidden from IMAP: label the emails \\Trash instead''',
+'''                if (trash != null) f.moveMessages(m, f.store.getFolder(trash))
+                else if (Account.gmail(c)) gmailTrash(f, m.map { f.getUID(it) })   // Trash hidden from IMAP: label the emails \\Trash instead
+                else throw MessagingException("Couldn't find the Trash folder in this account, so nothing was deleted.")'''),
+# archive generic
+('''    /** Removes from Inbox; the email stays in All mail (Gmail's archive). */
+    fun archive(c: Context, uids: Collection<Long>) {
+        withFolder(c, "inbox", Folder.READ_WRITE) { f ->
+            for (chunk in uids.toList().chunked(500)) {
+                val m = messages(f, chunk); if (m.isEmpty()) continue
+                f.setFlags(m, Flags(Flags.Flag.DELETED), true)
+                f.expunge(m)
+            }
+        }''','''    /**
+     * Takes emails out of the Inbox. Gmail: they stay in All mail. Others: they move to the Archive folder
+     * (made if the account has none).
+     */
+    fun archive(c: Context, uids: Collection<Long>) {
+        val gmail = Account.gmail(c)
+        val target = if (gmail) null else store(c).let { s ->
+            findFolder(s, "archive") ?: "Archive".also { n -> s.getFolder(n).let { if (!it.exists()) it.create(Folder.HOLDS_MESSAGES) } }
+        }
+        withFolder(c, "inbox", Folder.READ_WRITE) { f ->
+            for (chunk in uids.toList().chunked(500)) {
+                val m = messages(f, chunk); if (m.isEmpty()) continue
+                if (target != null) { f.moveMessages(m, f.store.getFolder(target)); continue }
+                f.setFlags(m, Flags(Flags.Flag.DELETED), true)
+                f.expunge(m)
+            }
+        }'''),
+# explain
+('''                "Gmail refused the sign-in. Check the address and app password, and that IMAP is on in Gmail settings."''',
+'''                if (Account.label == "Gmail") "Gmail refused the sign-in. Check the address and app password, and that IMAP is on in Gmail settings."
+                else "${Account.label} refused the sign-in. Check the address and the app password (make one in your account's security settings), and that IMAP access is on."'''),
+('''                "Gmail didn't respond. Check your connection and try again."''','''                "${Account.label} didn't respond. Check your connection and try again."'''),
+('''                "Couldn't make a secure connection to Gmail. Check the phone's date and time, or try another network."''',
+'''                "Couldn't make a secure connection to ${Account.label}. Check the phone's date and time, or try another network."'''),
+('''            e is FolderClosedException || e is StoreClosedException -> "The connection to Gmail dropped. Try again."''',
+'''            e is FolderClosedException || e is StoreClosedException -> "The connection to ${Account.label} dropped. Try again."'''),
+('''/** Talks to Gmail over IMAP / SMTP for the active account''','''/** Talks to the mail server (Gmail or another provider) over IMAP / SMTP for the active account'''),
+])
+edit('Mailbox.kt',[
+('''    val FOLDERS = listOf("inbox" to "Inbox", "sent" to "Sent", "spam" to "Spam", "all" to "All mail")''',
+'''    val FOLDERS = listOf("inbox" to "Inbox", "sent" to "Sent", "spam" to "Spam", "all" to "All mail")
+    /** The tabs for the active account: "All mail" is Gmail's; other providers have no such folder. */
+    fun folders(c: Context) = if (Account.gmail(c)) FOLDERS else FOLDERS.filter { it.first != "all" }'''),
+])
+edit('MainActivity.kt',[
+('''        for ((k, label) in Mailbox.FOLDERS) {''','''        for ((k, label) in Mailbox.folders(this)) {'''),
+('''        val keys = Mailbox.FOLDERS.map { it.first }''','''        val keys = Mailbox.folders(this).map { it.first }'''),
+('''if (firstLoad) "Connecting to Gmail" else''','''if (firstLoad) "Connecting to ${Account.label}" else'''),
+('''.size.let { if (it == 1) "Add another Gmail account" else "$it accounts" }''','''.size.let { if (it == 1) "Add another email account" else "$it accounts" }'''),
+('''if (list.size == 1) "Add another Gmail account and switch between them here."''','''if (list.size == 1) "Add another email account and switch between them here."'''),
+('''        for (f in listOf("inbox", "sent", "all", "spam")) for (m in''','''        for (f in Mailbox.folders(this).map { it.first }) for (m in'''),
+])
+edit('ComposeActivity.kt',[('''Gmail takes up to 25 MB in total.''','''Most email services take up to 25 MB in total.''')])
+edit('Ui.kt',[('''toast("Gmail access wasn't allowed.")''','''toast("Google access wasn't allowed.")''')])
+EOF
+grep -n "Account.server\|Account.label" MainActivity.kt | head -3
+```
+
+Output:
+
+```
+464:            if (!swipe.isRefreshing) loader.show(if (firstLoad) "Connecting to ${Account.label}" else if (now) "Refreshing" else "Checking for new mail",
+```
+
+</details>
+<details><summary>🔧 Check helpers and login file size</summary>
+
+```bash
+grep -n "fun withFolder\|fun findFolder\|Account.label\b" Imap.kt | head; grep -n "label" Account.kt; wc -l LoginActivity.kt
+```
+
+Output:
+
+```
+84:    @Synchronized private fun findFolder(s: Store, key: String): String? {
+96:        if (Account.label != "Gmail") throw MessagingException("Couldn't find the $label folder in this account.")
+657:                if (Account.label == "Gmail") "Gmail refused the sign-in. Check the address and app password, and that IMAP is on in Gmail settings."
+658:                else "${Account.label} refused the sign-in. Check the address and the app password (make one in your account's security settings), and that IMAP access is on."
+661:                "${Account.label} didn't respond. Check your connection and try again."
+663:                "Couldn't make a secure connection to ${Account.label}. Check the phone's date and time, or try another network."
+664:            e is FolderClosedException || e is StoreClosedException -> "The connection to ${Account.label} dropped. Try again."
+36:        googleMode = false; label = server.name
+52:        label = s.name
+57:    @Volatile var label = "Gmail"
+178 LoginActivity.kt
+```
+
+</details>
+<details><summary>🔧 Read `/home/user/sajeev/mail/app/src/main/java/com/sajeev/mail/LoginActivity.kt`</summary>
+
+
+
+</details>
+<details><summary>🔧 Show providers and account code</summary>
+
+```bash
+cat Providers.kt; sed -n 25,60p Account.kt
+```
+
+Output:
+
+```
+package com.sajeev.mail
+
+/** Where an account's mail lives: IMAP (reading) and SMTP (sending) servers. Port 587 means STARTTLS, else SSL. */
+data class Server(
+    val name: String, val imapHost: String, val imapPort: Int, val smtpHost: String, val smtpPort: Int,
+    /** Page where the provider makes app passwords (null: none known). */
+    val appPasswordUrl: String? = null,
+) {
+    val gmail get() = imapHost == "imap.gmail.com"
+}
+
+/**
+ * Known email providers, found from the address. All of these allow mail apps with an app password (a separate
+ * password made in the provider's security settings). Others: the server is guessed from the domain and can be
+ * edited. Outlook / Hotmail are not possible: Microsoft only allows its own sign-in for mail apps.
+ */
+object Providers {
+    val GMAIL = Server("Gmail", "imap.gmail.com", 993, "smtp.gmail.com", 465, "https://myaccount.google.com/apppasswords")
+    private val YAHOO = Server("Yahoo Mail", "imap.mail.yahoo.com", 993, "smtp.mail.yahoo.com", 465, "https://login.yahoo.com/account/security")
+    private val AOL = Server("AOL Mail", "imap.aol.com", 993, "smtp.aol.com", 465, "https://login.aol.com/account/security")
+    private val ICLOUD = Server("iCloud Mail", "imap.mail.me.com", 993, "smtp.mail.me.com", 587, "https://account.apple.com/account/manage")
+    private val ZOHO = Server("Zoho Mail", "imap.zoho.com", 993, "smtp.zoho.com", 465, "https://accounts.zoho.com/home#security/app_password")
+    private val ZOHO_IN = Server("Zoho Mail", "imap.zoho.in", 993, "smtp.zoho.in", 465, "https://accounts.zoho.in/home#security/app_password")
+    private val YANDEX = Server("Yandex Mail", "imap.yandex.com", 993, "smtp.yandex.com", 465, "https://id.yandex.com/security/app-passwords")
+    private val FASTMAIL = Server("Fastmail", "imap.fastmail.com", 993, "smtp.fastmail.com", 465, "https://app.fastmail.com/settings/security/apps")
+    private val GMX = Server("GMX", "imap.gmx.com", 993, "smtp.gmx.com", 465)
+    private val GMX_NET = Server("GMX", "imap.gmx.net", 993, "mail.gmx.net", 465)
+
+    private val byDomain = mapOf(
+        listOf("gmail.com", "googlemail.com") to GMAIL,
+        listOf("yahoo.com", "yahoo.co.in", "yahoo.in", "yahoo.co.uk", "ymail.com", "rocketmail.com") to YAHOO,
+        listOf("aol.com") to AOL,
+        listOf("icloud.com", "me.com", "mac.com") to ICLOUD,
+        listOf("zoho.com", "zohomail.com") to ZOHO,
+        listOf("zoho.in", "zohomail.in") to ZOHO_IN,
+        listOf("yandex.com", "yandex.ru", "ya.ru") to YANDEX,
+        listOf("fastmail.com", "fastmail.fm") to FASTMAIL,
+        listOf("gmx.com") to GMX,
+        listOf("gmx.net", "gmx.de") to GMX_NET,
+    ).flatMap { (ds, s) -> ds.map { it to s } }.toMap()
+
+    private val microsoft = setOf("outlook.com", "hotmail.com", "live.com", "msn.com", "outlook.in", "hotmail.co.uk", "live.in", "passport.com")
+
+    fun domain(email: String) = email.substringAfterLast('@', "").trim().lowercase()
+
+    /** A known provider for this address, or null. */
+    fun known(email: String): Server? = byDomain[domain(email)]
+
+    fun isMicrosoft(email: String) = domain(email) in microsoft
+
+    /** Best guess for an unknown domain (most hosts use these names); the user can change them. */
+    fun guess(email: String) = domain(email).let { Server(it, "imap.$it", 993, "smtp.$it", 465) }
+}
+    }
+    /** Signed in with Google (token) rather than an app password. */
+    fun google(c: Context) = (prefs(c).getString("mode", "password") == "google").also { googleMode = it }
+    /** Last known value of [google], for places without a Context (error messages). */
+    @Volatile var googleMode = false
+    fun signedIn(c: Context) = email(c) != null && (google(c) || password(c) != null)
+
+… (29 more lines)
+```
+
+</details>
+<details><summary>🔧 Find remaining Gmail strings</summary>
+
+```bash
+grep -n "Gmail" *.kt | grep -v "^Providers\|^Imap.kt:.*\[Gmail\]\|^Imap.kt:.*Google Mail" ; grep -n "UnknownHost\|fun explain" Imap.kt
+```
+
+Output:
+
+```
+Account.kt:14: * The active account ([Accounts]): its Gmail address, and either Google sign-in or an app password. The password
+Account.kt:45:    /** The account's mail servers (accounts from before other providers were possible are Gmail). */
+Account.kt:56:    /** Last known provider name ("Gmail", "Yahoo Mail"…), for messages made without a Context. */
+Account.kt:57:    @Volatile var label = "Gmail"
+Accounts.kt:6: * Several Gmail accounts on one phone. Each account has an id and keeps everything of its own apart: sign-in
+ComposeActivity.kt:141:        // Refresh "people you've written to" from Gmail's Sent folder now and then.
+ComposeActivity.kt:161:    // ---- address chips (like the Gmail app) ----
+Contacts.kt:11: * Address book built from mail: people you've sent to (from Gmail's Sent folder, ranked first) and everyone who
+GoogleAuth.kt:20: * for Gmail (scope https://mail.google.com/), used for IMAP/SMTP with XOAUTH2. No password is stored.
+GoogleAuth.kt:48:    /** Forget a token Gmail rejected so the next [token] call gets a new one. */
+GoogleAuth.kt:51:    /** The Gmail address the token belongs to, and the account's name (may be blank). */
+Imap.kt:16:/** Talks to the mail server (Gmail or another provider) over IMAP / SMTP for the active account (Google sign-in or app password). Call only from a background thread. */
+Imap.kt:73:    /** Real folder name for inbox / spam / all / trash (Gmail names them per language, so look up by IMAP attribute). */
+Imap.kt:83:    /** Real folder name, found by IMAP attribute or by Gmail's usual names; null if Gmail doesn't show it over IMAP. */
+Imap.kt:96:        if (Account.label != "Gmail") throw MessagingException("Couldn't find the $label folder in this account.")
+Imap.kt:97:        throw MessagingException("Gmail is hiding $label from this app. In Gmail on the web: Settings → " +
+Imap.kt:108:     * Same, optionally opening with CONDSTORE so Gmail reports its change counter (HIGHESTMODSEQ, passed to
+Imap.kt:185:     * emails fully; after that it only asks Gmail what changed since the last check: new emails, read/unread
+Imap.kt:315:     * Moves to Gmail's Trash (emptied by Gmail after 30 days). Locked emails and emails from locked senders /
+Imap.kt:348:    /** Gmail's own way to bin emails (works even when Trash isn't shown in IMAP): add the \Trash label. */
+Imap.kt:360:     * Takes emails out of the Inbox. Gmail: they stay in All mail. Others: they move to the Archive folder
+Imap.kt:519:    /** Sends through Gmail (smtp.gmail.com); Gmail keeps a copy in Sent. */
+Imap.kt:549:        // Gmail files sent mail in Sent by itself; many others don't, so put a copy there unless it's already there.
+Imap.kt:655:                "Gmail refused the Google sign-in. Sign in with Google again (your emails stay on the phone)."
+Imap.kt:657:                if (Account.label == "Gmail") "Gmail refused the sign-in. Check the address and app password, and that IMAP is on in Gmail settings."
+Loader.kt:20: * Animated "Connecting to Gmail…" popup: a card that pops in over the list with an envelope bobbing inside a
+LoginActivity.kt:17: * Sign in with Google (account picker + Allow screen), or, as a fallback, a Gmail address and app password.
+LoginActivity.kt:55:        col.addView(text(if (adding) "Add another Gmail account" else "Sign in with your Gmail account", 16f, cSub).apply { gravity = Gravity.CENTER }, lp(-2, -2, t = 6))
+LoginActivity.kt:82:        val email = field("Gmail address", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS)
+LoginActivity.kt:98:            if ('@' !in e || p.isEmpty()) { err("Enter your Gmail address and app password."); return@setOnClickListener }
+LoginActivity.kt:165:            showError("Google sign-in didn't finish. If Google said \"Access blocked\", add your Gmail as a test user " +
+Mailbox.kt:27:    /** The tabs for the active account: "All mail" is Gmail's; other providers have no such folder. */
+Mailbox.kt:34:        /** Gmail's change counter (CONDSTORE HIGHESTMODSEQ) at the last check: only changes after it are fetched. */
+Mailbox.kt:45:     * Fetches [folder]'s new emails in the background a few seconds from now (Gmail files a sent email in Sent
+MainActivity.kt:445:    /** A failed refresh, as a modal. Hidden-folder problems get a button to Gmail's label settings. */
+MainActivity.kt:447:        showError(err, if ("Show in IMAP" in err) "Open Gmail settings" to {
+ReadActivity.kt:140:        // Replying to your own email goes to the people you sent it to (like Gmail).
+ReadActivity.kt:381:    /** Downloads the images on their own thread (not the Gmail worker), then shows the page with them. */
+Ui.kt:250:     * (e.g. "Open Gmail settings").
+647:    fun explain(e: Throwable): String {
+659:            has(java.net.UnknownHostException::class.java) -> "No internet connection. Check Wi-Fi or mobile data and try again."
+```
+
+</details>
+<details><summary>🔧 Check Gmail-specific IMAP features</summary>
+
+```bash
+sed -n 100,135p Imap.kt; grep -n "CONDSTORE\|condstore\|hasCapability\|X-GM\|gm-\|getGoogle\|GmailMsg\|GmailFolder\|gimap" Imap.kt
+```
+
+Output:
+
+```
+    private fun folder(c: Context, key: String): IMAPFolder { val s = store(c); return s.getFolder(folderName(s, key)) as IMAPFolder }
+
+    /** Runs [block] on the open folder; reconnects once if the connection had dropped. */
+    private fun <T> withFolder(c: Context, key: String, mode: Int, block: (IMAPFolder) -> T): T =
+        withFolder(c, key, mode, false) { f, _ -> block(f) }
+
+    /**
+     * Same, optionally opening with CONDSTORE so Gmail reports its change counter (HIGHESTMODSEQ, passed to
+     * [block]; -1 if not available).
+     */
+    private fun <T> withFolder(c: Context, key: String, mode: Int, condstore: Boolean, block: (IMAPFolder, Long) -> T): T {
+        fun open(): IMAPFolder = folder(c, key).also { f ->
+            val cs = condstore && (f.store as com.sun.mail.imap.IMAPStore).hasCapability("CONDSTORE")
+            if (cs) f.open(mode, com.sun.mail.imap.ResyncData.CONDSTORE) else f.open(mode)
+        }
+        val f = try { open() } catch (e: Exception) {
+            if (e is AuthenticationFailedException || e is GoogleAuth.NeedsConsent ||
+                e is com.google.android.gms.common.api.ApiException) throw e
+            disconnect(); open()
+        }
+        try {
+            val ms = if (condstore) runCatching { f.highestModSeq }.getOrDefault(-1L) else -1L
+            return block(f, if (ms > 0 && ms != Long.MAX_VALUE) ms else -1L)
+        } finally { runCatching { if (f.isOpen) f.close(false) } }
+    }
+
+    /** Who an email is grouped under: the sender, or in Sent the (first) person it went to. */
+    private fun who(m: Message, sent: Boolean): Address? = runCatching {
+        if (!sent) m.from?.firstOrNull()
+        else (m.getRecipients(Message.RecipientType.TO) ?: m.getRecipients(Message.RecipientType.CC)
+            ?: m.getRecipients(Message.RecipientType.BCC))?.firstOrNull()
+    }.getOrNull()
+
+    private fun toMail(f: IMAPFolder, m: Message, sent: Boolean): Mail {
+        val a = who(m, sent)
+108:     * Same, optionally opening with CONDSTORE so Gmail reports its change counter (HIGHESTMODSEQ, passed to
+111:    private fun <T> withFolder(c: Context, key: String, mode: Int, condstore: Boolean, block: (IMAPFolder, Long) -> T): T {
+113:            val cs = condstore && (f.store as com.sun.mail.imap.IMAPStore).hasCapability("CONDSTORE")
+114:            if (cs) f.open(mode, com.sun.mail.imap.ResyncData.CONDSTORE) else f.open(mode)
+122:            val ms = if (condstore) runCatching { f.highestModSeq }.getOrDefault(-1L) else -1L
+186:     * changes (CONDSTORE) and deletions. That's what makes later refreshes take a second or two.
+192:        withFolder(c, key, Folder.READ_ONLY, condstore = true) { f, modseq ->
+352:            val r = p.command("UID STORE ${uids.joinToString(",")} +X-GM-LABELS (\\Trash)", null)
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-09 18:24 UTC
+
+Making the sign-in screen accept other providers now; first a safety fix so moving emails works on servers without IMAP MOVE.
+
+<details><summary>🔧 Find message move calls</summary>
+
+```bash
+grep -n "moveMessages\|copyMessages" Imap.kt
+```
+
+Output:
+
+```
+339:                if (trash != null) f.moveMessages(m, f.store.getFolder(trash))
+371:                if (target != null) { f.moveMessages(m, f.store.getFolder(target)); continue }
+383:            for (chunk in uids.toList().chunked(500)) { val m = messages(f, chunk); if (m.isNotEmpty()) f.moveMessages(m, inbox) }
+```
+
+</details>
+<details><summary>🔧 Add MOVE fallback helper</summary>
+
+```bash
+python3 - <<'EOF'
+p='Imap.kt'; s=open(p).read()
+s=s.replace("f.moveMessages(m, f.store.getFolder(trash))","move(f, m, f.store.getFolder(trash))")
+s=s.replace("f.moveMessages(m, f.store.getFolder(target))","move(f, m, f.store.getFolder(target))")
+s=s.replace("f.moveMessages(m, inbox)","move(f, m, inbox)")
+a='''    /** Gmail's own way to bin emails'''
+assert s.count(a)==1
+s=s.replace(a,'''    /** Moves emails to [to]: with IMAP MOVE where the server has it, else copy, mark deleted and expunge. */
+    private fun move(f: IMAPFolder, m: Array<Message>, to: Folder) {
+        if ((f.store as com.sun.mail.imap.IMAPStore).hasCapability("MOVE")) { f.moveMessages(m, to); return }
+        f.copyMessages(m, to)
+        f.setFlags(m, Flags(Flags.Flag.DELETED), true)
+        f.expunge(m)
+    }
+
+'''+a)
+open(p,'w').write(s)
+p='Account.kt'; s=open(p).read()
+a='''        e.apply()
+        googleMode = true'''
+assert s.count(a)==1
+s=s.replace(a,'''        e.apply()
+        googleMode = true; label = "Gmail"''')
+open(p,'w').write(s)
+EOF
+grep -n "fun messages" Imap.kt
+```
+
+Output:
+
+```
+312:    private fun messages(f: IMAPFolder, uids: List<Long>) = f.getMessagesByUID(uids.toLongArray()).filterNotNull().toTypedArray()
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-09 18:24 UTC
+
+Now the sign-in screen.
+
+<details><summary>🔧 Rewrite sign-in for other providers</summary>
+
+```bash
+python3 - <<'EOF'
+p='LoginActivity.kt'; s=open(p).read()
+start=s.index('        col.addView(text(if (adding) "Add another Gmail account"')
+end=s.index('    private fun googleBusy')
+new='''        col.addView(text(if (adding) "Add another email account" else "Sign in to your email", 16f, cSub).apply { gravity = Gravity.CENTER }, lp(-2, -2, t = 6))
+        col.addView(View(this), lp(h = 0, weight = 1f))
+
+        googleBtn = pill("Continue with Google", cFill, Color.WHITE) { startGoogle() }.apply { textSize = 16.5f }
+        col.addView(googleBtn, lp(h = px(54), t = 24))
+        col.addView(text("For Gmail and Google Workspace", 13f, cSub).apply { gravity = Gravity.CENTER }, lp(-2, -2, t = 6))
+
+        // ---- Any other provider (or Gmail with an app password), hidden until asked for ----
+        val toggle = text("Other email: Yahoo, iCloud, Zoho…", 15f, cAccent, true).apply {
+            gravity = Gravity.CENTER; setPadding(px(16), px(14), px(16), px(14)); background = ripple()
+        }
+        col.addView(toggle, lp(-2, -2, t = 8))
+        val pw = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; background = round(cCard, 20, cLine); setPadding(px(16), px(16), px(16), px(12))
+            visibility = View.GONE
+        }
+        col.addView(pw, lp(t = 4))
+        toggle.setOnClickListener {
+            val show = pw.visibility != View.VISIBLE
+            pw.visibility = if (show) View.VISIBLE else View.GONE
+            if (show) scroll.post { scroll.smoothScrollTo(0, pw.bottom) }
+        }
+
+        fun field(hint: String, type: Int) = EditText(this).apply {
+            // setSingleLine() first: called after inputType it drops the password masking.
+            setSingleLine(); this.hint = hint; inputType = type; textSize = 16f; setTextColor(cText); setHintTextColor(cSub)
+            background = round(cBg, 14, cLine); setPadding(px(16), px(14), px(16), px(14))
+        }
+        val email = field("Email address", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS)
+        val pass = field("App password", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        // What the address is: the provider found, what kind of password it needs, or why it can't be added.
+        val info = text("", 14f, cSub).apply { setLineSpacing(0f, 1.15f); visibility = View.GONE }
+        val getPass = text("Get an app password", 14.5f, cAccent, true).apply {
+            setPadding(0, px(6), px(12), px(4)); visibility = View.GONE
+        }
+        // Server settings: shown by themselves for an unknown provider, or on request.
+        val uri = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+        val imapHost = field("Incoming (IMAP) server", uri)
+        val smtpHost = field("Outgoing (SMTP) server", uri)
+        val servers = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
+        servers.addView(text("Server settings (from your provider's help pages). Add :587 to the outgoing server if it uses port 587.",
+            13f, cSub), lp(b = 8))
+        servers.addView(imapHost, lp(b = 10))
+        servers.addView(smtpHost, lp(b = 10))
+        val editServers = text("Server settings", 14f, cAccent, true).apply { setPadding(0, px(6), px(12), px(4)); visibility = View.GONE }
+        val signIn = pill("Sign in", cFill, Color.WHITE) {}
+
+        pw.addView(email, lp(b = 8))
+        pw.addView(info, lp(b = 2))
+        pw.addView(getPass, lp(-2, -2, b = 6))
+        pw.addView(servers)
+        pw.addView(pass, lp(t = 4, b = 14))
+        pw.addView(signIn, lp(h = px(50)))
+        pw.addView(editServers, lp(-2, -2, t = 8).apply { gravity = Gravity.CENTER_HORIZONTAL })
+
+        var shownDomain = ""
+        /** Updates the help under the address as it's typed. */
+        fun describe() {
+            val e = email.text.toString().trim()
+            val d = Providers.domain(e)
+            val ok = '@' in e && '.' in d
+            info.visibility = if (ok) View.VISIBLE else View.GONE
+            getPass.visibility = View.GONE; editServers.visibility = View.GONE; signIn.isEnabled = true
+            if (!ok) { servers.visibility = View.GONE; return }
+            val known = Providers.known(e)
+            if (d != shownDomain) {   // a new domain: start from its known (or guessed) servers
+                shownDomain = d
+                val s = known ?: Providers.guess(e)
+                imapHost.setText(s.imapHost + if (s.imapPort != 993) ":${s.imapPort}" else "")
+                smtpHost.setText(s.smtpHost + if (s.smtpPort != 465) ":${s.smtpPort}" else "")
+                servers.visibility = if (known == null && !Providers.isMicrosoft(e)) View.VISIBLE else View.GONE
+            }
+            when {
+                Providers.isMicrosoft(e) -> {
+                    info.setTextColor(cRed); servers.visibility = View.GONE; signIn.isEnabled = false
+                    info.text = "Outlook / Hotmail accounts can't be added. Microsoft only lets mail apps in through its own " +
+                        "sign-in, not with a password. You can forward your Outlook mail to a Gmail account and add that here."
+                }
+                known != null -> {
+                    info.setTextColor(cSub)
+                    info.text = if (known.gmail) "Gmail: \\"Continue with Google\\" above is easiest. Or use a 16-letter app password " +
+                        "(needs 2-Step Verification on)." else "${known.name}: use an app password, made in your account's " +
+                        "security settings. Your normal password won't work."
+                    known.appPasswordUrl?.let { url ->
+                        getPass.visibility = View.VISIBLE
+                        getPass.setOnClickListener { runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } }
+                    }
+                    if (servers.visibility != View.VISIBLE) editServers.visibility = View.VISIBLE
+                }
+                else -> {
+                    info.setTextColor(cSub)
+                    info.text = "Use your email password, or an app password if your provider has them. Check the servers below."
+                    servers.visibility = View.VISIBLE
+                }
+            }
+            pass.hint = if (known != null) "App password" else "Password"
+        }
+        email.addTextChangedListener(object : android.text.TextWatcher {
+            override fun afterTextChanged(x: android.text.Editable?) = describe()
+            override fun beforeTextChanged(x: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(x: CharSequence?, a: Int, b: Int, c: Int) {}
+        })
+        editServers.setOnClickListener { servers.visibility = View.VISIBLE; editServers.visibility = View.GONE }
+        if (!adding) Account.email(this)?.let { e ->
+            email.setText(e)
+            if (!Account.google(this)) Account.server(this).let { s ->   // signing in again: keep its servers
+                imapHost.setText(s.imapHost + if (s.imapPort != 993) ":${s.imapPort}" else "")
+                smtpHost.setText(s.smtpHost + if (s.smtpPort != 465) ":${s.smtpPort}" else "")
+            }
+        }
+
+        /** "host" or "host:port"; null if it doesn't look like a server name. */
+        fun hostPort(t: String, port: Int): Pair<String, Int>? {
+            val v = t.trim().lowercase().removePrefix("imaps://").removePrefix("smtps://").removeSuffix("/")
+            val h = v.substringBefore(':'); val pn = v.substringAfter(':', "").let { if (it.isEmpty()) port else it.toIntOrNull() }
+            return if (pn != null && pn in 1..65535 && Regex("[a-z0-9.-]+\\\\.[a-z]{2,}").matches(h)) h to pn else null
+        }
+
+        signIn.setOnClickListener {
+            val e = email.text.toString().trim().lowercase()
+            val known = Providers.known(e)
+            // App passwords are shown in groups with spaces (or dashes for iCloud); a normal password is used as typed.
+            val p = if (known != null) pass.text.toString().replace(" ", "") else pass.text.toString()
+            fun err(s: String) { showError(s) }
+            if ('@' !in e || '.' !in Providers.domain(e) || p.isEmpty()) { err("Enter your email address and password."); return@setOnClickListener }
+            if (Providers.isMicrosoft(e)) { describe(); return@setOnClickListener }
+            // Gmail app passwords are exactly 16 letters. Anything else is probably the normal Google password:
+            // refuse it here so it is never sent anywhere.
+            if (known?.gmail == true && !Regex("[a-zA-Z]{16}").matches(p)) {
+                pass.setText("")
+                err("That isn't an app password. A Gmail app password is exactly 16 letters, like abcd efgh ijkl mnop. " +
+                    "Don't use your normal Google password here.")
+                return@setOnClickListener
+            }
+            val base = known ?: Providers.guess(e)
+            val server = if (servers.visibility != View.VISIBLE) base else {
+                val i = hostPort(imapHost.text.toString(), 993); val o = hostPort(smtpHost.text.toString(), 465)
+                if (i == null || o == null) { err("Check the server names, like imap.example.com and smtp.example.com."); return@setOnClickListener }
+                base.copy(imapHost = i.first, imapPort = i.second, smtpHost = o.first, smtpPort = o.second)
+            }
+            signIn.isEnabled = false; signIn.text = "Signing in…"
+            bg({ Imap.test(e, p, server = server) }, { x ->
+                signIn.isEnabled = true; signIn.text = "Sign in"
+                val noHost = generateSequence(x) { it.cause }.any { it is java.net.UnknownHostException }
+                err(if (noHost && servers.visibility == View.VISIBLE)
+                    "Couldn't find the server ${server.imapHost}. Check the server settings (your provider's help pages list them) and your connection."
+                else Imap.explain(x).replace("Gmail", server.name).let {
+                    if (known == null && "refused the sign-in" in it) "${server.name} refused the sign-in. Check the password and the server settings, and that IMAP access is on in your email settings." else it
+                })
+            }) {
+                val app = applicationContext
+                switchAccount(Accounts.idFor(this, e), after = { Account.save(app, e, p, server) }, label = "Signing in")
+            }
+        }
+    }
+
+'''
+s=s[:start]+new+s[end:]
+s=s.replace(''' * Sign in with Google (account picker + Allow screen), or, as a fallback, a Gmail address and app password.''',
+''' * Sign in with Google (account picker + Allow screen), or any other provider (Yahoo, iCloud, Zoho, your own domain…)
+ * with an email address and (app) password over IMAP / SMTP.''')
+open(p,'w').write(s)
+EOF
+grep -n "cRed" Ui.kt | head -2
+```
+
+Output:
+
+```
+42:    val cRed = 0xFFD93025.toInt()
+48:    val cRedSoft get() = if (dark) 0xFF3A1D1B.toInt() else 0xFFFCE8E6.toInt()
+```
+
+</details>
+<details><summary>🔧 Compile the app</summary>
+
+```bash
+sed -i 's/else Imap.explain(x).replace("Gmail", server.name)/else Imap.explain(x).replace(Account.label, server.name)/' LoginActivity.kt && cd /home/user/sajeev/mail && timeout 900 gradle :app:assembleRelease -q --console=plain -Pkotlin.compiler.execution.strategy=in-process 2>&1 | grep -v "^w:" | head -30
+```
+
+Output:
+
+```
+[This command modified 1 file you've previously read: app/src/main/java/com/sajeev/mail/LoginActivity.kt. Call Read before editing.]
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-09 18:25 UTC
+
+Compiles. Checking that a saved "All mail" tab can't be reopened on a non-Gmail account.
+
+<details><summary>🔧 Find All mail references</summary>
+
+```bash
+cd /home/user/sajeev/mail/app/src/main/java/com/sajeev/mail && grep -n '"all"' *.kt | grep -v knownNames | head -20; grep -n "folder = \|var folder" MainActivity.kt | head
+```
+
+Output:
+
+```
+Imap.kt:78:        "all" to listOf("[Gmail]/All Mail", "[Google Mail]/All Mail"),
+Imap.kt:87:        val attr = when (key) { "spam" -> "\\Junk"; "all" -> "\\All"; "trash" -> "\\Trash"; "sent" -> "\\Sent"; "archive" -> "\\Archive"; else -> return null }
+Mailbox.kt:26:    val FOLDERS = listOf("inbox" to "Inbox", "sent" to "Sent", "spam" to "Spam", "all" to "All mail")
+Mailbox.kt:28:    fun folders(c: Context) = if (Account.gmail(c)) FOLDERS else FOLDERS.filter { it.first != "all" }
+18:    private var folder = "inbox"
+216:        folder = k; selected.clear(); syncError = null; sort = NEWEST; buildTabs(); buildChips(); refresh()
+```
+
+</details>
+<details><summary>🔧 Check folder restoration</summary>
+
+```bash
+grep -n 'getString("folder"\|EXTRA_FOLDER\|"folder"' MainActivity.kt SenderActivity.kt | head
+```
+
+Output:
+
+```
+MainActivity.kt:101:                        .putExtra("folder", folder).putExtra("key", g.key).putExtra("byDomain", byDomain)) }
+MainActivity.kt:619:                    startActivity(Intent(this, ReadActivity::class.java).putExtra("folder", f).putExtra("uid", m.uid))
+SenderActivity.kt:29:        folder = intent.getStringExtra("folder") ?: "inbox"
+SenderActivity.kt:60:                    .putExtra("folder", folder).putExtra("uid", mails[pos].uid))
+```
+
+</details>
+<details><summary>🔧 Adjust delay, recompile, show status</summary>
+
+```bash
+sed -i 's/        Thread.sleep(1500)/        Thread.sleep(3000)   \/\/ give the provider time to file its own copy first/' Imap.kt && grep -n "Thread.sleep(3000)" Imap.kt && cd /home/user/sajeev/mail && timeout 900 gradle :app:assembleRelease -q --console=plain -Pkotlin.compiler.execution.strategy=in-process 2>&1 | grep -v "^w:\|JAVA_TOOL\|_JAVA_OPTIONS" | head; cd /home/user/sajeev && git status --short
+```
+
+Output:
+
+```
+564:        Thread.sleep(3000)   // give the provider time to file its own copy first
+ M mail/app/src/main/java/com/sajeev/mail/Account.kt
+ M mail/app/src/main/java/com/sajeev/mail/ComposeActivity.kt
+ M mail/app/src/main/java/com/sajeev/mail/Imap.kt
+ M mail/app/src/main/java/com/sajeev/mail/LoginActivity.kt
+ M mail/app/src/main/java/com/sajeev/mail/Mailbox.kt
+ M mail/app/src/main/java/com/sajeev/mail/MainActivity.kt
+ M mail/app/src/main/java/com/sajeev/mail/Ui.kt
+?? mail/app/src/main/java/com/sajeev/mail/Providers.kt
+[This command modified 1 file you've previously read: mail/app/src/main/java/com/sajeev/mail/Imap.kt. Call Read before editing.]
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-09 18:26 UTC
+
+Builds cleanly. Committing, updating the chat log, and pushing.
+
+<details><summary>🔧 Commit, update chat log, push</summary>
+
+```bash
+git add mail/app && git commit -q -m "Mail: add other email providers (Yahoo, iCloud, Zoho, AOL, own domain...) via IMAP/SMTP
+
+Known providers are found from the address with their app-password page;
+unknown domains get editable server settings. Outlook/Hotmail are explained
+as not possible. Archive/Trash/Sent folders work on non-Gmail servers, sent
+mail is copied to Sent when the provider doesn't file it, and the All mail
+tab is Gmail-only.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && python3 /tmp/claude-0/s/835631861002/scratchpad/tools/chat2md.py /root/.claude/projects/-home-user-sajeev/f9980611-3be7-5afc-bf66-a85d6ba6f286.jsonl mail/CHAT.md && ! grep -rqF -f /tmp/claude-0/s/835631861002/scratchpad/tools/secrets.nonempty mail/CHAT.md mail/chat && git add mail/CHAT.md mail/chat && git commit -q -m "Mail: update chat log
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8"; for i in 1 2 3 4; do git push -q -u origin ccr-0ad41868-k71xph && break; sleep $((2**i)); done; git log --oneline -3
+```
+
 </details>
 
 ---

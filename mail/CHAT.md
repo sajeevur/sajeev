@@ -3053,3 +3053,56 @@ Say "Build" for a signed APK.
 ### You · 2026-12-09 18:17 UTC
 
 Build
+
+---
+
+### Claude · 2026-12-09 18:18 UTC
+
+Here's Mail 1.42. It's signed with your usual key, so it installs over 1.41 without uninstalling. I haven't run it on a phone.
+
+**New in this build:**
+- **Bigger logo:** the logo in the top bar now fills its white tile, so the envelope is roughly twice as large. The logo on the sign-in screen got the same fix.
+
+The chat log on GitHub is updated.
+
+---
+
+### You · 2026-12-09 18:20 UTC
+
+Other than gmail cant add any other mail provider
+
+---
+
+### Claude · 2026-12-09 18:20 UTC
+
+Right now the app only works with Gmail. I'll add other providers that allow mail apps to sign in with an app password: Yahoo, iCloud, Zoho, AOL, Yandex, Fastmail, GMX, and any other email server you enter by hand. First, checking which parts of the app assume Gmail:
+
+---
+
+### Claude · 2026-12-09 18:21 UTC
+
+Writing the provider list and server settings:
+
+---
+
+### Claude · 2026-12-09 18:24 UTC
+
+Making the sign-in screen accept other providers now; first a safety fix so moving emails works on servers without IMAP MOVE.
+
+---
+
+### Claude · 2026-12-09 18:24 UTC
+
+Now the sign-in screen.
+
+---
+
+### Claude · 2026-12-09 18:25 UTC
+
+Compiles. Checking that a saved "All mail" tab can't be reopened on a non-Gmail account.
+
+---
+
+### Claude · 2026-12-09 18:26 UTC
+
+Builds cleanly. Committing, updating the chat log, and pushing.
