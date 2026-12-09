@@ -291,8 +291,10 @@ object Imap {
      * Moves to Gmail's Trash (emptied by Gmail after 30 days). Locked emails and emails from locked senders /
      * domains are checked on the server and left alone. Returns how many were kept because they are locked.
      */
-    fun delete(c: Context, key: String, uids: Collection<Long>): Int {
-        val locked = Mailbox.locked(c); val lockedSenders = Mailbox.lockedSenders(c)
+    fun delete(c: Context, key: String, uids: Collection<Long>, force: Boolean = false): Int {
+        // [force]: you confirmed it's you and chose to delete a locked email anyway.
+        val locked = if (force) emptySet() else Mailbox.locked(c)
+        val lockedSenders = if (force) emptySet() else Mailbox.lockedSenders(c)
         val trash = findFolder(store(c), "trash")
         val kept = HashSet<Long>()
         withFolder(c, key, Folder.READ_WRITE) { f ->

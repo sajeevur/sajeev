@@ -264,6 +264,39 @@ open class BaseActivity : Activity() {
         }, pool) { r -> dlg.dismiss(); done(r) }
     }
 
+    // ---- fingerprint / face / screen lock, for locked emails ----
+    private var pendingAuth: Pair<() -> Unit, () -> Unit>? = null
+
+    /**
+     * Asks for the phone's fingerprint, face or screen lock (PIN / pattern / password) before [ok]. One success
+     * covers the next 2 minutes in the whole app. Phones with no screen lock set have nothing to check: [ok] runs.
+     */
+    fun authenticate(reason: String, fail: () -> Unit = {}, ok: () -> Unit) {
+        if (System.currentTimeMillis() < authUntil) { ok(); return }
+        val km = getSystemService(android.app.KeyguardManager::class.java)
+        if (km == null || !km.isDeviceSecure) { ok(); return }
+        val passed = { authUntil = System.currentTimeMillis() + 120_000; ok() }
+        if (Build.VERSION.SDK_INT >= 29) {
+            val b = android.hardware.biometrics.BiometricPrompt.Builder(this).setTitle("Confirm it's you").setSubtitle(reason)
+            if (Build.VERSION.SDK_INT >= 30) b.setAllowedAuthenticators(
+                android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_WEAK or
+                    android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+            else @Suppress("DEPRECATION") b.setDeviceCredentialAllowed(true)
+            runCatching {
+                b.build().authenticate(android.os.CancellationSignal(), mainExecutor,
+                    object : android.hardware.biometrics.BiometricPrompt.AuthenticationCallback() {
+                        override fun onAuthenticationSucceeded(r: android.hardware.biometrics.BiometricPrompt.AuthenticationResult?) { passed() }
+                        override fun onAuthenticationError(code: Int, msg: CharSequence?) { fail() }
+                    })
+            }.onFailure { fail() }
+        } else {
+            @Suppress("DEPRECATION") val i = km.createConfirmDeviceCredentialIntent("Confirm it's you", reason)
+            if (i == null) { passed(); return }
+            pendingAuth = passed to fail
+            @Suppress("DEPRECATION") startActivityForResult(i, REQ_AUTH)
+        }
+    }
+
     // ---- Google's account picker / Allow screen ----
     private var pendingRetry: (() -> Unit)? = null
 
@@ -276,6 +309,11 @@ open class BaseActivity : Activity() {
 
     @Deprecated("Activity API") override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
         @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_AUTH) {
+            val p = pendingAuth; pendingAuth = null
+            if (resultCode == RESULT_OK) p?.first?.invoke() else p?.second?.invoke()
+            return
+        }
         if (requestCode != REQ_GOOGLE) return
         if (resultCode != RESULT_OK) { if (this !is LoginActivity) toast("Gmail access wasn't allowed."); return }
         val r = try { com.google.android.gms.auth.api.identity.Identity.getAuthorizationClient(this).getAuthorizationResultFromIntent(data) }
@@ -304,6 +342,9 @@ open class BaseActivity : Activity() {
         val reader = Executors.newSingleThreadExecutor()
         val main = Handler(Looper.getMainLooper())
         const val REQ_GOOGLE = 41
+        const val REQ_AUTH = 42
+        /** Until when the last fingerprint / screen-lock check counts. */
+        private var authUntil = 0L
 
         fun fmtDate(t: Long): String {
             if (t <= 0) return ""

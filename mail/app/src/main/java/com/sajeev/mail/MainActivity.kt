@@ -90,8 +90,12 @@ class MainActivity : BaseActivity() {
             setOnItemClickListener { _, _, pos, _ ->
                 val g = shown[pos]
                 if (selected.isNotEmpty()) toggle(g.key)
-                else startActivity(Intent(this@MainActivity, SenderActivity::class.java)
-                    .putExtra("folder", folder).putExtra("key", g.key).putExtra("byDomain", byDomain))
+                else {
+                    val open = { startActivity(Intent(this@MainActivity, SenderActivity::class.java)
+                        .putExtra("folder", folder).putExtra("key", g.key).putExtra("byDomain", byDomain)) }
+                    // A locked sender opens only after fingerprint / screen lock.
+                    if (Mailbox.groupLocked(lockedSenders, g.key)) authenticate("Open ${g.label}") { open() } else open()
+                }
             }
             setOnItemLongClickListener { _, _, pos, _ -> toggle(shown[pos].key); true }
         }
@@ -429,7 +433,7 @@ class MainActivity : BaseActivity() {
         val p = popup(R.drawable.ic_lock, "Locked senders", "Tap one to unlock it.")
         for (k in b) p.item(if ('@' in k) k else "Everyone at $k", R.drawable.ic_lock) {
             confirm("Unlock $k?", "Their emails can be deleted again.", "Unlock") {
-                Mailbox.setSenderLocked(this, k, false); toast("Unlocked $k"); refresh()
+                authenticate("Unlock $k") { Mailbox.setSenderLocked(this, k, false); toast("Unlocked $k"); refresh() }
             }
         }
         p.secondary("Close").show()

@@ -10,7 +10,7 @@ fun BaseActivity.lockGroup(key: String, label: String, byDomain: Boolean, then: 
     val set = Mailbox.lockedSenders(this)
     val who = if (byDomain) "everyone at $label" else "“$label”"
     if (key in set) confirm("Unlock $who?", "Their emails can be deleted again.", "Unlock") {
-        Mailbox.setSenderLocked(this, key, false); toast("Unlocked $label"); then()
+        authenticate("Unlock $label") { Mailbox.setSenderLocked(this, key, false); toast("Unlocked $label"); then() }
     }
     else popup(R.drawable.ic_lock, "Lock $who?", "Their emails can't be deleted, not even with Delete all or Block.")
         .secondary("Cancel").primary("Lock") { Mailbox.setSenderLocked(this, key, true); toast("Locked $label"); then() }.show()

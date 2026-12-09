@@ -32,14 +32,18 @@ class ReadActivity : BaseActivity() {
         header.addView(headerIcon(R.drawable.ic_back) { finish() })
         headerTitle(m.name.ifBlank { m.addr }, m.addr)
         fun msgId() = body?.messageId?.trim()?.ifBlank { null } ?: m.msgId
+        fun senderLocked() = Mailbox.isSenderLocked(Mailbox.lockedSenders(this), m.addr)
         fun locked() = Mailbox.isLocked(this, msgId())
         lateinit var lockChip: View
         fun setLock(on: Boolean) {
             val id = msgId()
             if (id.isBlank()) { showError("Can't lock this email. It has no Message-ID."); return }
-            Mailbox.setLocked(this, id, on)
-            lockChip.visibility = if (on) View.VISIBLE else View.GONE
-            toast(if (on) "Locked. This email won't be deleted." else "Unlocked")
+            val apply = {
+                Mailbox.setLocked(this, id, on)
+                lockChip.visibility = if (on || senderLocked()) View.VISIBLE else View.GONE
+                toast(if (on) "Locked. This email won't be deleted." else "Unlocked")
+            }
+            if (on) apply() else authenticate("Unlock this email") { apply() }
         }
         header.addView(headerIcon(R.drawable.ic_more) {
             val p = popup(null, "")
@@ -48,7 +52,7 @@ class ReadActivity : BaseActivity() {
             }
             p.item("Save as PDF", R.drawable.ic_pdf, sub = "With formatting and images") { exportPdf(m) }
             if (locked()) p.item("Unlock", R.drawable.ic_lock_open, sub = "Allow deleting it again") { setLock(false) }
-            else p.item("Lock", R.drawable.ic_lock, sub = "Protect it from being deleted") { setLock(true) }
+            else if (!senderLocked()) p.item("Lock", R.drawable.ic_lock, sub = "Protect it from being deleted") { setLock(true) }
             p.show()
         }.apply { contentDescription = "More" })
 
@@ -76,8 +80,11 @@ class ReadActivity : BaseActivity() {
             setCompoundDrawablesRelativeWithIntrinsicBounds(getDrawable(R.drawable.ic_lock)!!.mutate().apply {
                 setTint(cAccent); setBounds(0, 0, px(16), px(16)) }, null, null, null)
             compoundDrawablePadding = px(6)
-            setOnClickListener { confirm("Unlock this email?", "It can be deleted again.", "Unlock") { setLock(false) } }
-            visibility = if (locked()) View.VISIBLE else View.GONE
+            setOnClickListener {
+                if (locked()) confirm("Unlock this email?", "It can be deleted again.", "Unlock") { setLock(false) }
+                else toast("The whole sender is locked. Unlock it from the sender's page.")
+            }
+            visibility = if (locked() || senderLocked()) View.VISIBLE else View.GONE
         }
         small.addView(lockChip, lp(-2, -2, r = 8))
         val images = chip("Show images") {}
@@ -154,9 +161,17 @@ class ReadActivity : BaseActivity() {
                 }, pool = reader) { uris -> ComposeActivity.open(this, "Forward", subject = re(m.subject, "Fwd:"), body = fwd, attach = uris) }
             } },
             Act(R.drawable.ic_delete, "Delete", cRed) {
-                if (locked()) showError("This email is locked. Unlock it first (⋮ → Unlock).")
+                // A locked email can still be deleted, after confirming it's you.
+                fun forceDelete() = confirm("Delete this locked email?", "It goes to Trash.", "Delete") {
+                    authenticate("Delete a locked email") {
+                        busy("Deleting…", { Imap.delete(this, folder, listOf(uid), force = true) }) {
+                            Mailbox.setLocked(this, msgId(), false); toast("Moved to Trash"); finish()
+                        }
+                    }
+                }
+                if (locked() || senderLocked()) forceDelete()
                 else busy("Deleting…", { Imap.delete(this, folder, listOf(uid)) }) { kept ->
-                    if (kept > 0) showError("This email is locked. Unlock it first (⋮ → Unlock).") else { toast("Moved to Trash"); finish() }
+                    if (kept > 0) forceDelete() else { toast("Moved to Trash"); finish() }
                 }
             },
         )
@@ -169,14 +184,8 @@ class ReadActivity : BaseActivity() {
         root.addView(View(this).apply { setBackgroundColor(cLine) }, lp(h = 1))
         root.addView(actionRow(acts))
 
-        bg({ Imap.body(this, folder, uid) }, { e ->
+        showBody = { b ->
             progress.visibility = View.GONE
-            if (e is GoogleAuth.NeedsConsent) askGoogle(e) { recreate() }
-            else showError(Imap.explain(e), "Try again" to { recreate() })
-        }, reader) { b ->
-            body = b
-            progress.visibility = View.GONE
-            lockChip.visibility = if (locked()) View.VISIBLE else View.GONE
             top.addView(addressBlock(m, b), 2, lp(t = 8))
             if (b.attachments.isNotEmpty()) top.addView(attachmentCards(folder, uid, b.attachments), lp(t = 10))
             // Text first (remote images left out), then again with the images once downloaded.
@@ -188,7 +197,20 @@ class ReadActivity : BaseActivity() {
             }
             web.visibility = View.VISIBLE
         }
+        bg({ Imap.body(this, folder, uid) }, { e ->
+            progress.visibility = View.GONE
+            if (e is GoogleAuth.NeedsConsent) askGoogle(e) { recreate() }
+            else showError(Imap.explain(e), "Try again" to { recreate() })
+        }, reader) { b ->
+            body = b
+            lockChip.visibility = if (locked() || senderLocked()) View.VISIBLE else View.GONE
+            // A locked email opens only after fingerprint / screen lock.
+            if (locked() || senderLocked()) authenticate("Open a locked email", fail = { finish() }) { showBody(b) } else showBody(b)
+        }
     }
+
+    private lateinit var showBody: (Imap.Body) -> Unit
+
 
     // ---- addresses (tap to copy / write) ----
 

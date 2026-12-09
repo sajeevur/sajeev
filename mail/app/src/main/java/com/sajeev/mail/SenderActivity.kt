@@ -142,14 +142,20 @@ class SenderActivity : BaseActivity() {
         val p = popup(R.drawable.ic_mail, m.subject.ifBlank { "(no subject)" }, fmtDate(m.date))
         val bySender = Mailbox.isSenderLocked(lockedSenders, m.addr)
         val locked = Mailbox.isLocked(this, m.msgId)
-        if (bySender) p.item("Locked", R.drawable.ic_lock, sub = "The whole sender is locked (🔒 at the top)") { }
-        else if (locked) p.item("Locked", R.drawable.ic_lock, sub = "Unlock it to delete") {
-            confirm("Unlock this email?", "It can be deleted again.", "Unlock") { Mailbox.setLocked(this, m.msgId, false); toast("Unlocked"); load() }
-        }
-        else p.item("Delete", R.drawable.ic_delete, color = cRed) {
-            busy("Deleting…", { Imap.delete(this, folder, listOf(m.uid)) }) { kept ->
-                if (kept > 0) showError("This email is locked. Open it and use ⋮ → Unlock first.") else load()
+        // Locked: deleting or unlocking needs fingerprint / screen lock.
+        fun forceDelete() = confirm("Delete this locked email?", "It goes to Trash.", "Delete") {
+            authenticate("Delete a locked email") {
+                busy("Deleting…", { Imap.delete(this, folder, listOf(m.uid), force = true) }) {
+                    Mailbox.setLocked(this, m.msgId, false); toast("Moved to Trash"); load()
+                }
             }
+        }
+        if (locked) p.item("Unlock", R.drawable.ic_lock_open, sub = "Allow deleting it again") {
+            authenticate("Unlock this email") { Mailbox.setLocked(this, m.msgId, false); toast("Unlocked"); load() }
+        }
+        if (bySender || locked) p.item("Delete", R.drawable.ic_delete, color = cRed, sub = "Locked · asks to confirm it's you") { forceDelete() }
+        else p.item("Delete", R.drawable.ic_delete, color = cRed) {
+            busy("Deleting…", { Imap.delete(this, folder, listOf(m.uid)) }) { kept -> if (kept > 0) forceDelete() else load() }
         }
         if (!bySender && !locked && m.msgId.isNotBlank()) p.item("Lock", R.drawable.ic_lock, sub = "Protect it from being deleted") {
             Mailbox.setLocked(this, m.msgId, true); toast("Locked. This email won't be deleted."); load()
