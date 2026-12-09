@@ -2979,3 +2979,23 @@ Swiping is not smooth... Some times many times i have to swip to move to another
 ### Claude · 2026-12-09 18:12 UTC
 
 The cause: the swipe only counted when your finger moved fast, almost perfectly sideways and over a long distance. A thumb swipe usually curves, so many swipes were ignored. I'll change it so the list follows your finger and switches tab once you've dragged far enough, like swiping between photos.
+
+---
+
+### Claude · 2026-12-09 18:13 UTC
+
+I rebuilt the tab swipe so it follows your finger. It compiles and is pushed, but I haven't tried the feel on a phone yet, so please tell me how it behaves.
+
+- **Follows your finger:** as soon as your finger moves mostly sideways, the list moves with it and fades slightly, so you see the swipe happening.
+- **Easy to trigger:** let go after dragging about a quarter of the screen, or give a quick flick, and the next tab slides in. Curved thumb swipes count too. Before, a swipe only counted if it was fast, long and almost perfectly straight, which is why it often took several tries.
+- **Changed your mind:** drag less than that and let go, and the list springs back.
+- **First and last tab:** at Inbox or All mail the list only gives a little, then springs back.
+- **Scrolling unaffected:** mostly up-and-down movement is still a normal scroll or pull-down refresh, and taps on senders work as before.
+
+Say "Build" for a signed APK.
+
+---
+
+### You · 2026-12-09 18:13 UTC
+
+Build
