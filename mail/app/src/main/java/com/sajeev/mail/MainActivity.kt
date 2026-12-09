@@ -447,7 +447,7 @@ class MainActivity : BaseActivity() {
             .item("Button side", R.drawable.ic_swap, sub = Hand.mode(this).let { m ->
                 if (m == 0) "Automatic · ${Hand.learnedText(this)}" else Hand.MODES[m].first }) {
                 val cur = Hand.mode(this)
-                val p = popup(R.drawable.ic_swap, "Button side", "Action buttons move next to your thumb and get bigger. The ones you use most come first.")
+                val p = popup(R.drawable.ic_swap, "Button side", "Every screen has its buttons in the same order. The main ones (Reply, Read…) sit on your hand's side; Delete is furthest from your thumb.")
                 Hand.MODES.forEachIndexed { i, (label, sub) ->
                     p.item(label, sub = if (i == 0) "$sub · ${Hand.learnedText(this)}" else sub, checked = i == cur) {
                         Hand.setMode(this, i); placeFab(); refresh()
