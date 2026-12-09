@@ -414,6 +414,7 @@ class MainActivity : BaseActivity() {
                 p.secondary("Cancel").show()
             }
             .item("Blocked senders", R.drawable.ic_block, sub = if (blocked.isEmpty()) "None" else plural(blocked.size, "sender")) { blockedList() }
+            .item("Locked emails", R.drawable.ic_lock, sub = Mailbox.locked(this).let { if (it.isEmpty()) "None" else plural(it.size, "email") }) { lockedEmails() }
             .item("Locked senders", R.drawable.ic_lock, sub = Mailbox.lockedSenders(this).let { if (it.isEmpty()) "None" else plural(it.size, "sender") }) { lockedList() }
             .item("Your name", R.drawable.ic_edit, sub = Account.name(this).ifBlank { "Not set" }) { editName() }
             .item("Signature", R.drawable.ic_text_size, sub = Account.signature(this).lines().firstOrNull()?.ifBlank { null } ?: "None") { editSignature() }
@@ -464,6 +465,27 @@ class MainActivity : BaseActivity() {
         popup(R.drawable.ic_text_size, "Signature", "Added below new emails, replies and forwards.").view(f)
             .secondary("Cancel").primary("Save") { Account.setSignature(this, f.text.toString()); toast("Saved") }.show()
         f.requestFocus()
+    }
+
+    /** Every locked email this phone knows about; tap one to open it (after fingerprint / screen lock). */
+    private fun lockedEmails() {
+        val ids = Mailbox.locked(this)
+        if (ids.isEmpty()) { toast("No locked emails. Open an email and use ⋮ → Lock."); return }
+        val found = LinkedHashMap<String, Pair<String, Mail>>()
+        for (f in listOf("inbox", "all", "spam")) for (m in Mailbox.cache(this, f).mails.values)
+            if (m.msgId in ids && m.msgId !in found) found[m.msgId] = f to m
+        val p = popup(R.drawable.ic_lock, "Locked emails")
+        for ((f, m) in found.values.sortedByDescending { it.second.date }) {
+            p.item(m.subject.ifBlank { "(no subject)" }, R.drawable.ic_lock, sub = "${m.name.ifBlank { m.addr }} · ${fmtDate(m.date)}") {
+                authenticate("Open a locked email") {
+                    startActivity(Intent(this, ReadActivity::class.java).putExtra("folder", f).putExtra("uid", m.uid))
+                }
+            }
+        }
+        val missing = ids.size - found.size
+        if (missing > 0) p.view(text("${plural(missing, "more locked email")} not in the emails loaded on this phone.", 13.5f, cSub)
+            .apply { gravity = Gravity.CENTER; setPadding(px(8), px(8), px(8), 0) })
+        p.secondary("Close").show()
     }
 
     private fun lockedList() {
