@@ -2909,3 +2909,21 @@ Say "Build" for a signed APK with the Sent tab and this.
 ### You · 2026-12-09 17:46 UTC
 
 Build
+
+---
+
+### Claude · 2026-12-09 17:47 UTC
+
+Here's Mail 1.39. It's signed with your usual key, so it installs over 1.37 without uninstalling. I haven't run it on a phone.
+
+**New since 1.37:**
+- **Sent tab:** the tabs are now Inbox · Sent · Spam · All mail. Sent emails are grouped by the person you wrote to, or by their domain, with Delete, Lock and Email buttons.
+- **Sent updates by itself:** about 3 seconds after you send, the Sent tab picks up the new email without you having to refresh.
+
+The chat log on GitHub is updated.
+
+---
+
+### You · 2026-12-09 17:59 UTC
+
+One more thing when swiping to left or right move to other tabs.... Suggest

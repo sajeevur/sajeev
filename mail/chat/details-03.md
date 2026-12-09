@@ -5157,6 +5157,120 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && for i in 1 2 3 4; do git push -q -u origin ccr-0ad41868-k71xph && break; sleep $((2**i)); done; git log --oneline -1
 ```
 
+Output:
+
+```
+285 messages, 367 steps, 3 detail parts
+73796e4 Mail: update chat log
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-09 17:47 UTC
+
+Here's Mail 1.39. It's signed with your usual key, so it installs over 1.37 without uninstalling. I haven't run it on a phone.
+
+**New since 1.37:**
+- **Sent tab:** the tabs are now Inbox · Sent · Spam · All mail. Sent emails are grouped by the person you wrote to, or by their domain, with Delete, Lock and Email buttons.
+- **Sent updates by itself:** about 3 seconds after you send, the Sent tab picks up the new email without you having to refresh.
+
+The chat log on GitHub is updated.
+
+
+---
+
+### You · 2026-12-09 17:59 UTC
+
+One more thing when swiping to left or right move to other tabs.... Suggest
+
+<details><summary>🔧 Swipe between tabs on the main list; compile</summary>
+
+```bash
+cd /home/user/sajeev/mail/app/src/main/java/com/sajeev/mail && python3 - <<'EOF'
+def edit(p, pairs):
+    s=open(p).read()
+    for a,b in pairs:
+        assert s.count(a)==1,(p,a[:70],s.count(a)); s=s.replace(a,b)
+    open(p,'w').write(s)
+edit('MainActivity.kt',[
+('''                setOnClickListener {
+                    if (folder == k) return@setOnClickListener
+                    folder = k; selected.clear(); syncError = null; sort = NEWEST; buildTabs(); buildChips(); refresh()
+                    autoSync()
+                }''','''                setOnClickListener { openFolder(k) }'''),
+('''    private fun chip(label: String, on: Boolean, onClick: () -> Unit)''','''    private fun openFolder(k: String) {
+        if (folder == k) return
+        folder = k; selected.clear(); syncError = null; sort = NEWEST; buildTabs(); buildChips(); refresh()
+        autoSync()
+    }
+
+    // ---- swipe left / right on the list to move between tabs ----
+    private lateinit var listArea: FrameLayout
+    private val swipeTabs by lazy {
+        android.view.GestureDetector(this, object : android.view.GestureDetector.SimpleOnGestureListener() {
+            override fun onFling(e1: android.view.MotionEvent?, e2: android.view.MotionEvent, vx: Float, vy: Float): Boolean {
+                if (e1 == null || selected.isNotEmpty()) return false
+                val dx = e2.rawX - e1.rawX; val dy = e2.rawY - e1.rawY
+                // Clearly sideways and quick: not a scroll that drifted a little.
+                if (Math.abs(dx) < px(80) || Math.abs(dx) < Math.abs(dy) * 2 || Math.abs(vx) < px(250)) return false
+                val keys = Mailbox.FOLDERS.map { it.first }
+                val next = keys.indexOf(folder) + if (dx < 0) 1 else -1
+                if (next !in keys.indices) {   // first / last tab: a small nudge says there's nothing further
+                    listArea.animate().translationX(if (dx < 0) -px(24).toFloat() else px(24).toFloat()).setDuration(90)
+                        .withEndAction { listArea.animate().translationX(0f).setDuration(140).start() }.start()
+                    return true
+                }
+                openFolder(keys[next])
+                // The new tab's list slides in from the side you swiped towards.
+                listArea.translationX = (if (dx < 0) 1 else -1) * listArea.width * 0.3f; listArea.alpha = 0.4f
+                listArea.animate().translationX(0f).alpha(1f).setDuration(200).start()
+                return true
+            }
+        })
+    }
+    private var swipeFromList = false
+
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        if (::listArea.isInitialized) {
+            if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
+                val r = android.graphics.Rect(); listArea.getGlobalVisibleRect(r)
+                swipeFromList = r.contains(ev.rawX.toInt(), ev.rawY.toInt())
+            }
+            if (swipeFromList) swipeTabs.onTouchEvent(ev)
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
+    private fun chip(label: String, on: Boolean, onClick: () -> Unit)'''),
+('''        val listArea = FrameLayout(this)
+        listArea.addView(swipe)''','''        listArea = FrameLayout(this)
+        listArea.addView(swipe)'''),
+])
+EOF
+cd /home/user/sajeev/mail && timeout 600 gradle :app:assembleRelease -q --console=plain -Pkotlin.compiler.execution.strategy=in-process 2>&1 | grep -v 'Picked up\|^w:' | head
+```
+
+Output:
+
+```
+(Bash completed with no output)
+```
+
+</details>
+<details><summary>🔧 Commit, update chat log, push</summary>
+
+```bash
+cd /home/user/sajeev && git add mail/app && git commit -q -m "Mail: swipe left / right on the list to change tab
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && python3 /tmp/claude-0/s/835631861002/scratchpad/tools/chat2md.py /root/.claude/projects/-home-user-sajeev/f9980611-3be7-5afc-bf66-a85d6ba6f286.jsonl mail/CHAT.md && ! grep -rqF -f /tmp/claude-0/s/835631861002/scratchpad/tools/secrets.nonempty mail/CHAT.md mail/chat && git add mail/CHAT.md mail/chat && git commit -q -m "Mail: update chat log
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && for i in 1 2 3 4; do git push -q -u origin ccr-0ad41868-k71xph && break; sleep $((2**i)); done; git log --oneline -2
+```
+
 </details>
 
 ---
