@@ -8,7 +8,10 @@ import android.os.Bundle
 import android.provider.Settings
 import android.view.Gravity
 import android.view.WindowInsets
+import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.TextView
+import android.view.View
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.Switch
@@ -51,6 +54,7 @@ class SettingsActivity : Activity() {
 
     private fun render() {
         list.removeAllViews()
+        iconPreview = null; clockPreview = null
         list.addView(Ui.text(this, "Launcher", 32f, bold = true).apply { setPadding(dp(4), dp(28), 0, dp(4)) })
         list.addView(Ui.text(this, "Smooth, private home screen", 14f, color = 0x99FFFFFF.toInt()).apply { setPadding(dp(4), 0, 0, dp(12)) })
 
@@ -71,9 +75,6 @@ class SettingsActivity : Activity() {
         list.addView(card {
             choice("Grid columns", listOf("3", "4", "5", "6"), (P.columns - 3).coerceIn(0, 3)) { P.columns = it + 3 }
             slider("Row spacing", 0, 48, P.rowGap, { "$it dp" }) { P.rowGap = it }
-            slider("Icon size", 40, 96, P.iconDp, { "$it dp" }) { P.iconDp = it }
-            toggle("App names under icons", null, P.labels) { P.labels = it }
-            toggle("Clock & date", null, P.clock) { P.clock = it }
             choice("Search bar", listOf("Bottom", "Top", "Hidden"), P.searchPos) { P.searchPos = it }
             toggle("Blur wallpaper behind app drawer", null, P.blur) { P.blur = it }
             if (P.blur && !WallBlur.hasAccess()) row("Allow wallpaper access for blur",
@@ -89,6 +90,69 @@ class SettingsActivity : Activity() {
                 runCatching { startActivity(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Wallpaper")) }
             }
         })
+
+        section("Icons")
+        list.addView(card {
+            iconPreview = LinearLayout(context).apply {
+                gravity = Gravity.CENTER
+                background = Ui.round(context, 0xFF26282F.toInt(), 18)
+                setPadding(dp(8), dp(14), dp(8), dp(14))
+            }
+            addView(iconPreview, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+            slider("Icon size", 40, 96, P.iconDp, { "$it dp" }) { P.iconDp = it }
+            choice("Shape", Icons.SHAPES, P.iconShape) { P.iconShape = it }
+            if (P.iconShape == 3) slider("Corner roundness", 0, 50, P.iconCorner, { "$it %" }) { P.iconCorner = it }
+            choice("Style", Icons.STYLES, P.iconStyle) { P.iconStyle = it }
+            addView(Ui.text(context, "Built-in styles use Launcher's own icon set, matched to each app. Change one app: long-press it → Edit icon & name.",
+                12f, color = 0x80FFFFFF.toInt()).apply { setPadding(0, 0, 0, dp(6)) })
+            choice("Background (original icons)", Icons.BACKGROUNDS, P.iconBg) { P.iconBg = it }
+            choice("Border", Icons.BORDERS, P.iconBorder) { P.iconBorder = it }
+            toggle("Shadow under icons", null, P.iconShadow) { P.iconShadow = it }
+            slider("Icon padding", 0, 30, P.iconPad, { if (it == 0) "None" else "$it %" }) { P.iconPad = it }
+        })
+        refreshIconPreview()
+
+        section("App names")
+        list.addView(card {
+            toggle("Names on home screen", null, P.labelsHome) { P.labelsHome = it }
+            toggle("Names in app drawer", null, P.labels) { P.labels = it }
+            toggle("Names in dock", null, P.labelsDock) { P.labelsDock = it }
+            choice("Font", Ui.FONTS, P.labelFont) { P.labelFont = it }
+            choice("Weight", Ui.WEIGHTS, P.labelWeight) { P.labelWeight = it }
+            slider("Text size", 9, 18, P.labelSize, { "$it sp" }) { P.labelSize = it }
+            choice("Colour", Ui.COLORS, P.labelColor) { P.labelColor = it }
+            toggle("Text shadow", "Easier to read on bright wallpapers", P.labelShadow) { P.labelShadow = it }
+            choice("Long names", listOf("One line", "Two lines"), P.labelLines - 1) { P.labelLines = it + 1 }
+        })
+
+        section("Clock & date")
+        list.addView(card {
+            clockPreview = ClockView(context)
+            datePreview = TextView(context)
+            infoPreview = TextView(context)
+            addView(Ui.vbox(context).apply {
+                background = android.graphics.drawable.GradientDrawable(
+                    android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                    intArrayOf(0xFF2B2440.toInt(), 0xFF10243A.toInt())).apply { cornerRadius = Ui.dpf(context, 18f) }
+                setPadding(dp(18), dp(18), dp(18), dp(18))
+                addView(clockPreview, LinearLayout.LayoutParams(-1, -2))
+                addView(datePreview, LinearLayout.LayoutParams(-1, -2))
+                addView(infoPreview, LinearLayout.LayoutParams(-1, -2))
+            }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+            choice("Style", ClockView.STYLES, P.clockStyle) { P.clockStyle = it }
+            if (P.clockStyle == ClockView.ANALOG) choice("Dial", ClockView.DIALS, P.dialStyle) { P.dialStyle = it }
+            if (P.clockStyle != ClockView.ANALOG) choice("Font", Ui.FONTS, P.clockFont) { P.clockFont = it }
+            if (P.clockStyle != ClockView.ANALOG) choice("Weight", Ui.WEIGHTS, P.clockWeight) { P.clockWeight = it }
+            slider("Size", 40, 140, P.clockSize, { "$it" }) { P.clockSize = it }
+            choice("Colour", Ui.COLORS, P.clockColor) { P.clockColor = it }
+            choice("Position", ClockView.POSITIONS, P.clockPos) { P.clockPos = it }
+            choice("Date", ClockView.DATE_FORMATS, P.dateFmt) { P.dateFmt = it }
+            choice("Hours", ClockView.HOURS, P.clock24) { P.clock24 = it }
+            toggle("Show seconds", "Digital and analogue styles", P.clockSeconds) { P.clockSeconds = it }
+            toggle("Next alarm under the date", null, P.showAlarm) { P.showAlarm = it }
+            toggle("Battery under the date", null, P.showBattery) { P.showBattery = it }
+        })
+        refreshClockPreview()
 
         section("Hide apps on a schedule")
         list.addView(card {
@@ -157,6 +221,19 @@ class SettingsActivity : Activity() {
             }
         })
 
+        section("Backup")
+        list.addView(card {
+            row("Export settings", "Layout, icons, names, groups, hidden & locked lists → a file you choose. PIN is not included") {
+                startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("application/json").putExtra(Intent.EXTRA_TITLE,
+                        "launcher-backup-" + java.text.SimpleDateFormat("yyyyMMdd-HHmm", java.util.Locale.US).format(java.util.Date()) + ".json"), REQ_EXPORT)
+            }
+            row("Import settings", "Replaces current settings with a backup file") {
+                startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("*/*"), REQ_IMPORT)
+            }
+        })
+
         section("About")
         list.addView(card {
             addView(Ui.text(context,
@@ -169,7 +246,66 @@ class SettingsActivity : Activity() {
         })
     }
 
-    override fun onActivityResult(req: Int, res: Int, data: Intent?) { super.onActivityResult(req, res, data); render() }
+    override fun onActivityResult(req: Int, res: Int, data: Intent?) {
+        super.onActivityResult(req, res, data)
+        val uri = data?.data
+        if (res == RESULT_OK && uri != null) when (req) {
+            REQ_EXPORT -> runCatching {
+                contentResolver.openOutputStream(uri, "wt")!!.use { it.write(P.exportJson().toByteArray()) }
+            }.onSuccess { Guard.toast(this, "Settings exported") }.onFailure { Guard.toast(this, "Export failed") }
+            REQ_IMPORT -> {
+                val text = runCatching { contentResolver.openInputStream(uri)!!.use { it.readBytes().toString(Charsets.UTF_8) } }.getOrNull()
+                Guard.auth(this, "Import settings") {
+                    runCatching { P.importJson(text ?: error("unreadable")) }
+                        .onSuccess { Repo.applyStyle(0, ""); Guard.toast(this, "Settings imported") }
+                        .onFailure { Guard.toast(this, "Not a valid Launcher backup") }
+                    render()
+                }
+            }
+        }
+        render()
+    }
+
+    // ───────────── live previews ─────────────
+
+    private var iconPreview: LinearLayout? = null
+    private var clockPreview: ClockView? = null
+    private var datePreview: TextView? = null
+    private var infoPreview: TextView? = null
+
+    private fun refreshPreviews() { refreshIconPreview(); refreshClockPreview() }
+
+    private fun refreshIconPreview() {
+        val row = iconPreview ?: return
+        row.removeAllViews()
+        val keys = (P.list(P.DOCK) + P.list(P.HOME)).distinct()
+        val apps = (keys.mapNotNull { Repo.get(it) } + Repo.apps).distinct().take(5)
+        val px = dp(P.iconDp.coerceAtMost(60))
+        apps.forEach { app ->
+            row.addView(ImageView(this).apply {
+                setImageBitmap(runCatching { Icons.render(this@SettingsActivity, app.info, app.key, app.user, px) }.getOrNull())
+            }, LinearLayout.LayoutParams(0, px, 1f).apply { setMargins(dp(4), 0, dp(4), 0) })
+        }
+    }
+
+    private fun refreshClockPreview() {
+        val cv = clockPreview ?: return
+        val centered = P.clockPos != 0
+        cv.centered = centered
+        cv.visibility = if (P.clockStyle == ClockView.OFF) View.GONE else View.VISIBLE
+        cv.refresh()
+        val col = Ui.color(this, P.clockColor)
+        listOf(datePreview!!, infoPreview!!).forEach { t ->
+            t.gravity = if (centered) Gravity.CENTER_HORIZONTAL else Gravity.START
+            t.setTextColor(col); t.typeface = Ui.font(P.clockFont, P.clockWeight.coerceAtLeast(3))
+        }
+        datePreview!!.textSize = (P.clockSize * 0.22f).coerceIn(13f, 24f)
+        infoPreview!!.textSize = (P.clockSize * 0.17f).coerceIn(12f, 18f)
+        val d = ClockView.dateText(this); datePreview!!.text = d ?: ""; datePreview!!.visibility = if (d == null) View.GONE else View.VISIBLE
+        val i = ClockView.infoText(this); infoPreview!!.text = i ?: ""; infoPreview!!.visibility = if (i == null) View.GONE else View.VISIBLE
+    }
+
+    companion object { private const val REQ_EXPORT = 10; private const val REQ_IMPORT = 11 }
 
     // ───────────── building blocks ─────────────
 
@@ -211,7 +347,7 @@ class SettingsActivity : Activity() {
             addView(sw)
             setOnClickListener {
                 val next = !sw.isChecked
-                val apply = { sw.isChecked = next; set(next); Ui.haptic(this) }
+                val apply = { sw.isChecked = next; set(next); refreshPreviews(); Ui.haptic(this) }
                 if (guardOff && !next) Guard.auth(this@SettingsActivity, "Turn off “$title”") { apply() } else apply()
             }
         }
@@ -236,7 +372,7 @@ class SettingsActivity : Activity() {
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(s: SeekBar, v: Int, user: Boolean) { label.text = fmt(v) }
                 override fun onStartTrackingTouch(s: SeekBar) {}
-                override fun onStopTrackingTouch(s: SeekBar) { set(s.progress) }
+                override fun onStopTrackingTouch(s: SeekBar) { set(s.progress); refreshPreviews() }
             })
         }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
     }

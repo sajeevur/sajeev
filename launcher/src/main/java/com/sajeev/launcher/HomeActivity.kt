@@ -45,6 +45,9 @@ class HomeActivity : Activity() {
     private lateinit var root: GestureLayout
     private lateinit var home: LinearLayout
     private lateinit var clockBox: LinearLayout
+    private lateinit var clockView: ClockView
+    private lateinit var dateView: TextView
+    private lateinit var infoView: TextView
     private lateinit var homeRv: RecyclerView
     private lateinit var dock: LinearLayout
     private lateinit var hint: View
@@ -83,12 +86,15 @@ class HomeActivity : Activity() {
 
     /** Every minute: re-check scheduled hiding; refresh only when the hidden set actually changes. */
     private val tick = object : BroadcastReceiver() {
-        override fun onReceive(c: Context, i: Intent) { if (P.hiddenNow() != lastHidden) refresh() }
+        override fun onReceive(c: Context, i: Intent) { updateClockTexts(); if (P.hiddenNow() != lastHidden) refresh() }
     }
 
     @Suppress("DEPRECATION")
     private val wallChanged = object : BroadcastReceiver() {
-        override fun onReceive(c: Context, i: Intent) = loadWallBlur()
+        override fun onReceive(c: Context, i: Intent) {
+            loadWallBlur()
+            Repo.applyStyle(iconRenderPx(), Icons.signature(this@HomeActivity))   // accent colour follows the wallpaper
+        }
     }
 
     // ───────────────────────────── lifecycle ─────────────────────────────
@@ -113,6 +119,7 @@ class HomeActivity : Activity() {
         super.onResume()
         if (P.version != appliedVersion) applyPrefs() else refresh()
         if (P.blur && !hasWallBlur && WallBlur.hasAccess()) loadWallBlur()
+        updateClockTexts()
     }
 
     override fun onStop() {
@@ -155,30 +162,27 @@ class HomeActivity : Activity() {
         val shadow = 0x88000000.toInt()
 
         // Home layer: clock, pinned apps (near the thumb), dock.
-        val time = TextClock(this).apply {
-            format12Hour = "h:mm"; format24Hour = "HH:mm"
-            textSize = 78f; setTextColor(Color.WHITE)
-            typeface = Typeface.create("sans-serif-thin", Typeface.NORMAL)
-            setShadowLayer(Ui.dpf(context, 8f), 0f, Ui.dpf(context, 2f), shadow)
-            includeFontPadding = false
+        clockView = ClockView(this).apply {
             setOnClickListener { tryStart(Intent(AlarmClock.ACTION_SHOW_ALARMS)) }
         }
-        val date = TextClock(this).apply {
-            format12Hour = "EEEE, d MMMM"; format24Hour = "EEEE, d MMMM"
-            textSize = 17f; setTextColor(0xEEFFFFFF.toInt())
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            setShadowLayer(Ui.dpf(context, 6f), 0f, Ui.dpf(context, 1f), shadow)
-            setPadding(dp(4), dp(2), 0, 0)
+        dateView = TextView(this).apply {
+            setPadding(dp(2), dp(4), 0, 0)
             setOnClickListener {
                 tryStart(Intent(Intent.ACTION_VIEW, CalendarContract.CONTENT_URI.buildUpon().appendPath("time").build()))
             }
         }
+        infoView = TextView(this).apply {
+            setPadding(dp(2), dp(6), 0, 0)
+            setOnClickListener { tryStart(Intent(AlarmClock.ACTION_SHOW_ALARMS)) }
+        }
         clockBox = Ui.vbox(this).apply {
             setPadding(dp(28), dp(36), dp(28), 0)
-            addView(time); addView(date)
+            addView(clockView, LinearLayout.LayoutParams(-1, -2))
+            addView(dateView, LinearLayout.LayoutParams(-1, -2))
+            addView(infoView, LinearLayout.LayoutParams(-1, -2))
         }
 
-        homeAdapter = AppAdapter({ P.labels }, ::iconPx,
+        homeAdapter = AppAdapter({ P.labelsHome }, ::iconPx,
             onClick = { app, v -> if (!editMode) Actions.launch(this, app, v) },
             onLong = { app, v -> if (!editMode) appMenu(app, v, onHome = true) })
         homeRv = RecyclerView(this).apply {
@@ -370,7 +374,8 @@ class HomeActivity : Activity() {
 
     private fun applyPrefs() {
         appliedVersion = P.version
-        Repo.setIconSize(iconRenderPx())
+        Repo.applyStyle(iconRenderPx(), Icons.signature(this))
+        applyClock()
         dock.background = if (P.dockAlpha <= 0) null else Ui.glass(this, 30, P.dockAlpha * 255 / 100)
         homeDim.alpha = P.homeDim / 100f
         if (P.searchPos == P.SEARCH_HIDDEN) search.text.clear()
@@ -378,7 +383,6 @@ class HomeActivity : Activity() {
         loadWallBlur()
         (homeRv.layoutManager as GridLayoutManager).spanCount = P.columns
         (drawerRv.layoutManager as GridLayoutManager).spanCount = P.columns
-        clockBox.visibility = if (P.clock) View.VISIBLE else View.INVISIBLE
         drawerRv.recycledViewPool.clear()
         homeRv.recycledViewPool.clear()
         refresh()
@@ -394,6 +398,37 @@ class HomeActivity : Activity() {
         homeAdapter.items = P.list(P.HOME).filter { it !in lastHidden }.mapNotNull { Repo.get(it) }
         buildDock()
         filter()
+    }
+
+    /** Clock, date and info line from the "Clock & date" settings. */
+    private fun applyClock() {
+        val centered = P.clockPos != 0
+        clockView.centered = centered
+        clockView.visibility = if (P.clockStyle == ClockView.OFF) View.GONE else View.VISIBLE
+        clockView.refresh()
+        val col = Ui.color(this, P.clockColor)
+        val shadow = if (android.graphics.Color.luminance(col) < 0.4f) 0x66FFFFFF else 0x88000000.toInt()
+        for (t in listOf(dateView, infoView)) {
+            t.gravity = if (centered) Gravity.CENTER_HORIZONTAL else Gravity.START
+            t.setTextColor(col)
+            t.typeface = Ui.font(P.clockFont, P.clockWeight.coerceAtLeast(3))
+            t.setShadowLayer(dp(5).toFloat(), 0f, dp(1).toFloat(), shadow)
+        }
+        dateView.textSize = (P.clockSize * 0.22f).coerceIn(13f, 24f)
+        infoView.textSize = (P.clockSize * 0.17f).coerceIn(12f, 18f)
+        infoView.alpha = 0.85f
+        val top = if (P.clockPos == 2) (resources.displayMetrics.heightPixels * 0.2f).toInt() else dp(36)
+        clockBox.setPadding(dp(28), top, dp(28), 0)
+        updateClockTexts()
+    }
+
+    private fun updateClockTexts() {
+        val d = ClockView.dateText(this)
+        dateView.text = d ?: ""
+        dateView.visibility = if (d == null) View.GONE else View.VISIBLE
+        val info = ClockView.infoText(this)
+        infoView.text = info ?: ""
+        infoView.visibility = if (info == null) View.GONE else View.VISIBLE
     }
 
     private fun buildDock() {
@@ -413,9 +448,16 @@ class HomeActivity : Activity() {
                 }
             }
             Ui.pressable(iv)
-            dock.addView(FrameLayout(this).apply {
-                addView(iv, FrameLayout.LayoutParams(px, px, Gravity.CENTER))
-            }, LinearLayout.LayoutParams(0, px, 1f))
+            dock.addView(Ui.vbox(this).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                addView(iv, LinearLayout.LayoutParams(px, px))
+                if (P.labelsDock) addView(TextView(context).apply {
+                    text = app.label; gravity = Gravity.CENTER
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                    setPadding(dp(2), dp(4), dp(2), 0)
+                    Ui.styleLabel(this)
+                }, LinearLayout.LayoutParams(-1, -2))
+            }, LinearLayout.LayoutParams(0, -2, 1f))
         }
     }
 
@@ -701,6 +743,7 @@ class HomeActivity : Activity() {
             m.divider()
             m.item("Hide app") { Actions.hide(this, app) { refresh() } }
             m.item(if (P.isLocked(app.key)) "Remove lock" else "Lock app") { Actions.toggleLock(this, app) { } }
+            m.item("Edit icon & name") { AppEdit.show(this, app) }
         }
         m.item("App info") { Actions.info(this, app) }
         m.item("Uninstall") { Actions.uninstall(this, app) }

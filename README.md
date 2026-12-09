@@ -38,6 +38,13 @@ No ads, no tracking, **no internet permission**, about 350 KB.
 - Search bar at the **bottom** (default, results grow up from your thumb), top, or hidden.
 - Blur: Launcher blurs the wallpaper itself, so it works even where Android's window blur is off. On Android 13+ this needs Settings → *Allow wallpaper access for blur* (Android calls it "All files access"; it is only used to read the wallpaper). Without it you get a frosted tint. Live wallpapers can't be blurred.
 
+**Make it yours** (all drawn by Launcher itself; no icon packs or downloads)
+- **Icons**: 11 shapes (system, circle, squircle, rounded square with corner slider, square, teardrop, hexagon, octagon, pebble, flower, leaf), styles (original, Android themed, Launcher's own built-in icon set in Material You / dark / glass / colourful, monochrome), background, border, shadow, padding, live preview.
+- **Built-in icon set**: 75 icons matched to apps automatically (banks, UPI, shopping, trains, AI apps…). Long-press any app → *Edit icon & name* to pick another icon, rename it, or give it its own shape.
+- **App names**: font, weight, size, colour, shadow, one or two lines; on/off separately for home, drawer and dock.
+- **Clock & date**: digital, analogue (minimal / ticks / numbers), stacked, words or off; font, weight, size, colour, position, date format, 12/24 h, seconds, next alarm and battery, live preview.
+- **Backup**: export / import all settings to a file (PIN never included).
+
 **Gestures**: swipe up = all apps · swipe down = notifications · double-tap = lock screen · long-press empty space = menu · long-press an app = app shortcuts and options.
 
 **Privacy & protection**

@@ -40,6 +40,51 @@ object Ui {
     /** Material You accent from the wallpaper (light tone, readable on dark glass). */
     fun accent(c: Context): Int = c.getColor(android.R.color.system_accent1_200)
 
+    val FONTS = listOf("Sans", "Condensed", "Serif", "Monospace", "Casual", "Handwriting")
+    private val FAMILIES = listOf("sans-serif", "sans-serif-condensed", "serif", "monospace", "casual", "cursive")
+    val WEIGHTS = listOf("Thin", "Light", "Regular", "Medium", "Bold", "Black")
+    private val WEIGHT_VALUES = intArrayOf(100, 300, 400, 500, 700, 900)
+    val COLORS = listOf("White", "Material You", "Soft white", "Black", "Gold", "Mint", "Sky", "Rose", "Lavender")
+
+    fun font(fontIdx: Int, weightIdx: Int): Typeface {
+        val base = Typeface.create(FAMILIES.getOrElse(fontIdx) { "sans-serif" }, Typeface.NORMAL)
+        return Typeface.create(base, WEIGHT_VALUES.getOrElse(weightIdx) { 400 }, false)
+    }
+
+    fun color(c: Context, idx: Int): Int = when (idx) {
+        1 -> accent(c)
+        2 -> 0xDDFFFFFF.toInt()
+        3 -> 0xFF111214.toInt()
+        4 -> 0xFFFFD54F.toInt()
+        5 -> 0xFF80E8C4.toInt()
+        6 -> 0xFF81D4FA.toInt()
+        7 -> 0xFFF8A5C2.toInt()
+        8 -> 0xFFC9B6FF.toInt()
+        else -> Color.WHITE
+    }
+
+    private var labelTfKey = -1
+    private var labelTf: Typeface = Typeface.DEFAULT
+    fun labelTypeface(): Typeface {
+        val k = P.labelFont * 10 + P.labelWeight
+        if (k != labelTfKey) { labelTfKey = k; labelTf = font(P.labelFont, P.labelWeight) }
+        return labelTf
+    }
+
+    /** Applies the "App names" settings to a label. */
+    fun styleLabel(t: TextView) {
+        val c = t.context
+        t.typeface = labelTypeface()
+        t.textSize = P.labelSize.toFloat()
+        val col = color(c, P.labelColor)
+        t.setTextColor(col)
+        t.maxLines = P.labelLines
+        t.isSingleLine = P.labelLines == 1
+        val dark = Color.luminance(col) < 0.4f
+        if (P.labelShadow) t.setShadowLayer(dpf(c, 3f), 0f, dpf(c, 1f), if (dark) 0x99FFFFFF.toInt() else 0x99000000.toInt())
+        else t.setShadowLayer(0f, 0f, 0f, 0)
+    }
+
     /** Biggest icon that fits a grid cell, so large icon sizes never overlap. */
     fun cellIconCap(c: Context, cols: Int): Int {
         val w = c.resources.displayMetrics.widthPixels - dp(c, 40)
@@ -289,6 +334,7 @@ class AppAdapter(
         val gap = Ui.dp(h.itemView.context, P.rowGap) / 2
         h.itemView.setPadding(0, gap, 0, gap)
         h.label.text = app.label
+        Ui.styleLabel(h.label)
         h.label.visibility = if (showLabels()) View.VISIBLE else View.GONE
         h.itemView.contentDescription = app.label
         h.itemView.setOnClickListener { onClick(app, h.icon) }

@@ -36,6 +36,96 @@ object P {
     var dockAlpha get() = int("dockAlpha", 18); set(v) = putInt("dockAlpha", v) // dock glass opacity %
     var searchPos get() = int("searchPos", SEARCH_BOTTOM); set(v) = putInt("searchPos", v)
     var groupsJson: String get() = sp.getString("groups", "[]") ?: "[]"; set(v) = sp.edit().putString("groups", v).apply()
+    // Icons
+    var iconShape get() = int("iconShape", 0); set(v) = putInt("iconShape", v)
+    var iconCorner get() = int("iconCorner", 28); set(v) = putInt("iconCorner", v)   // % for rounded square
+    var iconStyle get() = int("iconStyle", 0); set(v) = putInt("iconStyle", v)
+    var iconBg get() = int("iconBg", 0); set(v) = putInt("iconBg", v)
+    var iconBorder get() = int("iconBorder", 0); set(v) = putInt("iconBorder", v)
+    var iconShadow get() = bool("iconShadow", false); set(v) = putBool("iconShadow", v)
+    var iconPad get() = int("iconPad", 0); set(v) = putInt("iconPad", v)              // % smaller art
+
+    // App names
+    var labelsHome get() = bool("labelsHome", true); set(v) = putBool("labelsHome", v)
+    var labelsDock get() = bool("labelsDock", false); set(v) = putBool("labelsDock", v)
+    var labelFont get() = int("labelFont", 0); set(v) = putInt("labelFont", v)
+    var labelWeight get() = int("labelWeight", 2); set(v) = putInt("labelWeight", v)
+    var labelSize get() = int("labelSize", 12); set(v) = putInt("labelSize", v)
+    var labelColor get() = int("labelColor", 0); set(v) = putInt("labelColor", v)
+    var labelShadow get() = bool("labelShadow", true); set(v) = putBool("labelShadow", v)
+    var labelLines get() = int("labelLines", 1); set(v) = putInt("labelLines", v)
+
+    // Clock & date
+    var clockStyle get() = int("clockStyle", 0); set(v) = putInt("clockStyle", v)
+    var dialStyle get() = int("dialStyle", 1); set(v) = putInt("dialStyle", v)
+    var clockFont get() = int("clockFont", 0); set(v) = putInt("clockFont", v)
+    var clockWeight get() = int("clockWeight", 0); set(v) = putInt("clockWeight", v)
+    var clockSize get() = int("clockSize", 78); set(v) = putInt("clockSize", v)
+    var clockColor get() = int("clockColor", 0); set(v) = putInt("clockColor", v)
+    var clockPos get() = int("clockPos", 0); set(v) = putInt("clockPos", v)
+    var dateFmt get() = int("dateFmt", 0); set(v) = putInt("dateFmt", v)
+    var clock24 get() = int("clock24", 0); set(v) = putInt("clock24", v)              // 0 phone, 1 12h, 2 24h
+    var clockSeconds get() = bool("clockSeconds", false); set(v) = putBool("clockSeconds", v)
+    var showAlarm get() = bool("showAlarm", true); set(v) = putBool("showAlarm", v)
+    var showBattery get() = bool("showBattery", false); set(v) = putBool("showBattery", v)
+
+    // Per-app changes
+    fun nameOverride(key: String): String? = sp.getString("name:$key", null)
+    fun setNameOverride(key: String, v: String?) =
+        sp.edit().apply { if (v.isNullOrBlank()) remove("name:$key") else putString("name:$key", v.trim()) }.apply()
+    /** null = automatic, "orig" = the app's own icon, otherwise a built-in glyph id. */
+    fun iconOverride(key: String): String? = sp.getString("icon:$key", null)
+    fun setIconOverride(key: String, v: String?) =
+        sp.edit().apply { if (v == null) remove("icon:$key") else putString("icon:$key", v) }.apply()
+    fun shapeOverride(key: String): Int = sp.getInt("shape:$key", -1)
+    fun setShapeOverride(key: String, v: Int) =
+        sp.edit().apply { if (v < 0) remove("shape:$key") else putInt("shape:$key", v) }.apply()
+
+    // Backup (PIN is never exported)
+    private val noBackup = setOf("pinHash", "pinSalt", "firstRun")
+
+    fun exportJson(): String {
+        val prefs = org.json.JSONObject()
+        sp.all.forEach { (k, v) ->
+            if (k in noBackup || v == null) return@forEach
+            val o = org.json.JSONObject()
+            when (v) {
+                is Int -> o.put("t", "i").put("v", v)
+                is Boolean -> o.put("t", "b").put("v", v)
+                is Long -> o.put("t", "l").put("v", v)
+                is Float -> o.put("t", "f").put("v", v.toDouble())
+                is String -> o.put("t", "s").put("v", v)
+                is Set<*> -> o.put("t", "set").put("v", org.json.JSONArray(v.map { it.toString() }))
+                else -> return@forEach
+            }
+            prefs.put(k, o)
+        }
+        return org.json.JSONObject().put("app", "com.sajeev.launcher").put("v", 1).put("prefs", prefs).toString(2)
+    }
+
+    /** Replaces all settings with the backup (keeps the PIN). Throws on a bad file. */
+    fun importJson(text: String) {
+        val root = org.json.JSONObject(text)
+        require(root.optString("app") == "com.sajeev.launcher") { "Not a Launcher backup" }
+        val prefs = root.getJSONObject("prefs")
+        val e = sp.edit()
+        sp.all.keys.filter { it !in noBackup }.forEach { e.remove(it) }
+        prefs.keys().forEach { k ->
+            if (k in noBackup) return@forEach
+            val o = prefs.getJSONObject(k)
+            when (o.getString("t")) {
+                "i" -> e.putInt(k, o.getInt("v"))
+                "b" -> e.putBoolean(k, o.getBoolean("v"))
+                "l" -> e.putLong(k, o.getLong("v"))
+                "f" -> e.putFloat(k, o.getDouble("v").toFloat())
+                "s" -> e.putString(k, o.getString("v"))
+                "set" -> e.putStringSet(k, o.getJSONArray("v").let { a -> (0 until a.length()).map { a.getString(it) }.toSet() })
+            }
+        }
+        e.putBoolean("firstRun", true)
+        e.commit()
+    }
+
     var haptics get() = bool("haptics", true); set(v) = putBool("haptics", v)
 
     // Gestures

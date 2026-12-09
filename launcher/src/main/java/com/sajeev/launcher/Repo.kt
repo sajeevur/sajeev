@@ -20,6 +20,8 @@ import java.util.concurrent.Executors
 class AppItem(
     val key: String,
     val label: String,
+    /** The app's own name (label may be a rename). */
+    val original: String,
     val info: LauncherActivityInfo,
     val user: UserHandle,
 ) {
@@ -45,6 +47,7 @@ object Repo {
     var apps: List<AppItem> = emptyList(); private set
     private var byKey: Map<String, AppItem> = emptyMap()
     private var iconPx = 0
+    private var styleSig = ""
 
     fun init(c: Context) {
         ctx = c.applicationContext
@@ -64,12 +67,16 @@ object Repo {
     fun unlisten(l: () -> Unit) { listeners -= l }
     private fun notifyListeners() = listeners.toList().forEach { it() }
 
-    fun setIconSize(px: Int) {
-        if (px == iconPx) return
-        iconPx = px
+    /** New size or icon style: redraw every icon. */
+    fun applyStyle(px: Int, sig: String) {
+        if (px == iconPx && sig == styleSig) return
+        iconPx = px; styleSig = sig
         icons.clear()
         reload()
     }
+
+    /** One app was renamed or got a new icon/shape. */
+    fun refreshApp(key: String) { icons.remove(key); reload() }
 
     fun reload(evictPkg: String? = null) {
         exec.execute {
@@ -80,7 +87,9 @@ object Repo {
                 val acts = try { la.getActivityList(null, u) } catch (e: Exception) { emptyList() }
                 for (i in acts) {
                     if (i.componentName.packageName == ctx.packageName) continue
-                    list += AppItem("${i.componentName.flattenToString()}#$serial", i.label.toString().trim(), i, u)
+                    val key = "${i.componentName.flattenToString()}#$serial"
+                    val orig = i.label.toString().trim()
+                    list += AppItem(key, P.nameOverride(key) ?: orig, orig, i, u)
                 }
             }
             val coll = Collator.getInstance().apply { strength = Collator.PRIMARY }
@@ -92,7 +101,7 @@ object Repo {
             if (missing.isEmpty()) return@execute
             val px = if (iconPx > 0) iconPx else (54 * ctx.resources.displayMetrics.density).toInt()
             missing.forEachIndexed { n, a ->
-                icons[a.key] = render(a.info, px)
+                icons[a.key] = render(a, px)
                 if (n == 15 || n == missing.lastIndex) {   // first screenful quickly, then the rest
                     val snapshot = HashMap(icons)
                     main.post { list.forEach { it.icon = snapshot[it.key] }; if (apps === list) notifyListeners() }
@@ -107,13 +116,13 @@ object Repo {
         notifyListeners()
     }
 
-    private fun render(i: LauncherActivityInfo, px: Int): Bitmap {
-        val d = try { i.getBadgedIcon(0) } catch (e: Exception) { ctx.packageManager.defaultActivityIcon }
-        val b = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
-        d.setBounds(0, 0, px, px)
-        d.draw(Canvas(b))
-        return b.also { it.prepareToDraw() }
-    }
+    private fun render(a: AppItem, px: Int): Bitmap =
+        try { Icons.render(ctx, a.info, a.key, a.user, px) }
+        catch (e: Exception) {
+            Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888).also { b ->
+                ctx.packageManager.defaultActivityIcon.apply { setBounds(0, 0, px, px); draw(Canvas(b)) }
+            }
+        }.also { it.prepareToDraw() }
 
     fun normalize(s: String): String =
         Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")
