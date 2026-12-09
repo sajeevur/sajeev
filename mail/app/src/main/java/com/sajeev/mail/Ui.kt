@@ -127,6 +127,8 @@ open class BaseActivity : Activity() {
         val s = text(sub ?: "", 13f, 0xCCFFFFFF.toInt(), lines = 1)
         col.addView(t); col.addView(s)
         if (sub == null) s.visibility = View.GONE
+        // Tap the title or the email address under it to copy the address.
+        col.setOnClickListener { val v = s.text.toString(); if ('@' in v && s.visibility == View.VISIBLE) copy(v, "Copied $v") }
         header.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
         return t to s
     }
