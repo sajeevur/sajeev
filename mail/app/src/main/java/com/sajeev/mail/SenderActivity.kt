@@ -132,8 +132,8 @@ class SenderActivity : BaseActivity() {
         if (!senderLocked) acts += Act(R.drawable.ic_delete, "Delete all", cRed) { deleteGroups(folder, gs, byDomain, after) }
         if (folder == "inbox") acts += Act(R.drawable.ic_archive, "Archive", cAccent) { archiveGroups(gs, byDomain, after) }
         if (folder == "spam") acts += Act(R.drawable.ic_inbox, "Not spam", cAccent) { notSpamGroups(gs, after) }
-        if (mails.any { it.unsub.isNotEmpty() }) acts += Act(R.drawable.ic_unsub, "Unsub", cAccent) { unsubscribeGroups(folder, gs, byDomain, after) }
-        if (!senderLocked) acts += Act(R.drawable.ic_block, "Block", cRed) { blockGroups(folder, gs, byDomain, after) }
+        if (folder != "sent" && mails.any { it.unsub.isNotEmpty() }) acts += Act(R.drawable.ic_unsub, "Unsub", cAccent) { unsubscribeGroups(folder, gs, byDomain, after) }
+        if (!senderLocked && folder != "sent") acts += Act(R.drawable.ic_block, "Block", cRed) { blockGroups(folder, gs, byDomain, after) }
         if (g.unread > 0) acts += Act(R.drawable.ic_done, "Read", cAccent) { readGroups(folder, gs, after) }
         val addrs = mails.map { it.addr }.distinct()
         if (addrs.size == 1) acts += Act(R.drawable.ic_mail, "Email", cAccent) { ComposeActivity.open(this, to = addrs[0]) }

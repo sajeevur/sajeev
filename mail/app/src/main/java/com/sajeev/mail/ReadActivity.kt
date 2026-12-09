@@ -32,7 +32,8 @@ class ReadActivity : BaseActivity() {
         if (m == null) { finish(); return }
 
         header.addView(headerIcon(R.drawable.ic_back) { finish() })
-        headerTitle(m.name.ifBlank { m.addr }, m.addr)
+        // In Sent, the header names who it went to.
+        headerTitle((if (folder == "sent") "To: " else "") + m.name.ifBlank { m.addr }, m.addr)
         fun msgId() = body?.messageId?.trim()?.ifBlank { null } ?: m.msgId
         fun senderLocked() = Mailbox.isSenderLocked(Mailbox.lockedSenders(this), m.addr)
         fun locked() = Mailbox.isLocked(this, msgId())

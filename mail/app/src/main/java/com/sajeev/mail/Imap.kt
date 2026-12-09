@@ -111,8 +111,15 @@ object Imap {
         } finally { runCatching { if (f.isOpen) f.close(false) } }
     }
 
-    private fun toMail(f: IMAPFolder, m: Message): Mail {
-        val a = runCatching { m.from }.getOrNull()?.firstOrNull()
+    /** Who an email is grouped under: the sender, or in Sent the (first) person it went to. */
+    private fun who(m: Message, sent: Boolean): Address? = runCatching {
+        if (!sent) m.from?.firstOrNull()
+        else (m.getRecipients(Message.RecipientType.TO) ?: m.getRecipients(Message.RecipientType.CC)
+            ?: m.getRecipients(Message.RecipientType.BCC))?.firstOrNull()
+    }.getOrNull()
+
+    private fun toMail(f: IMAPFolder, m: Message, sent: Boolean): Mail {
+        val a = who(m, sent)
         val ia = a as? InternetAddress
         val addr = (ia?.address ?: a?.toString() ?: "unknown").trim().lowercase()
         val name = (ia?.personal ?: "").trim().trim('"')
@@ -134,13 +141,13 @@ object Imap {
     }
 
     /** Downloads headers of [msgs] in chunks of 300, reporting progress. */
-    private fun download(f: IMAPFolder, msgs: List<Message>, into: MutableMap<Long, Mail>, progress: (String) -> Unit) {
+    private fun download(f: IMAPFolder, msgs: List<Message>, into: MutableMap<Long, Mail>, sent: Boolean, progress: (String) -> Unit) {
         var done = 0
         for (chunk in msgs.chunked(300)) {
             if (msgs.size > 300) progress("Downloading ${"%,d".format(done)} of ${"%,d".format(msgs.size)} emails…")
             val arr = chunk.toTypedArray()
             f.fetch(arr, headerProfile)
-            for (m in arr) runCatching { toMail(f, m) }.getOrNull()?.let { into[it.uid] = it }
+            for (m in arr) runCatching { toMail(f, m, sent) }.getOrNull()?.let { into[it.uid] = it }
             done += chunk.size
         }
     }
@@ -193,7 +200,7 @@ object Imap {
                 if (fresh.isNotEmpty()) {
                     progress("Downloading ${plural(fresh.size)}…")
                     val msgs = fresh.chunked(1000).flatMap { ch -> f.getMessagesByUID(ch.toLongArray()).filterNotNull() }
-                    download(f, msgs, next, progress)
+                    download(f, msgs, next, key == "sent", progress)
                 }
                 added = fresh.size
                 // keep roughly the newest [limit]
@@ -210,7 +217,7 @@ object Imap {
                     if (o == null) todo += m
                     else { val seen = m.isSet(Flags.Flag.SEEN); next[o.uid] = if (o.seen == seen) o else o.copy(seen = seen) }
                 }
-                download(f, todo, next, progress)
+                download(f, todo, next, key == "sent", progress)
                 added = todo.size
             }
             cache.uidValidity = uv
@@ -246,14 +253,14 @@ object Imap {
         val cache = Mailbox.cache(c, key)
         var added = 0
         withFolder(c, key, Folder.READ_ONLY) { f ->
-            val found = f.search(FromStringTerm(groupKey))
+            val found = f.search(term(key, groupKey))
             if (found.isEmpty()) return@withFolder
             f.fetch(found, FetchProfile().apply { add(UIDFolder.FetchProfileItem.UID) })
             val have = cache.mails
             val missing = found.filter { f.getUID(it) !in have }
             if (missing.isEmpty()) return@withFolder
             val got = HashMap<Long, Mail>()
-            download(f, missing, got) { }
+            download(f, missing, got, key == "sent") { }
             val match = got.filterValues { Mailbox.groupKey(it, byDomain) == groupKey }
             cache.mails = have + match
             added = match.size
@@ -272,18 +279,22 @@ object Imap {
         if (Mailbox.scanLimit(c) == 0) return out.toList()
         withFolder(c, key, Folder.READ_ONLY) { f ->
             for (chunk in set.toList().chunked(20)) {
-                val terms: Array<SearchTerm> = chunk.map { FromStringTerm(it) }.toTypedArray()
+                val terms: Array<SearchTerm> = chunk.map { term(key, it) }.toTypedArray()
                 val found = f.search(if (terms.size == 1) terms[0] else OrTerm(terms))
                 if (found.isEmpty()) continue
                 f.fetch(found, FetchProfile().apply { add(UIDFolder.FetchProfileItem.UID); add(FetchProfile.Item.ENVELOPE) })
                 for (m in found) {
-                    val addr = ((runCatching { m.from }.getOrNull()?.firstOrNull() as? InternetAddress)?.address ?: continue).lowercase()
+                    val addr = ((who(m, key == "sent") as? InternetAddress)?.address ?: continue).lowercase()
                     if ((if (byDomain) Mailbox.domain(addr) else addr) in set) out += f.getUID(m)
                 }
             }
         }
         return out.toList()
     }
+
+    /** Server search for one sender (or, in Sent, recipient) / domain. */
+    private fun term(key: String, who: String): SearchTerm =
+        if (key == "sent") javax.mail.search.RecipientStringTerm(Message.RecipientType.TO, who) else FromStringTerm(who)
 
     private fun messages(f: IMAPFolder, uids: List<Long>) = f.getMessagesByUID(uids.toLongArray()).filterNotNull().toTypedArray()
 
@@ -305,7 +316,7 @@ object Imap {
                     f.fetch(m, FetchProfile().apply { add(UIDFolder.FetchProfileItem.UID); add(FetchProfile.Item.ENVELOPE) })
                     val keep = m.filter {
                         val id = runCatching { (it as MimeMessage).messageID }.getOrNull()?.trim() ?: ""
-                        val from = (runCatching { it.from }.getOrNull()?.firstOrNull() as? InternetAddress)?.address?.lowercase() ?: ""
+                        val from = (who(it, key == "sent") as? InternetAddress)?.address?.lowercase() ?: ""
                         id in locked || Mailbox.isSenderLocked(lockedSenders, from)
                     }
                     keep.forEach { kept += f.getUID(it) }

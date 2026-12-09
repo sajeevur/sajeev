@@ -22,7 +22,8 @@ class Group(val key: String, val label: String, val sub: String, val mails: List
 
 /** Local cache of email headers per folder, plus settings (blocked senders, scan size). */
 object Mailbox {
-    val FOLDERS = listOf("inbox" to "Inbox", "spam" to "Spam", "all" to "All mail")
+    /** Folders shown as tabs. In Sent, emails are grouped by the person you sent them to. */
+    val FOLDERS = listOf("inbox" to "Inbox", "sent" to "Sent", "spam" to "Spam", "all" to "All mail")
 
     class Cache(
         var uidValidity: Long, @Volatile var mails: Map<Long, Mail>, var updated: Long,
@@ -86,7 +87,7 @@ object Mailbox {
     /** Everything cached for the active account (signing out of it). */
     @Synchronized fun clearAll(c: Context) {
         caches.clear()
-        for (f in FOLDERS + ("sent" to "")) file(c, f.first).delete()
+        for (f in FOLDERS) file(c, f.first).delete()
         fetchPrefs(c).edit().clear().apply()
         File(c.filesDir, "contacts_sent${Accounts.sfx(c)}.json").delete()
         File(c.cacheDir, "attachments").deleteRecursively()

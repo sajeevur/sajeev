@@ -222,7 +222,7 @@ class MainActivity : BaseActivity() {
         chips.removeAllViews()
         // Segmented "By sender | By domain".
         val seg = LinearLayout(this).apply { background = round(cCard, 18, cLine); setPadding(px(3), px(3), px(3), px(3)) }
-        for ((label, domain) in listOf("By sender" to false, "By domain" to true)) {
+        for ((label, domain) in listOf((if (folder == "sent") "By person" else "By sender") to false, "By domain" to true)) {
             val on = byDomain == domain
             seg.addView(text(label, 13.5f, if (on) Color.WHITE else cText, on).apply {
                 background = if (on) round(cFill, 15) else null
@@ -297,6 +297,7 @@ class MainActivity : BaseActivity() {
             syncError != null && mails == 0 -> Empty(R.drawable.ic_warning, cRed, "Couldn't load emails", "Pull down to try again")
             query.isNotEmpty() -> Empty(R.drawable.ic_search, cAccent, "No matches", "Nothing found for “$query”")
             cache.updated == 0L -> Empty(R.drawable.ic_inbox, cAccent, "No emails yet", "Pull down or tap ⟳ to load")
+            folder == "sent" -> Empty(R.drawable.ic_send, cAccent, "No sent emails", "Emails you send show up here")
             folder == "spam" -> Empty(R.drawable.ic_check_circle, cGreen, "No spam", "Your Spam folder is empty")
             folder == "inbox" -> Empty(R.drawable.ic_check_circle, cGreen, "Inbox is clear", "You're all caught up")
             else -> Empty(R.drawable.ic_check_circle, cGreen, "No emails", "Nothing here right now")
@@ -312,15 +313,19 @@ class MainActivity : BaseActivity() {
         if (selected.isEmpty()) { selBar.visibility = View.GONE; fab.visibility = View.VISIBLE; return }
         selBar.visibility = View.VISIBLE; fab.visibility = View.GONE
         val sel = selectedGroups()
-        selText.text = "${plural(sel.size, if (byDomain) "domain" else "sender")} · ${plural(sel.sumOf { it.count }, "email")}"
+        selText.text = "${plural(sel.size, if (byDomain) "domain" else if (folder == "sent") "person" else "sender")} · ${plural(sel.sumOf { it.count }, "email")}"
         selActions.removeAllViews()
         val done = { selected.clear(); refresh() }
         val acts = mutableListOf(Act(R.drawable.ic_delete, "Delete", cRed) { deleteGroups(folder, sel, byDomain, done) })
         if (folder == "inbox") acts += Act(R.drawable.ic_archive, "Archive", cAccent) { archiveGroups(sel, byDomain, done) }
         if (folder == "spam") acts += Act(R.drawable.ic_inbox, "Not spam", cAccent) { notSpamGroups(sel, done) }
-        acts += Act(R.drawable.ic_unsub, "Unsub", cAccent) { unsubscribeGroups(folder, sel, byDomain, done) }
-        acts += Act(R.drawable.ic_block, "Block", cRed) { blockGroups(folder, sel, byDomain, done) }
-        acts += Act(R.drawable.ic_done, "Read", cAccent) { readGroups(folder, sel, done) }
+        // Unsubscribe / Block / Read are about mail you received, so not in Sent.
+        if (folder != "sent") {
+            acts += Act(R.drawable.ic_unsub, "Unsub", cAccent) { unsubscribeGroups(folder, sel, byDomain, done) }
+            acts += Act(R.drawable.ic_block, "Block", cRed) { blockGroups(folder, sel, byDomain, done) }
+            acts += Act(R.drawable.ic_done, "Read", cAccent) { readGroups(folder, sel, done) }
+        }
+        if (folder == "sent" && sel.size == 1 && '@' in sel[0].key) acts += Act(R.drawable.ic_mail, "Email", cAccent) { ComposeActivity.open(this, to = sel[0].key) }
         selActions.addView(actionRow(acts).apply { setPadding(0, 0, 0, 0) }, lp())
     }
 
@@ -525,7 +530,7 @@ class MainActivity : BaseActivity() {
         val ids = Mailbox.locked(this)
         if (ids.isEmpty()) { toast("No locked emails. Open an email and use ⋮ → Lock."); return }
         val found = LinkedHashMap<String, Pair<String, Mail>>()
-        for (f in listOf("inbox", "all", "spam")) for (m in Mailbox.cache(this, f).mails.values)
+        for (f in listOf("inbox", "sent", "all", "spam")) for (m in Mailbox.cache(this, f).mails.values)
             if (m.msgId in ids && m.msgId !in found) found[m.msgId] = f to m
         val p = popup(R.drawable.ic_lock, "Locked emails")
         for ((f, m) in found.values.sortedByDescending { it.second.date }) {
