@@ -2302,3 +2302,57 @@ Everything is pushed and the chat log on GitHub is updated.
 ### You · 2026-12-09 13:47 UTC
 
 If user is swiping or scrolling or using the app except clicking on refresh button dont auto update mails. If it is idle then can do. If possible update it from the backend and refresh the list and group.
+
+---
+
+### Claude · 2026-12-09 13:50 UTC
+
+Automatic updates now wait until you stop using the app, and they happen silently in the background.
+
+- **While you're using the app** (tapping, swiping or scrolling), no automatic update starts.
+- **Once you've been idle for about 8 seconds**, and it's been more than 10 minutes since the last fetch, Mail checks Gmail quietly. There's no popup, spinner or "new emails" message.
+- **The list then updates by itself** with new emails, re-grouped and re-counted. It waits until you've stopped touching the screen, and keeps the sender you were looking at in the same place, so nothing jumps under your finger.
+- **Pull-down and ⟳** work as before: they fetch right away and show the popup. Tapping ⟳ while a silent update is running turns it into a normal one.
+- **Errors in a silent update** don't pop up; the next update or ⟳ tries again.
+- **First time opening a folder** that has never loaded, it loads right away with the popup, since there's nothing to show yet.
+- **Sender screen:** loading that sender's older emails also waits until you're idle and happens silently.
+
+It compiles, but I haven't tried it on a phone. It's pushed and the chat log on GitHub is updated. Say **Build** for a signed APK.
+
+**Updating while the app is closed** is also possible: Android can run a check about every 30–60 minutes on Wi-Fi, so the list is already fresh when you open the app. It uses a little battery and data even when you're not using Mail. Do you want that too?
+
+---
+
+### You · 2026-12-09 13:50 UTC
+
+Hey. Where it is stored the Locked mails
+
+---
+
+### Claude · 2026-12-09 13:50 UTC
+
+The emails themselves never move. They stay in your Gmail exactly where they were (Inbox, All mail and so on). A lock is only a small note that Mail keeps on your phone.
+
+- **Where:** in Mail's private settings file, `/data/data/com.sajeev.mail/shared_prefs/settings.xml`. It holds two lists:
+  - **Locked emails:** each email's Message-ID, a unique tag every email carries. That's how the lock follows the email between Inbox, Spam and All mail.
+  - **Locked senders and domains:** addresses like `someone@x.com` and domains like `amazon.in`.
+- **Who can read it:** only Mail. Other apps can't open it without root access.
+- **Backups:** it isn't copied to Google backups or to a new phone, because backup is switched off for Mail.
+
+What that means:
+- Locks **survive** app updates and signing out and back in.
+- Locks are **lost** if you uninstall Mail or tap "Clear data" in Android settings.
+- Gmail on the web, the Gmail app and other phones **don't know** about the locks, so an email can still be deleted from there.
+
+**Possible change:** I can also mark locked emails in Gmail itself, with a Gmail label called "Locked". Then:
+- Locks would survive reinstalling Mail or moving to a new phone.
+- You'd see them labelled in Gmail.
+- This wouldn't stop Gmail web or the Gmail app from deleting them, though; only Mail would refuse.
+
+Do you want that?
+
+---
+
+### You · 2026-12-09 13:51 UTC
+
+Its not showing in the list
