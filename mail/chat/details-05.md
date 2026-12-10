@@ -2982,6 +2982,98 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && for i in 1 2 3 4; do git push -q -u origin ccr-0ad41868-k71xph && break; sleep $((2**i)); done; git status -sb | head -1
 ```
 
+Output:
+
+```
+413 messages, 692 steps, 5 detail parts
+## ccr-0ad41868-k71xph...origin/ccr-0ad41868-k71xph
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-10 05:18 UTC
+
+Mail now checks for new mail while it's closed and shows a notification. It's pushed to GitHub.
+
+**How it works:**
+- **Schedule:** by default Mail checks your Inbox every 30 minutes while it's closed. Android may run it a little late to save battery, only runs it when there's internet, and keeps it going after a phone restart.
+- **Setting:** **Settings → Check in the background** offers Off, or every 15 minutes, 30 minutes, 1 hour or 2 hours. The row also tells you if Android has notifications turned off for Mail.
+- **One new email:** the notification shows the sender and subject. Tapping it opens the email, and Back takes you to the list.
+- **Several new emails:** it lists up to six as "Sender: subject", and tapping opens Mail. If more mail arrives before you open Mail, the earlier emails stay in the list. The notification goes away when you open Mail.
+- **Permission:** Android 13 and later asks for permission to show notifications. Mail asks once, the next time you open it.
+
+**Privacy:**
+- On a locked phone screen, the notification only says "Mail: 3 new emails", with no names or subjects.
+- Emails you've locked, and emails from locked senders, appear as "🔒 Locked email" instead of their subject.
+
+**Limits:**
+- Only the account you're using now is checked, not other accounts on the phone.
+- Checks run no more often than every 15 minutes; Android doesn't allow less for this kind of job. Instant notifications like the Gmail app's would need a connection that stays open all the time, which costs much more battery.
+- Nothing is checked while Mail is open, because the app refreshes itself then.
+
+The app builds, but I couldn't run any of this on a phone here, so please check it on yours. A quick test: close Mail, send yourself an email, and wait up to 30 minutes, or set it to 15 minutes to make the test shorter.
+
+Say **Build** for a signed APK.
+
+
+---
+
+### You · 2026-12-10 05:22 UTC
+
+Build
+
+<details><summary>🔧 Get the latest GitHub build run number</summary>
+
+```bash
+gh api "repos/sajeevur/sajeev/actions/workflows/mail.yml/runs?per_page=2" --jq '.workflow_runs[] | "\(.run_number) \(.head_sha[0:7]) \(.status) \(.conclusion)"'
+```
+
+Output:
+
+```
+53 415b1a4 completed success
+52 a472b92 completed success
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-10 05:22 UTC
+
+Building version 1.53 now.
+
+<details><summary>🔧 Build, sign and verify the release APK</summary>
+
+```bash
+cd /home/user/sajeev/mail && S=/tmp/claude-0/s/835631861002/scratchpad && cp $S/key/mail.keystore app/release.keystore && (MAIL_SIGNING_PASSWORD=$(cat $S/key/password.txt) GITHUB_RUN_NUMBER=53 timeout 580 gradle clean :app:assembleRelease -q --console=plain -Pkotlin.compiler.execution.strategy=in-process 2>&1 | grep -vE "JAVA_TOOL_OPTIONS|_JAVA_OPTIONS"; echo "build exit: ${PIPESTATUS[0]}"); rm -f app/release.keystore; A=app/build/outputs/apk/release/app-release.apk; $S/sdk/build-tools/34.0.0/apksigner verify --print-certs $A 2>&1 | grep -E "SHA-1|DOES NOT|ERROR"; $S/sdk/build-tools/34.0.0/aapt dump badging $A 2>/dev/null | grep -oE "versionName='[^']+'"; cp $A $S/out/Mail.apk; git -C /home/user/sajeev status --short | head -3
+```
+
+Output:
+
+```
+build exit: 0
+Signer #1 certificate SHA-1 digest: 65c33625fa4dd7e91cba5d398b13e1ca1e2d6300
+versionName='1.53'
+```
+
+</details>
+<details><summary>🔧 Sent you: Mail.apk</summary>
+
+Mail 1.53: checks for new mail in the background and notifies you. Same key, so it installs over 1.52.
+
+</details>
+<details><summary>🔧 Update the chat log and push</summary>
+
+```bash
+cd /home/user/sajeev && python3 /tmp/claude-0/s/835631861002/scratchpad/tools/chat2md.py /root/.claude/projects/-home-user-sajeev/f9980611-3be7-5afc-bf66-a85d6ba6f286.jsonl mail/CHAT.md && ! grep -rqF -f /tmp/claude-0/s/835631861002/scratchpad/tools/secrets.nonempty mail/CHAT.md mail/chat && ! grep -rqiE "[a-z0-9._%+-]+@gmail\.com" mail/CHAT.md mail/chat && git add mail/CHAT.md mail/chat && git commit -q -m "Mail: update chat log (build 1.53)
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && for i in 1 2 3 4; do git push -q -u origin ccr-0ad41868-k71xph && break; sleep $((2**i)); done; git status -sb | head -1
+```
+
 </details>
 
 ---

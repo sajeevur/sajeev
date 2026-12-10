@@ -4006,3 +4006,41 @@ Add background sync with new mail notifications
 ### Claude · 2026-12-10 05:15 UTC
 
 Adding background checking with new-mail notifications. It uses Android's built-in job scheduler, so no new library is needed.
+
+---
+
+### Claude · 2026-12-10 05:18 UTC
+
+Mail now checks for new mail while it's closed and shows a notification. It's pushed to GitHub.
+
+**How it works:**
+- **Schedule:** by default Mail checks your Inbox every 30 minutes while it's closed. Android may run it a little late to save battery, only runs it when there's internet, and keeps it going after a phone restart.
+- **Setting:** **Settings → Check in the background** offers Off, or every 15 minutes, 30 minutes, 1 hour or 2 hours. The row also tells you if Android has notifications turned off for Mail.
+- **One new email:** the notification shows the sender and subject. Tapping it opens the email, and Back takes you to the list.
+- **Several new emails:** it lists up to six as "Sender: subject", and tapping opens Mail. If more mail arrives before you open Mail, the earlier emails stay in the list. The notification goes away when you open Mail.
+- **Permission:** Android 13 and later asks for permission to show notifications. Mail asks once, the next time you open it.
+
+**Privacy:**
+- On a locked phone screen, the notification only says "Mail: 3 new emails", with no names or subjects.
+- Emails you've locked, and emails from locked senders, appear as "🔒 Locked email" instead of their subject.
+
+**Limits:**
+- Only the account you're using now is checked, not other accounts on the phone.
+- Checks run no more often than every 15 minutes; Android doesn't allow less for this kind of job. Instant notifications like the Gmail app's would need a connection that stays open all the time, which costs much more battery.
+- Nothing is checked while Mail is open, because the app refreshes itself then.
+
+The app builds, but I couldn't run any of this on a phone here, so please check it on yours. A quick test: close Mail, send yourself an email, and wait up to 30 minutes, or set it to 15 minutes to make the test shorter.
+
+Say **Build** for a signed APK.
+
+---
+
+### You · 2026-12-10 05:22 UTC
+
+Build
+
+---
+
+### Claude · 2026-12-10 05:22 UTC
+
+Building version 1.53 now.
