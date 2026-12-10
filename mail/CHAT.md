@@ -3289,3 +3289,149 @@ Run 44 is building the latest push. Run 43 (the previous push, which added the o
 ### Claude · 2026-12-09 18:48 UTC
 
 Signed with the Mail key (it matches the one registered with Google), version 1.44, and the key file is removed from the project. Sending it:
+
+---
+
+### Claude · 2026-12-09 18:48 UTC
+
+Mail 1.44 is attached. It has all the fixes from the bug review and installs over your current version.
+
+The previous GitHub build (1.43) failed only because the site that supplies the build's libraries was briefly refusing downloads, not because of the code. 1.44 is built from the latest code, so you don't need 1.43.
+
+Since I couldn't test with real accounts or on a phone, the most useful things to try first are:
+- **Add a non-Gmail account** from Accounts → Add another account → "Other email". Yahoo and iCloud need an app password; the screen links to where you make one.
+- **Archive and delete a few emails** in that account.
+- **Switch between accounts** while the app is still loading mail. That used to be able to freeze the app.
+
+---
+
+### You · 2026-12-10 02:16 UTC
+
+[screenshot]
+Once clicked for other mail it should open new window! Why its showing google again.. and what about if some different ports are used by the mail provider! Think all and make professional
+
+---
+
+### Claude · 2026-12-10 02:22 UTC
+
+You're right on both points. That panel was squeezed under the Google button, and it couldn't handle providers that use non-standard ports, encryption or usernames. I'll build a proper separate screen for other email accounts. First, a look at what the app already has to reuse:
+
+---
+
+### Claude · 2026-12-10 02:28 UTC
+
+I've finished the design and am now writing the code: first the server settings model (ports, encryption, usernames), then automatic discovery, then the new screen.
+
+---
+
+### Claude · 2026-12-10 02:32 UTC
+
+Server model and account storage are done. Next I'm writing the discovery code: the provider's own settings file, Mozilla's settings list, mail-server (MX) lookup, and server guesses.
+
+---
+
+### Claude · 2026-12-10 02:34 UTC
+
+Now the part that tries the servers it found: it signs in to the incoming and outgoing servers and returns a clear result for the screen.
+
+---
+
+### Claude · 2026-12-10 02:35 UTC
+
+Now the icons (show/hide password, server settings) and the new screen itself.
+
+---
+
+### Claude · 2026-12-10 02:37 UTC
+
+Now the new screen itself: a separate window with email, password (show/hide), provider tips, and full server settings with port and SSL/TLS or STARTTLS choices.
+
+---
+
+### Claude · 2026-12-10 02:39 UTC
+
+Now the sign-in screen: the inline panel comes out, and an "Other email account" button opens the new screen.
+
+---
+
+### Claude · 2026-12-10 02:40 UTC
+
+It compiles cleanly. Let me check the warnings for the new files, then test the discovery and parsing logic.
+
+---
+
+### Claude · 2026-12-10 02:41 UTC
+
+No warnings in the new code. To test the discovery and sign-in logic on this machine, I'll make the lookups injectable: DNS and web fetches passed in as functions, so a test can feed fake answers.
+
+---
+
+### Claude · 2026-12-10 02:42 UTC
+
+Next, a test program for this machine. First I'll locate the libraries it needs and check the local mail server I installed earlier.
+
+---
+
+### Claude · 2026-12-10 02:44 UTC
+
+Now the live part: real sign-ins against the local test mail server (Dovecot) and a small test outgoing server.
+
+---
+
+### Claude · 2026-12-10 02:46 UTC
+
+All 81 offline checks pass. Two small fixes: silence the XML parser's console noise, and make one message more specific. Then the live tests against real servers.
+
+---
+
+### Claude · 2026-12-10 02:47 UTC
+
+Dovecot is up on 143 and 993. Now I'll start the test outgoing server on 465 and 587 in the background:
+
+---
+
+### Claude · 2026-12-10 02:48 UTC
+
+Now a trust store with the test certificate, so the live run behaves like a phone talking to a server with a valid certificate:
+
+---
+
+### Claude · 2026-12-10 02:52 UTC
+
+Now it names the right server. I'll restart the normal test server and rerun everything after these changes:
+
+---
+
+### Claude · 2026-12-10 02:53 UTC
+
+All 100 pass. (The two lines shown matched "FAIL" only because they contain "AUTHENTICATIONFAILED".) Stopping the test servers I started:
+
+---
+
+### Claude · 2026-12-10 02:53 UTC
+
+Test servers stopped. I can't run the app here (checking for an emulator next), so I'll review the new screen's code line by line instead.
+
+---
+
+### Claude · 2026-12-10 02:53 UTC
+
+No emulator here (no KVM), so I'm reviewing the screen code carefully:
+
+---
+
+### Claude · 2026-12-10 02:55 UTC
+
+All 83 offline checks still pass. Reviewing the full diff before committing:
+
+---
+
+### Claude · 2026-12-10 02:55 UTC
+
+The diff looks right. Committing:
+
+---
+
+### Claude · 2026-12-10 02:55 UTC
+
+Now the chat log, then push:
