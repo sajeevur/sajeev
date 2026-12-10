@@ -3548,3 +3548,94 @@ Diff looks right. Committing:
 ### Claude · 2026-12-10 03:16 UTC
 
 Now the chat log (secrets redacted), then push:
+
+---
+
+### Claude · 2026-12-10 03:17 UTC
+
+Yes. I went through the new account-setup code line by line and re-checked the rest of the app. I found one real security hole and a few smaller bugs. All are fixed and pushed, with the chat log.
+
+**The security hole (now fixed)**
+- **On a fake Wi‑Fi hotspot, your password could be stolen during automatic setup.** Automatic setup reads the domain's DNS records (the internet's address book), and a hostile network can fake those. Two kinds of faked answer could send the app to an attacker's server, and the app would have given it your password. Now the app only trusts servers that DNS names if they are inside your own domain.
+
+**New question before sign-in**
+- Sometimes only DNS says your mail is with another company, for example `you@yourshop.com` hosted at Zoho. The app now asks "Sign in with Zoho Mail?" before your password goes there.
+
+**Smaller bugs fixed**
+- A backup mail server listed in DNS could override the main one, so the wrong provider got picked.
+- A slow server could hold up setup with no end. Settings downloads now give up after 15 seconds.
+- Cancel didn't stop the app from trying the password a second time on the same server.
+- Settings files and DNS could supply IP addresses or garbled server names. These are now refused.
+- On Android 8 and 9, the address lookup accepted replies from anyone. It now accepts replies only from the server it asked.
+- Screenshots and the recent-apps preview are blocked while the password is visible (eye button).
+
+**Checked and already fine**
+- Passwords are stored encrypted on the phone and only ever sent over encrypted connections. Server certificates are always checked.
+- Emails open with scripts and remote images blocked.
+- An attachment can't save itself outside its own folder.
+- Other apps that share files into Compose can't get at the app's private files.
+- Passwords never go into logs, and only the part after @ is looked up online.
+
+**Tests:** 119 automated checks pass. 24 of them ran against a real test mail server here: the right server is found, a wrong password goes to no other server, and nothing signs in until you answer the new question. There's no phone emulator here, so I haven't seen the new question on screen; it compiles but hasn't been looked at.
+
+Say **Build** for a signed APK.
+
+---
+
+### You · 2026-12-10 03:17 UTC
+
+Error handling...
+
+---
+
+### Claude · 2026-12-10 03:21 UTC
+
+Found the bulk-action gap: if the connection drops partway through deleting from a sender, some emails are moved on the server, but the list still shows them. Checking the remaining screens.
+
+---
+
+### Claude · 2026-12-10 03:25 UTC
+
+Now the error messages themselves:
+
+---
+
+### Claude · 2026-12-10 03:26 UTC
+
+Now safer cache saving, and the account-save rollback:
+
+---
+
+### Claude · 2026-12-10 03:27 UTC
+
+Applying the screen-side fixes now: reader, compose, Downloads saving, image loading and bulk actions.
+
+---
+
+### Claude · 2026-12-10 03:28 UTC
+
+Now the crash report:
+
+---
+
+### Claude · 2026-12-10 03:30 UTC
+
+Compiles cleanly. Now testing the new error messages and the connection-drop detection on the JVM:
+
+---
+
+### Claude · 2026-12-10 03:30 UTC
+
+All 35 pass. One wording fix: with no network at all, the message shouldn't hint that the server name is wrong.
+
+---
+
+### Claude · 2026-12-10 03:31 UTC
+
+Both suites pass (35 + 95). Reviewing the full diff before committing:
+
+---
+
+### Claude · 2026-12-10 03:33 UTC
+
+Everything builds and both suites pass. Committing and pushing:
