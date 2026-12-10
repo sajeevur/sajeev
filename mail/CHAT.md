@@ -3858,3 +3858,22 @@ Build
 ### Claude · 2026-12-10 04:58 UTC
 
 Building version 1.49 now.
+
+---
+
+### Claude · 2026-12-10 04:59 UTC
+
+Mail 1.49 is attached above. It's signed with the same key, so it installs over 1.48 and keeps your accounts. The chat log on GitHub is updated.
+
+The only change from 1.48 is the header logo, which no longer has the white tile behind it:
+- **Light mode:** the front envelope is white, so it stands out on the blue bar.
+- **Dark mode:** the logo shows exactly as it is.
+
+The GitHub build of the same code was still running when I last checked.
+
+---
+
+### You · 2026-12-10 05:03 UTC
+
+[screenshot]
+0 accounts!!!!

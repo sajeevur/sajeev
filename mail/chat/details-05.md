@@ -1041,6 +1041,215 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && for i in 1 2 3 4; do git push -q -u origin ccr-0ad41868-k71xph && break; sleep $((2**i)); done; git status -sb | head -1; gh api "repos/sajeevur/sajeev/actions/workflows/mail.yml/runs?per_page=1" --jq '.workflow_runs[] | "\(.run_number) \(.conclusion)"'
 ```
 
+Output:
+
+```
+399 messages, 661 steps, 5 detail parts
+## ccr-0ad41868-k71xph...origin/ccr-0ad41868-k71xph
+49 null
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-10 04:59 UTC
+
+Mail 1.49 is attached above. It's signed with the same key, so it installs over 1.48 and keeps your accounts. The chat log on GitHub is updated.
+
+The only change from 1.48 is the header logo, which no longer has the white tile behind it:
+- **Light mode:** the front envelope is white, so it stands out on the blue bar.
+- **Dark mode:** the logo shows exactly as it is.
+
+The GitHub build of the same code was still running when I last checked.
+
+
+---
+
+### You · 2026-12-10 05:03 UTC
+
+[screenshot]
+0 accounts!!!!
+
+<details><summary>🔧 Find the Accounts code</summary>
+
+```bash
+cd /home/user/sajeev/mail/app/src/main/java/com/sajeev/mail && grep -rn "object Accounts" *.kt && f=$(grep -ln "object Accounts" *.kt) && grep -n "fun \|const\|KEY\|\"ids\"\|prefs" $f | head -60
+```
+
+Output:
+
+```
+Accounts.kt:11:object Accounts {
+12:    private fun p(c: Context) = c.getSharedPreferences("accounts", Context.MODE_PRIVATE)
+16:    fun ids(c: Context): List<String> {
+17:        val s = p(c).getString("ids", null)
+22:        p(c).edit().putString("ids", ids.joinToString(",")).putString("active", "").apply()
+25:    private fun setIds(c: Context, ids: List<String>) { p(c).edit().putString("ids", ids.joinToString(",")).apply() }
+27:    fun active(c: Context): String = activeId ?: (p(c).getString("active", null) ?: ids(c).firstOrNull() ?: "").also { activeId = it }
+30:    fun sfx(c: Context, id: String = active(c)) = if (id.isEmpty()) "" else "_$id"
+32:    fun email(c: Context, id: String): String? =
+35:    fun emails(c: Context) = ids(c).mapNotNull { id -> email(c, id)?.let { id to it } }
+38:    fun idFor(c: Context, email: String): String {
+48:    fun use(c: Context, id: String) {
+57:    fun remove(c: Context, id: String): String? {
+```
+
+</details>
+<details><summary>🔧 Read the accounts storage code</summary>
+
+```bash
+cat Accounts.kt; grep -n "fun email\b\|fun email(" Account*.kt; grep -n "object Account\b" -A3 *.kt | head; grep -n "fun email" -A4 Account.kt
+```
+
+Output:
+
+```
+package com.sajeev.mail
+
+import android.content.Context
+
+/**
+ * Several Gmail accounts on one phone. Each account has an id and keeps everything of its own apart: sign-in
+ * ([Account]), cached emails, blocked / locked senders, contacts and the draft all live in files named with the
+ * id. The first account (from before there were several) has the empty id, so its files keep their old names.
+ * One account is active at a time; switching closes the connection and reopens the app on the other account.
+ */
+object Accounts {
+    private fun p(c: Context) = c.getSharedPreferences("accounts", Context.MODE_PRIVATE)
+    @Volatile private var activeId: String? = null
+
+    /** Accounts in the order they were added. */
+    fun ids(c: Context): List<String> {
+        val s = p(c).getString("ids", null)
+        if (s != null) return if (s.isEmpty()) emptyList() else s.split(',')
+        // First run of this version: the one account signed in so far (if any) becomes the first.
+        val legacy = c.getSharedPreferences("account", Context.MODE_PRIVATE).getString("email", null)
+        val ids = if (legacy != null) listOf("") else emptyList()
+        p(c).edit().putString("ids", ids.joinToString(",")).putString("active", "").apply()
+        return ids
+    }
+    private fun setIds(c: Context, ids: List<String>) { p(c).edit().putString("ids", ids.joinToString(",")).apply() }
+
+    fun active(c: Context): String = activeId ?: (p(c).getString("active", null) ?: ids(c).firstOrNull() ?: "").also { activeId = it }
+
+    /** File-name suffix for an account's data ("" for the first account). */
+    fun sfx(c: Context, id: String = active(c)) = if (id.isEmpty()) "" else "_$id"
+
+    fun email(c: Context, id: String): String? =
+        c.getSharedPreferences("account" + sfx(c, id), Context.MODE_PRIVATE).getString("email", null)
+
+    fun emails(c: Context) = ids(c).mapNotNull { id -> email(c, id)?.let { id to it } }
+
+    /** The account to sign [email] in to: its own if it's already here, else a new one. */
+    fun idFor(c: Context, email: String): String {
+        ids(c).firstOrNull { email(c, it) == email }?.let { return it }
+        if (ids(c).isEmpty() && email(c, "") == null) return ""
+        // Never reuse an id, so a new account can't pick up a removed one's leftovers.
+        val n = p(c).getInt("next", 2)
+        p(c).edit().putInt("next", n + 1).apply()
+        return n.toString()
+    }
+
+    /** Makes [id] the active account (and adds it to the list). Call with no IMAP work running. */
+    fun use(c: Context, id: String) {
+        if (id !in ids(c)) setIds(c, ids(c) + id)
+        activeId = id
+        p(c).edit().putString("active", id).apply()
+        Mailbox.forget()
+        Imap.disconnect()
+    }
+
+    /** Takes [id] off the list; its files must already be cleared. Returns the account to use next, if any. */
+    fun remove(c: Context, id: String): String? {
+        val left = ids(c) - id
+        setIds(c, left)
+        if (id.isNotEmpty()) for (n in listOf("account", "settings", "sender_fetch", "draft")) c.deleteSharedPreferences(n + sfx(c, id))
+… (14 more lines)
+```
+
+</details>
+<details><summary>🔧 Check what sign-out clears</summary>
+
+```bash
+grep -n "Accounts.remove\|fun signOut\|fun clear\|Account.clear\|Accounts.use" *.kt | head; grep -n "fun clear\|fun signOut" -A12 Account.kt | head -30
+```
+
+Output:
+
+```
+Account.kt:95:    fun clear(c: Context) { prefs(c).edit().clear().apply() }
+Drafts.kt:36:    fun clear(c: Context) { prefs(c).edit().clear().apply() }
+Mailbox.kt:145:    @Synchronized fun clearAll(c: Context) {
+MainActivity.kt:590:    private fun signOut() {
+MainActivity.kt:598:                Account.clear(app); Mailbox.clearAll(app)
+MainActivity.kt:599:                Accounts.remove(app, id)?.let { Accounts.use(app, it) }
+RichEditor.kt:202:    private fun clear() {
+Ui.kt:325:                Accounts.use(app, id)
+Ui.kt:331:                        if (!known) Accounts.remove(app, id)
+Ui.kt:332:                        if (was != id && was in Accounts.ids(app)) Accounts.use(app, was)
+95:    fun clear(c: Context) { prefs(c).edit().clear().apply() }
+96-
+97-    private fun key(): SecretKey {
+98-        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+99-        (ks.getKey(ALIAS, null) as? SecretKey)?.let { return it }
+100-        val g = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+101-        g.init(KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+102-            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+103-            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+104-            .build())
+105-        return g.generateKey()
+106-    }
+107-    private fun encrypt(s: String): String {
+```
+
+</details>
+<details><summary>🔧 Fix the account list losing the first account, compile</summary>
+
+```bash
+python3 - <<'EOF'
+p='Accounts.kt'; s=open(p).read()
+old="""        val s = p(c).getString("ids", null)
+        if (s != null) return if (s.isEmpty()) emptyList() else s.split(',')"""
+new="""        val s = p(c).getString("ids", null)
+        if (s != null) {
+            val ids = if (s.isEmpty()) emptyList() else s.split(',')
+            // The first account's id is "", so a list of just that one is saved as "" and read back as empty
+            // (and adding a second account then dropped it). Its sign-in is still there until signed out,
+            // so put it back first in the list.
+            return if ("" !in ids && email(c, "") != null) listOf("") + ids else ids
+        }"""
+assert old in s; open(p,'w').write(s.replace(old,new))
+EOF
+cd /home/user/sajeev/mail && timeout 580 gradle :app:assembleRelease -q --console=plain -Pkotlin.compiler.execution.strategy=in-process 2>&1 | grep -vE "JAVA_TOOL_OPTIONS|_JAVA_OPTIONS"; echo "build exit: ${PIPESTATUS[0]}"
+```
+
+Output:
+
+```
+build exit: 0
+```
+
+</details>
+<details><summary>🔧 Commit the fix, update the chat log and push</summary>
+
+```bash
+cd /home/user/sajeev && grep -rn "Accounts.ids\|ids(c)" mail/app/src/main/java --include=*.kt | grep -v "Accounts.kt" ; git add mail/app/src && git commit -q -m "Mail: fix \"0 accounts\" when signed in to one account
+
+The first account's internal id is empty, so a list holding only that
+account was saved as an empty text and read back as no accounts.
+Settings then showed \"0 accounts\", and adding a second account could
+drop the first from the list. The list now puts the first account back
+whenever its sign-in is still saved, which also repairs phones that
+are already affected.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && python3 /tmp/claude-0/s/835631861002/scratchpad/tools/chat2md.py /root/.claude/projects/-home-user-sajeev/f9980611-3be7-5afc-bf66-a85d6ba6f286.jsonl mail/CHAT.md && ! grep -rqF -f /tmp/claude-0/s/835631861002/scratchpad/tools/secrets.nonempty mail/CHAT.md mail/chat && ! grep -rqiE "[a-z0-9._%+-]+@gmail\.com" mail/CHAT.md mail/chat && git add mail/CHAT.md mail/chat && git commit -q -m "Mail: update chat log (accounts count)
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && for i in 1 2 3 4; do git push -q -u origin ccr-0ad41868-k71xph && break; sleep $((2**i)); done; git status -sb | head -1
+```
+
 </details>
 
 ---
