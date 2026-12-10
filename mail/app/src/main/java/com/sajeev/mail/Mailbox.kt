@@ -211,6 +211,12 @@ object Mailbox {
     val REFRESH_OPTIONS = intArrayOf(0, 5, 10, 15, 30, 60)
     fun refreshLabel(m: Int) = when (m) { 0 -> "Manual only"; 60 -> "Every hour"; else -> "Every $m minutes" }
 
+    /** Minutes between checks for new mail while Mail is closed (with a notification); 0 = off. */
+    fun backgroundMins(c: Context) = global(c).getInt("background", 30)
+    fun setBackgroundMins(c: Context, m: Int) { global(c).edit().putInt("background", m).apply() }
+    val BACKGROUND_OPTIONS = intArrayOf(0, 15, 30, 60, 120)
+    fun backgroundLabel(m: Int) = when (m) { 0 -> "Off"; 60 -> "Every hour"; 120 -> "Every 2 hours"; else -> "Every $m minutes" }
+
     fun scanLimit(c: Context) = global(c).getInt("scan", 10000)
     fun setScanLimit(c: Context, n: Int) { global(c).edit().putInt("scan", n).apply() }
 

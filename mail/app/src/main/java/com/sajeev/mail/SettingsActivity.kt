@@ -38,6 +38,13 @@ class SettingsActivity : BaseActivity() {
             row(R.drawable.ic_refresh, "Check for new mail", Mailbox.refreshLabel(Mailbox.refreshMins(this@SettingsActivity)).let {
                 if (Mailbox.refreshMins(this@SettingsActivity) == 0) "$it · tap ⟳ or pull the list down" else "$it while Mail is open"
             }) { pickRefresh() }
+            row(R.drawable.ic_mail, "Check in the background", Mailbox.backgroundMins(this@SettingsActivity).let { m ->
+                when {
+                    m == 0 -> "Off · no new mail notifications"
+                    !SyncJob.allowed(this@SettingsActivity) -> "${Mailbox.backgroundLabel(m)} · notifications are off in Android"
+                    else -> "${Mailbox.backgroundLabel(m)} · notifies you of new mail"
+                }
+            }) { pickBackground() }
             row(R.drawable.ic_list, "Emails to scan per folder", Mailbox.scanLimit(this@SettingsActivity).let { if (it == 0) "All emails" else "Newest ${n(it)}" }) { pickScan() }
         }
 
@@ -122,6 +129,28 @@ class SettingsActivity : BaseActivity() {
             else -> null
         }, checked = m == cur) { Mailbox.setRefreshMins(this, m); build() }
         p.secondary("Cancel").show()
+    }
+
+    private fun pickBackground() {
+        val cur = Mailbox.backgroundMins(this)
+        val p = popup(R.drawable.ic_mail, "Check in the background",
+            "While Mail is closed, it checks your Inbox and shows a notification for new emails. Android may run it a little later than set, to save battery.")
+        for (m in Mailbox.BACKGROUND_OPTIONS) p.item(Mailbox.backgroundLabel(m), sub = when (m) {
+            0 -> "No checks or notifications while Mail is closed"
+            15 -> "Quickest notifications; uses the most battery"
+            30 -> "Recommended"
+            120 -> "Least battery"
+            else -> null
+        }, checked = m == cur) {
+            Mailbox.setBackgroundMins(this, m); SyncJob.schedule(this); build()
+            if (m > 0) askNotifications(once = false)
+        }
+        p.secondary("Cancel").show()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        build()
     }
 
     private fun pickScan() {

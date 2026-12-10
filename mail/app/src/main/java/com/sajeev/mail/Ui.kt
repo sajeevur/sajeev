@@ -271,6 +271,26 @@ open class BaseActivity : Activity() {
         }
     }
 
+    /**
+     * Asks Android (13 and later) to allow new-mail notifications, if the background check is on. [once]: only the
+     * first time (on opening Mail); from Settings it asks again, or points to Android's settings if refused for good.
+     */
+    fun askNotifications(once: Boolean) {
+        if (SyncJob.allowed(this) || Mailbox.backgroundMins(this) == 0 || Build.VERSION.SDK_INT < 33) return
+        val p = getSharedPreferences("sync", MODE_PRIVATE)
+        if (once && p.getBoolean("asked", false)) return
+        if (!once && p.getBoolean("asked", false) && !shouldShowRequestPermissionRationale(android.Manifest.permission.POST_NOTIFICATIONS)) {
+            popup(R.drawable.ic_info, "Notifications are off", "Android is set not to show Mail's notifications. Turn them on in Android's settings to hear about new mail.")
+                .secondary("Not now").primary("Open settings") {
+                    runCatching { startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName)) }
+                }.show()
+            return
+        }
+        p.edit().putBoolean("asked", true).apply()
+        requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 77)
+    }
+
     override fun onPause() { super.onPause(); Hand.save(this) }
 
     // Mail off the screen for a minute: close the connection to the mail server, so nothing stays open in the
@@ -458,7 +478,9 @@ open class BaseActivity : Activity() {
 
         /** One worker thread: IMAP calls run in order and share one connection. */
         val worker = Executors.newSingleThreadExecutor()
-        private var visible = 0
+        @Volatile private var visible = 0
+        /** Some Mail screen is showing. */
+        fun onScreen() = visible > 0
         private val closeIdle = Runnable { worker.execute { if (visible <= 0) Imap.disconnect() } }
         /** Opening an email / attachment runs here, so it doesn't wait behind a long refresh on [worker]. */
         val reader = Executors.newSingleThreadExecutor()

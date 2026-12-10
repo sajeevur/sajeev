@@ -193,6 +193,8 @@ class MainActivity : BaseActivity() {
     override fun onResume() {
         super.onResume()
         if (!::list.isInitialized) return
+        // Background check: running as set, its notification cleared, and (once) Android's permission asked for.
+        SyncJob.clear(this); SyncJob.schedule(this); askNotifications(once = true)
         placeFab()
         refresh()
         // "Emails to scan" changed in Settings: load the folder again with the new limit.
