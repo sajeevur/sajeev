@@ -15,7 +15,13 @@ object Accounts {
     /** Accounts in the order they were added. */
     fun ids(c: Context): List<String> {
         val s = p(c).getString("ids", null)
-        if (s != null) return if (s.isEmpty()) emptyList() else s.split(',')
+        if (s != null) {
+            val ids = if (s.isEmpty()) emptyList() else s.split(',')
+            // The first account's id is "", so a list of just that one is saved as "" and read back as empty
+            // (and adding a second account then dropped it). Its sign-in is still there until signed out,
+            // so put it back first in the list.
+            return if ("" !in ids && email(c, "") != null) listOf("") + ids else ids
+        }
         // First run of this version: the one account signed in so far (if any) becomes the first.
         val legacy = c.getSharedPreferences("account", Context.MODE_PRIVATE).getString("email", null)
         val ids = if (legacy != null) listOf("") else emptyList()
