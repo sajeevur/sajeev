@@ -3946,3 +3946,35 @@ Its used 7% of battery!
 ### Claude · 2026-12-10 05:08 UTC
 
 Looking for what could drain the battery. I found three things worth fixing:
+
+---
+
+### Claude · 2026-12-10 05:09 UTC
+
+I couldn't measure the battery use here (no phone or emulator). But I went through the app for anything that keeps running, found three things that waste power, and fixed them. The fixes are pushed to GitHub.
+
+**What I fixed:**
+1. **Loading animation in the background.** If you left Mail while "Refreshing…" was showing, its animation could keep running unseen. It now stops when Mail goes to the background and restarts when you come back. Its moving dots also redrew the popup about 60 times a second; now they redraw only when a dot changes, a few times a second.
+2. **Mail server connection left open.** The connection stayed open after you left the app. It now closes a minute after Mail leaves the screen, once any refresh still running has finished.
+3. **Saved mail rewritten on every check.** Every automatic check, even one that found nothing new, rewrote the whole saved copy of your mail. For 10,000 emails that's several megabytes each time. Now it's only rewritten when something changed.
+
+Android also counts the screen's power against whichever app is on it, so part of that 7% may simply be time spent using Mail. To tell which:
+- Open **Settings → Battery → Mail**. Most phones split the figure into **foreground** (while using it) and **background**.
+- If most of it is foreground, that's mostly the screen.
+- If background is high, tell me the number. Something else is then running when it shouldn't, and I'll keep looking.
+
+You can also save power by setting **Settings → Check for new mail** to **every 30 minutes** or **Manual only**.
+
+Say **Build** for a signed APK. It includes these fixes, the new Settings screen and the "0 accounts" fix.
+
+---
+
+### You · 2026-12-10 05:11 UTC
+
+Build
+
+---
+
+### Claude · 2026-12-10 05:11 UTC
+
+Building version 1.52 now.

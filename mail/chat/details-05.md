@@ -2466,6 +2466,93 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && for i in 1 2 3 4; do git push -q -u origin ccr-0ad41868-k71xph && break; sleep $((2**i)); done; git status -sb | head -1
 ```
 
+Output:
+
+```
+407 messages, 683 steps, 5 detail parts
+## ccr-0ad41868-k71xph...origin/ccr-0ad41868-k71xph
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-10 05:09 UTC
+
+I couldn't measure the battery use here (no phone or emulator). But I went through the app for anything that keeps running, found three things that waste power, and fixed them. The fixes are pushed to GitHub.
+
+**What I fixed:**
+1. **Loading animation in the background.** If you left Mail while "Refreshing…" was showing, its animation could keep running unseen. It now stops when Mail goes to the background and restarts when you come back. Its moving dots also redrew the popup about 60 times a second; now they redraw only when a dot changes, a few times a second.
+2. **Mail server connection left open.** The connection stayed open after you left the app. It now closes a minute after Mail leaves the screen, once any refresh still running has finished.
+3. **Saved mail rewritten on every check.** Every automatic check, even one that found nothing new, rewrote the whole saved copy of your mail. For 10,000 emails that's several megabytes each time. Now it's only rewritten when something changed.
+
+Android also counts the screen's power against whichever app is on it, so part of that 7% may simply be time spent using Mail. To tell which:
+- Open **Settings → Battery → Mail**. Most phones split the figure into **foreground** (while using it) and **background**.
+- If most of it is foreground, that's mostly the screen.
+- If background is high, tell me the number. Something else is then running when it shouldn't, and I'll keep looking.
+
+You can also save power by setting **Settings → Check for new mail** to **every 30 minutes** or **Manual only**.
+
+Say **Build** for a signed APK. It includes these fixes, the new Settings screen and the "0 accounts" fix.
+
+
+---
+
+### You · 2026-12-10 05:11 UTC
+
+Build
+
+<details><summary>🔧 Get the latest GitHub build run number</summary>
+
+```bash
+gh api "repos/sajeevur/sajeev/actions/workflows/mail.yml/runs?per_page=3" --jq '.workflow_runs[] | "\(.run_number) \(.head_sha[0:7]) \(.status) \(.conclusion)"'
+```
+
+Output:
+
+```
+52 a472b92 completed success
+51 57bcda8 completed success
+50 58dff3f completed success
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-10 05:11 UTC
+
+Building version 1.52 now.
+
+<details><summary>🔧 Build, sign and verify the release APK</summary>
+
+```bash
+cd /home/user/sajeev/mail && S=/tmp/claude-0/s/835631861002/scratchpad && cp $S/key/mail.keystore app/release.keystore && (MAIL_SIGNING_PASSWORD=$(cat $S/key/password.txt) GITHUB_RUN_NUMBER=52 timeout 580 gradle clean :app:assembleRelease -q --console=plain -Pkotlin.compiler.execution.strategy=in-process 2>&1 | grep -vE "JAVA_TOOL_OPTIONS|_JAVA_OPTIONS"; echo "build exit: ${PIPESTATUS[0]}"); rm -f app/release.keystore; A=app/build/outputs/apk/release/app-release.apk; $S/sdk/build-tools/34.0.0/apksigner verify --print-certs $A 2>&1 | grep -E "SHA-1|DOES NOT|ERROR"; $S/sdk/build-tools/34.0.0/aapt dump badging $A 2>/dev/null | grep -oE "versionName='[^']+'"; cp $A $S/out/Mail.apk; git -C /home/user/sajeev status --short | head -3
+```
+
+Output:
+
+```
+build exit: 0
+Signer #1 certificate SHA-1 digest: 65c33625fa4dd7e91cba5d398b13e1ca1e2d6300
+versionName='1.52'
+```
+
+</details>
+<details><summary>🔧 Sent you: Mail.apk</summary>
+
+Mail 1.52: full-screen Settings with "Check for new mail", the "0 accounts" fix and the battery fixes. Same key, so it installs over 1.49.
+
+</details>
+<details><summary>🔧 Update the chat log and push</summary>
+
+```bash
+cd /home/user/sajeev && python3 /tmp/claude-0/s/835631861002/scratchpad/tools/chat2md.py /root/.claude/projects/-home-user-sajeev/f9980611-3be7-5afc-bf66-a85d6ba6f286.jsonl mail/CHAT.md && ! grep -rqF -f /tmp/claude-0/s/835631861002/scratchpad/tools/secrets.nonempty mail/CHAT.md mail/chat && ! grep -rqiE "[a-z0-9._%+-]+@gmail\.com" mail/CHAT.md mail/chat && git add mail/CHAT.md mail/chat && git commit -q -m "Mail: update chat log (build 1.52)
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && for i in 1 2 3 4; do git push -q -u origin ccr-0ad41868-k71xph && break; sleep $((2**i)); done; git status -sb | head -1
+```
+
 </details>
 
 ---
