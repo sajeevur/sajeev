@@ -457,6 +457,8 @@ class MainActivity : BaseActivity() {
     }
 
     override fun onPause() { super.onPause(); main.removeCallbacks(autoTick); Mailbox.onUpdated = null }
+    override fun onStop() { super.onStop(); if (::loader.isInitialized) loader.pause() }
+    override fun onStart() { super.onStart(); if (::loader.isInitialized) loader.resume() }
 
     /** A failed refresh, as a modal. Hidden-folder problems get a button to Gmail's label settings. */
     private fun showSyncError(err: String) {

@@ -365,12 +365,15 @@ object Imap {
                 download(f, todo, next, key == "sent", progress)
                 added = todo.size
             }
+            // Nothing new (the usual automatic check): skip rewriting the whole cache file, which for a big
+            // mailbox is megabytes of work every time.
+            val changed = cache.uidValidity != uv || cache.limit != limit || cache.modseq != modseq || cache.mails != next
             cache.uidValidity = uv
             cache.limit = limit
             cache.modseq = modseq
             cache.mails = next
             cache.updated = System.currentTimeMillis()
-            Mailbox.save(c, key)
+            if (changed) Mailbox.save(c, key)
         }
         // Blocked senders: move whatever arrived from them to Trash.
         var auto = 0

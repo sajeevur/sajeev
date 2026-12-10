@@ -113,6 +113,8 @@ class SenderActivity : BaseActivity() {
     }
 
     override fun onResume() { super.onResume(); load() }
+    override fun onStop() { super.onStop(); if (::loader.isInitialized) loader.pause() }
+    override fun onStart() { super.onStart(); if (::loader.isInitialized) loader.resume() }
 
     private fun load() {
         val all = Mailbox.cache(this, folder).mails.values.filter { Mailbox.groupKey(it, byDomain) == key }

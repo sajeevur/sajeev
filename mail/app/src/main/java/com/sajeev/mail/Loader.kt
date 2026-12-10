@@ -106,16 +106,28 @@ class Loader(private val a: BaseActivity, parent: FrameLayout) {
         card.alpha = 0f; card.scaleX = 0.85f; card.scaleY = 0.85f
         card.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(260).setInterpolator(OvershootInterpolator(1.4f))
             .setListener(null).start()
+        startAnims()
+    }
+
+    private var lastDots = -1
+    private fun startAnims() {
+        bob?.cancel(); dots?.cancel()
         bob = ObjectAnimator.ofFloat(envelope, View.TRANSLATION_Y, a.px(4).toFloat(), -a.px(4).toFloat()).apply {
             duration = 700; repeatMode = ValueAnimator.REVERSE; repeatCount = ValueAnimator.INFINITE
             interpolator = AccelerateDecelerateInterpolator(); start()
         }
         dots = ValueAnimator.ofInt(0, 4).apply {
             duration = 1400; repeatCount = ValueAnimator.INFINITE
-            addUpdateListener { title.text = dotted((it.animatedValue as Int).coerceAtMost(3)) }
+            // Only when the number of dots changes: setting the text every frame redraws the card ~60 times a second.
+            addUpdateListener { val n = (it.animatedValue as Int).coerceAtMost(3); if (n != lastDots) { lastDots = n; title.text = dotted(n) } }
             start()
         }
     }
+
+    /** The screen went to the background: stop the animations (they would keep the phone busy unseen). */
+    fun pause() { bob?.cancel(); dots?.cancel() }
+    /** Back on screen: start them again if the popup is up. */
+    fun resume() { if (showing) startAnims() }
 
     fun hide() {
         card.removeCallbacks(showLater)

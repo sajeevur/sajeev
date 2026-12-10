@@ -273,6 +273,11 @@ open class BaseActivity : Activity() {
 
     override fun onPause() { super.onPause(); Hand.save(this) }
 
+    // Mail off the screen for a minute: close the connection to the mail server, so nothing stays open in the
+    // background. Queued behind any work still running, so a refresh in progress finishes first.
+    override fun onStart() { super.onStart(); visible++; main.removeCallbacks(closeIdle) }
+    override fun onStop() { super.onStop(); visible--; if (visible <= 0) { main.removeCallbacks(closeIdle); main.postDelayed(closeIdle, 60_000) } }
+
     override fun onResume() {
         super.onResume()
         pendingNote?.let { if (note == null) { pendingNote = null; toast(it) } }
@@ -453,6 +458,8 @@ open class BaseActivity : Activity() {
 
         /** One worker thread: IMAP calls run in order and share one connection. */
         val worker = Executors.newSingleThreadExecutor()
+        private var visible = 0
+        private val closeIdle = Runnable { worker.execute { if (visible <= 0) Imap.disconnect() } }
         /** Opening an email / attachment runs here, so it doesn't wait behind a long refresh on [worker]. */
         val reader = Executors.newSingleThreadExecutor()
         val main = Handler(Looper.getMainLooper())
