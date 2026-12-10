@@ -3705,3 +3705,36 @@ The GitHub build passed (run 47), so this APK will be version 1.47. Building it 
 ### Claude · 2026-12-10 03:38 UTC
 
 Updating the chat log on GitHub:
+
+---
+
+### Claude · 2026-12-10 03:38 UTC
+
+Mail 1.47 is attached above. It's signed with the same key as 1.44, so it installs over it and keeps your accounts. The GitHub build of the same code passed, and the chat log on GitHub is updated.
+
+**New since 1.44:**
+- **Other email** now opens its own setup screen instead of Google sign-in. It finds the servers and ports automatically, and you can also type in any server and port yourself.
+- The security fixes to account setup from the review.
+- The error-handling changes:
+  - messages in plain words;
+  - one automatic retry when the connection drops;
+  - the list stays right when a bulk action stops partway;
+  - after a crash, details you can copy.
+
+The screens and the automatic retry couldn't be tested here, so these are worth trying on the phone:
+- add a non-Gmail account;
+- turn on airplane mode during a refresh;
+- delete an email on another device, then open it on the phone.
+
+---
+
+### You · 2026-12-10 03:43 UTC
+
+[screenshot]
+Still this is not changed to modal or popup !
+
+---
+
+### Claude · 2026-12-10 03:44 UTC
+
+The circled spinner is the pull-down refresh spinner. Both pull-down and ⟳ will now show the dimmed loading popup instead. Making that change now.
