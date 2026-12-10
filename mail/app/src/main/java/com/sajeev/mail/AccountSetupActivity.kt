@@ -13,6 +13,7 @@ import android.text.InputType
 import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
+import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
@@ -81,6 +82,8 @@ class AccountSetupActivity : BaseActivity() {
     private var filledFor = ""
     /** Settings found (or saved) for the address: its provider name and app-password details carry over. */
     private var found: Server? = null
+    /** Password boxes showing what's typed: while any does, the screen can't be captured (screenshots, recent apps). */
+    private var shownPasswords = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -227,6 +230,9 @@ class AccountSetupActivity : BaseActivity() {
             setPadding(px(12), px(12), px(12), px(12)); background = ripple(true); contentDescription = "Show password"
             setOnClickListener {
                 shown = !shown
+                shownPasswords += if (shown) 1 else -1
+                if (shownPasswords > 0) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
                 val at = f.selectionEnd
                 f.inputType = InputType.TYPE_CLASS_TEXT or
                     if (shown) InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD else InputType.TYPE_TEXT_VARIATION_PASSWORD
@@ -544,6 +550,14 @@ class AccountSetupActivity : BaseActivity() {
                     (r.mx?.let { "\n\nMail for $d is handled by $it, which may help you find them." } ?: ""))
             }
             is Setup.Result.Unsupported -> showError(r.why)
+            is Setup.Result.Confirm -> popup(R.drawable.ic_dns, "Sign in with ${r.provider}?",
+                "Mail for $d seems to be handled by ${r.provider}. Mail will sign in at ${r.host} with your password.\n\n" +
+                    "Continue if ${r.provider} is your email provider. If you're not sure, set up the account with the server " +
+                    "settings from your provider instead.")
+                .secondary("Set up manually") { setManual(true, open = true) }
+                .primary("Continue") {
+                    start({ step, live -> Setup.signIn(r.plan, e, p, step, live, confirmed = true) }) { handle(it, e, p, sp) }
+                }.show()
             Setup.Result.UseGoogle -> googleNote(false)
             is Setup.Result.Failed -> {
                 val s = r.server

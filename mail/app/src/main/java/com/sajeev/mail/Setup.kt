@@ -24,6 +24,12 @@ object Setup {
          */
         class NotFound(val guess: Server, val error: Throwable?, val where: Endpoint?, val mx: String?) : Result()
         class Unsupported(val why: String) : Result()
+        /**
+         * The next server to try was found only through the domain's mail server records (MX), and belongs to
+         * another company: [provider], at [host]. A hostile network can fake those records, so the password goes
+         * there only once the user agrees ([signIn] again with confirmed).
+         */
+        class Confirm(val plan: Discover.Plan, val provider: String, val host: String) : Result()
         /** Mail for the domain is at Google, and the password isn't an app password. */
         object UseGoogle : Result()
         /** Settings typed in by hand didn't work on the incoming server. */
@@ -37,9 +43,14 @@ object Setup {
 
     private fun online(c: Context) = runCatching { c.getSystemService(ConnectivityManager::class.java)?.activeNetwork != null }.getOrDefault(true)
 
-    /** Looks like a server name (or an IPv4 address). */
-    fun validHost(h: String) = h.length <= 253 &&
-        (Regex("([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z][a-z0-9-]*[a-z0-9]").matches(h) || Regex("(\\d{1,3}\\.){3}\\d{1,3}").matches(h))
+    /** A server name (letters, digits and hyphens, with dots), not an IP address. */
+    fun validName(h: String) = h.length <= 253 && Regex("([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z][a-z0-9-]*[a-z0-9]").matches(h)
+
+    /** A server name, or an IPv4 address (settings typed in by hand). */
+    fun validHost(h: String) = validName(h) || Regex("(\\d{1,3}\\.){3}\\d{1,3}").matches(h)
+
+    /** The domain of [email] the way DNS and servers write it ("почта.рф" → "xn--80a1acny.xn--p1ai"). */
+    fun asciiDomain(email: String) = Providers.domain(email).let { d -> runCatching { java.net.IDN.toASCII(d).lowercase() }.getOrDefault(d) }
 
     /** Finds the servers for [email] and signs in to them. */
     fun auto(c: Context, email: String, pass: String, step: (String) -> Unit, live: () -> Boolean): Result {
@@ -50,11 +61,16 @@ object Setup {
         return signIn(plan, email, pass, step, live)
     }
 
-    /** Signs in on the servers [plan] lists, best first (testable without a phone). */
-    fun signIn(plan: Discover.Plan, email: String, pass: String, step: (String) -> Unit, live: () -> Boolean): Result {
-        val domain = Providers.domain(email); val local = email.substringBeforeLast('@')
+    /**
+     * Signs in on the servers [plan] lists, best first (testable without a phone). [confirmed]: the user agreed to
+     * the servers the domain's mail records point to ([Result.Confirm]).
+     */
+    fun signIn(plan: Discover.Plan, email: String, pass: String, step: (String) -> Unit, live: () -> Boolean, confirmed: Boolean = false): Result {
+        val domain = Providers.domain(email); val ascii = asciiDomain(email); val local = email.substringBeforeLast('@')
         plan.unsupported?.let { return Result.Unsupported(it) }
         if (plan.google && !googleAppPassword(pass)) return Result.UseGoogle
+        // Found only through DNS (which a hostile network can fake) and outside the domain: not without a yes.
+        fun needsYes(e: Endpoint) = !confirmed && e.source == Endpoint.Source.MX && e.host != ascii && !e.host.endsWith(".$ascii")
 
         // Which servers answer at all, all at once (a few seconds): the others are skipped, not waited on.
         step("Checking servers for $domain…")
@@ -73,10 +89,12 @@ object Setup {
         for (e in plan.imap) {
             if (down(e)) continue
             if (!live()) return Result.Cancelled
+            if (needsYes(e)) return Result.Confirm(plan, plan.mxName ?: plan.name, e.host)
             step("Signing in to ${e.host}…")
             // A guessed server may want just the name before @ as the username.
             val users = listOfNotNull(e.user ?: email, if (e.user == null && !e.sure && local != email) local else null).distinct()
             for (u in users) {
+                if (!live()) return Result.Cancelled
                 try { Imap.testImap(server(plan, e, u, e, u, email), u, pass, connectMs = 12000); inOk = e; inUser = u; break }
                 catch (x: AuthenticationFailedException) { if (refused == null) refused = e to x }
                 catch (x: Exception) { failed(e, x); break }
@@ -94,10 +112,12 @@ object Setup {
         }
 
         // Outgoing: the provider's, then the same host as incoming and the usual names, on both usual ports.
+        // Servers named after the incoming one count as found the same way.
         val smtp = (plan.smtp.flatMap { listOf(it, Discover.otherSmtpPort(it)) } +
-            listOf(Endpoint(found.host, 465, true), Endpoint(found.host, 587, false)) +
-            found.host.takeIf { it.startsWith("imap.") }?.let { h -> h.replaceFirst("imap.", "smtp.").let { listOf(Endpoint(it, 465, true), Endpoint(it, 587, false)) } }.orEmpty()
-            ).distinctBy { it.key }
+            listOf(Endpoint(found.host, 465, true, source = found.source), Endpoint(found.host, 587, false, source = found.source)) +
+            found.host.takeIf { it.startsWith("imap.") }?.let { h -> h.replaceFirst("imap.", "smtp.").let {
+                listOf(Endpoint(it, 465, true, source = found.source), Endpoint(it, 587, false, source = found.source)) } }.orEmpty()
+            ).filterNot { needsYes(it) }.distinctBy { it.key }
         reach += Discover.reachable(smtp.filter { it.key !in reach })
         var outOk: Endpoint? = null; var outUser = inUser
         // If none works, the most telling failure is shown with its own server: a refused sign-in beats the rest.
@@ -107,13 +127,14 @@ object Setup {
             if (!live()) return Result.Cancelled
             step("Checking outgoing server ${e.host}…")
             for (u in listOf(e.user ?: inUser, email).distinct()) {
+                if (!live()) return Result.Cancelled
                 try { Imap.testSmtp(server(plan, found, inUser, e, u, email), u, pass, connectMs = 12000); outOk = e; outUser = u; break }
                 catch (x: AuthenticationFailedException) { if (outFail?.second !is AuthenticationFailedException) outFail = e to x }
                 catch (x: Exception) { if (outFail == null) outFail = e to x; break }
             }
             if (outOk != null) break
         }
-        val out = outOk ?: outFail?.first ?: smtp.firstOrNull { it.sure } ?: smtp.first()
+        val out = outOk ?: outFail?.first ?: smtp.firstOrNull { it.sure } ?: smtp.firstOrNull() ?: Endpoint(found.host, 465, true, source = found.source)
         val s = server(plan, found, inUser, out, if (outOk != null) outUser else inUser, email)
         if (outOk == null) return Result.SendFailed(s, outFail?.second ?: reach[out.key] ?: MessagingException("No outgoing server answered"))
         return Result.Ok(s)

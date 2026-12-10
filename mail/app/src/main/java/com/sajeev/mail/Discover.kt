@@ -17,11 +17,28 @@ import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 
 /**
- * One way to reach a mail server: host, port, SSL/TLS ([ssl]) or STARTTLS, and the sign-in name (null: the email
- * address). [sure]: it comes from the provider itself, Mozilla's list or a known host, not from a guess.
+ * One way to reach a mail server: host, port, SSL/TLS ([ssl]) or STARTTLS, the sign-in name (null: the email
+ * address), and where it was found ([source]).
  */
-data class Endpoint(val host: String, val port: Int, val ssl: Boolean, val user: String? = null, val sure: Boolean = false) {
+data class Endpoint(val host: String, val port: Int, val ssl: Boolean, val user: String? = null, val source: Source = Source.GUESS) {
+    enum class Source {
+        /** A provider Mail knows by the address (Yahoo, iCloud…). */
+        KNOWN,
+        /** The provider's own settings file, or Mozilla's list for the domain (both over checked HTTPS). */
+        CONFIG,
+        /**
+         * Only the domain's mail server records (MX) point there. DNS can be faked by a hostile network, so
+         * a server outside the domain found this way is used only once you've agreed ([Setup.Result.Confirm]).
+         */
+        MX,
+        /** RFC 6186 records naming a server inside the domain. */
+        SRV,
+        /** The usual names inside the domain. */
+        GUESS,
+    }
     val key get() = "$host:$port"
+    /** Not a guess. */
+    val sure get() = source != Source.GUESS
 }
 
 /**
@@ -48,8 +65,8 @@ object ConfigXml {
             }.parse(org.xml.sax.InputSource(java.io.StringReader(xml)))
         }.getOrNull() ?: return null
         val provider = doc.getElementsByTagName("emailProvider").item(0) as? Element ?: return null
-        val local = email.substringBeforeLast('@'); val domain = Providers.domain(email)
-        fun fill(v: String) = v.replace("%EMAILADDRESS%", email).replace("%EMAILLOCALPART%", local).replace("%EMAILDOMAIN%", domain)
+        val local = email.substringBeforeLast('@'); val domain = Providers.domain(email); val ascii = Setup.asciiDomain(email)
+        fun fill(v: String, d: String = domain) = v.replace("%EMAILADDRESS%", email).replace("%EMAILLOCALPART%", local).replace("%EMAILDOMAIN%", d)
         fun kids(e: Element, tag: String) = (0 until e.childNodes.length).map { e.childNodes.item(it) }
             .filterIsInstance<Element>().filter { it.tagName.equals(tag, true) }
         fun text(e: Element, tag: String) = kids(e, tag).firstOrNull()?.textContent?.trim()?.takeIf { it.isNotEmpty() }
@@ -58,14 +75,15 @@ object ConfigXml {
             val t = s.getAttribute("type").lowercase()
             if (t == "pop3") pop = true
             if (t != type) return@mapNotNull null
-            val host = text(s, "hostname")?.let(::fill)?.lowercase()?.takeIf { Setup.validHost(it) } ?: return@mapNotNull null
+            // A server name only (no IP address: a settings file has no business pointing into your own network).
+            val host = text(s, "hostname")?.let { fill(it, ascii) }?.lowercase()?.trimEnd('.')?.takeIf { Setup.validName(it) } ?: return@mapNotNull null
             val port = text(s, "port")?.toIntOrNull()?.takeIf { it in 1..65535 } ?: return@mapNotNull null
             val ssl = when (text(s, "socketType")?.uppercase()) { "SSL", "TLS" -> true; "STARTTLS" -> false; else -> return@mapNotNull null }
             val auth = kids(s, "authentication").map { it.textContent.trim().lowercase() }
             if (auth.isNotEmpty() && auth.none { it in setOf("password-cleartext", "password-encrypted", "plain", "secure") }) {
                 noPassword = true; return@mapNotNull null   // OAuth only, a client certificate, or no sign-in (an ISP relay)
             }
-            Endpoint(host, port, ssl, text(s, "username")?.let(::fill)?.takeIf { it.isNotBlank() && it != email }, sure = true)
+            Endpoint(host, port, ssl, text(s, "username")?.let(::fill)?.takeIf { it.isNotBlank() && it != email }, Endpoint.Source.CONFIG)
         }
         val imap = servers("incomingServer", "imap")
         val smtp = servers("outgoingServer", "smtp")
@@ -138,7 +156,7 @@ object DnsMessage {
             if (t == type && type == SRV) out += Record(u16(data), u16(data + 2), u16(data + 4), name(data + 6).first)
             pos = data + len
         }
-        out.filter { it.target.isNotEmpty() && it.target != "." }.sortedWith(compareBy<Record> { it.priority }.thenByDescending { it.weight })
+        out.filter { Setup.validName(it.target) }.sortedWith(compareBy<Record> { it.priority }.thenByDescending { it.weight })
     }.getOrDefault(emptyList())
 }
 
@@ -172,6 +190,7 @@ object Dns {
             val q = DnsMessage.query(id, name, type)
             val r = runCatching {
                 DatagramSocket().use { s ->
+                    s.connect(server, 53)   // only answers from the server asked count
                     s.soTimeout = (timeoutMs / 2).toInt()
                     s.send(DatagramPacket(q, q.size, server, 53))
                     val buf = ByteArray(4096); val p = DatagramPacket(buf, buf.size)
@@ -208,28 +227,30 @@ object Discover {
         val google: Boolean = false,
         /** The domain's main mail server (MX), for messages. */
         val mx: String? = null,
+        /** Who the mail server records say handles the mail ("Zoho Mail"), when servers came from them. */
+        val mxName: String? = null,
     )
 
     private val pool = Executors.newCachedThreadPool { r -> Thread(r, "discover").apply { isDaemon = true } }
 
-    private fun ep(s: Server, imap: Boolean) =
-        if (imap) Endpoint(s.imapHost, s.imapPort, s.imapSsl, s.imapUser, true) else Endpoint(s.smtpHost, s.smtpPort, s.smtpSsl, s.smtpUser, true)
+    private fun ep(s: Server, imap: Boolean, source: Endpoint.Source) =
+        if (imap) Endpoint(s.imapHost, s.imapPort, s.imapSsl, s.imapUser, source) else Endpoint(s.smtpHost, s.smtpPort, s.smtpSsl, s.smtpUser, source)
 
     /** The other usual outgoing port on the same host (465 SSL/TLS ↔ 587 STARTTLS): some networks block one. */
-    fun otherSmtpPort(e: Endpoint) = if (e.ssl) Endpoint(e.host, 587, false, e.user) else Endpoint(e.host, 465, true, e.user)
+    fun otherSmtpPort(e: Endpoint) = if (e.ssl) e.copy(port = 587, ssl = false) else e.copy(port = 465, ssl = true)
 
     /** Fetches a settings file (replaceable for tests). */
     @Volatile var fetcher: (String) -> String? = ::fetch
 
     /** [dns] looks up records (the phone's resolver: [Dns.lookup]). */
     fun plan(email: String, dns: (String, Int) -> List<DnsMessage.Record>): Plan {
-        // An international domain ("почта.рф") in the form DNS and servers use ("xn--80a1acny.xn--p1ai").
-        val domain = Providers.domain(email).let { d -> runCatching { java.net.IDN.toASCII(d).lowercase() }.getOrDefault(d) }
+        val domain = Setup.asciiDomain(email)
         Providers.unsupported(email)?.let { return Plan(domain, emptyList(), emptyList(), unsupported = it) }
         Providers.known(email)?.let { k ->
-            val smtp = ep(k, false)
-            return Plan(k.name, listOf(ep(k, true)), listOf(smtp, otherSmtpPort(smtp)), info = k, google = k.gmail)
+            val smtp = ep(k, false, Endpoint.Source.KNOWN)
+            return Plan(k.name, listOf(ep(k, true, Endpoint.Source.KNOWN)), listOf(smtp, otherSmtpPort(smtp)), info = k, google = k.gmail)
         }
+        if (!Setup.validName(domain)) return Plan(domain, emptyList(), emptyList())
 
         fun <T> start(f: () -> T): Future<T?> = pool.submit<T?> { runCatching(f).getOrNull() }
         val get = fetcher
@@ -244,39 +265,43 @@ object Discover {
         fun <T> Future<T?>.result(): T? = runCatching { get((deadline - System.currentTimeMillis()).coerceAtLeast(1), TimeUnit.MILLISECONDS) }.getOrNull()
 
         val imap = mutableListOf<Endpoint>(); val smtp = mutableListOf<Endpoint>()
-        var name: String? = null; var info: Server? = null; var why: String? = null
-        fun add(p: ConfigXml.Parsed?) {
+        var name: String? = null; var info: Server? = null; var why: String? = null; var mxName: String? = null
+        fun add(p: ConfigXml.Parsed?, source: Endpoint.Source = Endpoint.Source.CONFIG) {
             if (p == null) return
             if (p.imap.isEmpty()) { if (why == null) why = p.unsupported; return }
             if (name == null) name = p.name
-            imap += p.imap; smtp += p.smtp
+            imap += p.imap.map { it.copy(source = source) }; smtp += p.smtp.map { it.copy(source = source) }
         }
 
-        // The domain's mail servers say the most about where the mailbox really is.
+        // The domain's mail servers say the most about where the mailbox really is. The best one (lowest
+        // priority number) that means something decides: a backup server mustn't override it.
         val mx = mxs.result().orEmpty().take(3)
-        for (h in mx) when (val m = fromMx(h, domain)) {
-            is MxMatch.Unsupported -> return Plan(domain, emptyList(), emptyList(), unsupported = m.why, mx = h)
-            is MxMatch.Google -> return Plan("Gmail", listOf(ep(Providers.GMAIL, true)), listOf(ep(Providers.GMAIL, false)),
-                info = Providers.GMAIL, google = true, mx = h)
+        val match = mx.firstNotNullOfOrNull { h -> fromMx(h, domain)?.let { h to it } }
+        when (val m = match?.second) {
+            is MxMatch.Unsupported -> return Plan(domain, emptyList(), emptyList(), unsupported = m.why, mx = match.first)
+            is MxMatch.Google -> return Plan("Gmail", listOf(ep(Providers.GMAIL, true, Endpoint.Source.MX)),
+                listOf(ep(Providers.GMAIL, false, Endpoint.Source.MX)), info = Providers.GMAIL, google = true, mx = match.first, mxName = "Google Workspace")
             else -> {}
         }
         listOf(own1, own2, mozilla).forEach { f -> add(f.result()?.let { ConfigXml.parse(it, email) }) }
-        mx.firstNotNullOfOrNull { fromMx(it, domain) as? MxMatch.Host }?.let { m ->
+        (match?.second as? MxMatch.Host)?.let { m ->
             if (name == null) name = m.server.name
             info = info ?: m.server
-            imap += ep(m.server, true); smtp += ep(m.server, false)
-            m.extra?.let { imap += ep(it, true); smtp += ep(it, false) }
+            mxName = m.server.name
+            imap += ep(m.server, true, Endpoint.Source.MX); smtp += ep(m.server, false, Endpoint.Source.MX)
+            m.extra?.let { imap += ep(it, true, Endpoint.Source.MX); smtp += ep(it, false, Endpoint.Source.MX) }
         }
         // Mail handled by some other company's servers: Mozilla's list may know that company.
         if (imap.isEmpty()) mx.firstOrNull()?.let { baseDomain(it) }?.takeIf { it != domain }?.let { base ->
-            add(runCatching { get(ISPDB + base) }.getOrNull()?.let { ConfigXml.parse(it, email) })
+            val p = runCatching { get(ISPDB + base) }.getOrNull()?.let { ConfigXml.parse(it, email) }
+            if (p != null && p.imap.isNotEmpty()) mxName = p.name ?: base
+            add(p, Endpoint.Source.MX)
         }
-        // RFC 6186 records, only for servers inside the domain itself (or its mail host's company): a record
-        // pointing anywhere else could be a trick to collect passwords.
-        val trusted = listOfNotNull(domain, mx.firstOrNull()?.let { baseDomain(it) })
-        fun inside(h: String) = trusted.any { h == it || h.endsWith(".$it") }
+        // RFC 6186 records, only for servers inside the domain itself: a record pointing anywhere else could be
+        // a faked answer meant to collect passwords.
+        fun inside(h: String) = h == domain || h.endsWith(".$domain")
         for ((s, f) in srv) for (r in f.result().orEmpty().take(2)) if (inside(r.target) && r.port in 1..65535) {
-            val e = Endpoint(r.target, r.port, s == "_imaps" || s == "_submissions", sure = true)
+            val e = Endpoint(r.target, r.port, s == "_imaps" || s == "_submissions", source = Endpoint.Source.SRV)
             if (s.startsWith("_imap")) imap += e else smtp += e
         }
         if (imap.isEmpty() && why != null) return Plan(name ?: domain, emptyList(), emptyList(), unsupported = why, mx = mx.firstOrNull())
@@ -285,7 +310,7 @@ object Discover {
         for (h in listOf("imap.$domain", "mail.$domain", domain)) imap += Endpoint(h, 143, false)
         for (h in listOf("smtp.$domain", "mail.$domain", domain)) smtp += Endpoint(h, 465, true)
         for (h in listOf("smtp.$domain", "mail.$domain", domain)) smtp += Endpoint(h, 587, false)
-        return Plan(name ?: domain, imap.distinctBy { it.key }, smtp.distinctBy { it.key }, info, mx = mx.firstOrNull())
+        return Plan(name ?: domain, imap.distinctBy { it.key }, smtp.distinctBy { it.key }, info, mx = mx.firstOrNull(), mxName = mxName)
     }
 
     /**
@@ -315,9 +340,14 @@ object Discover {
         conn.setRequestProperty("Accept", "application/xml, text/xml")
         try {
             if (conn.responseCode != HttpURLConnection.HTTP_OK || conn.url.protocol != "https") return null
+            val until = System.currentTimeMillis() + 15_000   // a server sending a byte at a time can't hold this up
             conn.inputStream.use { s ->
                 val out = java.io.ByteArrayOutputStream(); val buf = ByteArray(8192)
-                while (true) { val n = s.read(buf); if (n < 0) break; out.write(buf, 0, n); if (out.size() > 300_000) return null }
+                while (true) {
+                    val n = s.read(buf); if (n < 0) break
+                    out.write(buf, 0, n)
+                    if (out.size() > 300_000 || System.currentTimeMillis() > until) return null
+                }
                 out.toString("UTF-8")
             }
         } finally { conn.disconnect() }
@@ -346,7 +376,7 @@ object Discover {
         fun forwarded(by: String) = MxMatch.Unsupported("Mail for $domain is only forwarded by $by to another mailbox; there's no mailbox here to sign in to. " +
             "Add the account it's forwarded to instead.")
         val zoho = Regex("(?:^|\\.)zoho\\.(com|eu|in|com\\.au|jp|com\\.cn|sa)$").find(host)?.groupValues?.get(1)
-        val ionos = Regex("(?:^|\\.)ionos\\.([a-z.]+)$").find(host)?.groupValues?.get(1)
+        val ionos = Regex("(?:^|\\.)ionos\\.(de|com|co\\.uk|es|fr|it|mx)$").find(host)?.groupValues?.get(1)
         return when {
             ends("google.com") || ends("googlemail.com") -> MxMatch.Google
             ends("outlook.com") || ends("hotmail.com") || ends("outlook.de") || ends("office365.us") ->
