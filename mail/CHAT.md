@@ -3802,3 +3802,23 @@ Should I make option 2: no tile, with a white front envelope in light mode?
 Option 2
 
 How can add this GitHub project to my
+
+---
+
+### Claude · 2026-12-10 04:57 UTC
+
+I made option 2 and pushed it to GitHub. The header logo no longer has the white tile behind it:
+- **Dark mode:** the logo shows exactly as it is.
+- **Light mode:** the front envelope is white with a blue fold, so it stands out on the blue bar.
+
+I also made the logo a little smaller (36 instead of 40) and moved it slightly further from "Mail", so it lines up better without the tile. The app builds. The preview above is a mock-up of the two header bars, not a screenshot from the app.
+
+Your second question was cut off after "How can add this GitHub project to my…". What did you want to add it to? For example, a Claude project, your own GitHub account, or Android Studio on your computer?
+
+Say **Build** for a signed APK.
+
+---
+
+### You · 2026-12-10 04:58 UTC
+
+How can add or refer this GitHub project to another person's chat
