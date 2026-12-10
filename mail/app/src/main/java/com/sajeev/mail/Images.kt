@@ -22,19 +22,23 @@ object Images {
 
     /**
      * [cids]: inline images from the email itself (Content-ID -> data URI). [remote]: download http(s) images
-     * (background thread only) or drop them.
+     * (background thread only) or drop them. [counts], if given, gets how many web images loaded and how many
+     * couldn't.
      */
-    fun inline(html: String, cids: Map<String, String>, remote: Boolean): String {
+    fun inline(html: String, cids: Map<String, String>, remote: Boolean, counts: IntArray? = null): String {
         val tags = imgTag.findAll(html).map { it.value }.toList()
         if (tags.isEmpty()) return html
         val got: Map<String, String?> = if (!remote) emptyMap() else {
             val urls = tags.mapNotNull { srcOf(it) }.filter { it.startsWith("http", true) }.distinct().take(60)
             val pool = Executors.newFixedThreadPool(6)
+            // At most this much in all, so a heavy email can't use up the phone's memory.
+            val budget = java.util.concurrent.atomic.AtomicLong(15_000_000)
             try {
-                val jobs = urls.associateWith { u -> pool.submit(Callable { fetch(u) }) }
+                val jobs = urls.associateWith { u -> pool.submit(Callable { fetch(u, budget) }) }
                 jobs.mapValues { (_, f) -> runCatching { f.get(20, TimeUnit.SECONDS) }.getOrNull() }
             } finally { pool.shutdownNow() }
         }
+        counts?.let { it[0] = got.values.count { v -> v != null }; it[1] = got.values.count { v -> v == null } }
         return imgTag.replace(html) { m ->
             val src = srcOf(m.value) ?: return@replace ""
             val data = when {
@@ -60,7 +64,7 @@ object Images {
         }
     }.getOrDefault(false)
 
-    private fun fetch(url: String): String? = runCatching {
+    private fun fetch(url: String, budget: java.util.concurrent.atomic.AtomicLong): String? = runCatching {
         // Follow redirects by hand (at most 4), checking every hop.
         var u = URL(url)
         lateinit var con: HttpURLConnection
@@ -86,7 +90,8 @@ object Images {
                 while (true) { val n = inp.read(buf); if (n < 0) break; total += n; if (total > 5_000_000) return@runCatching null; out.write(buf, 0, n) }
                 out.toByteArray()
             }
-            if (bytes.isEmpty()) null else "data:$type;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
+            if (bytes.isEmpty() || budget.addAndGet(-bytes.size.toLong()) < 0) null
+            else "data:$type;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
         } finally { con.disconnect() }
     }.getOrNull()
 }

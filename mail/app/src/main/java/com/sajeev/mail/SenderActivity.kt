@@ -94,7 +94,7 @@ class SenderActivity : BaseActivity() {
         }, { e ->
             refreshing = false; swipe.isRefreshing = false; loader.hide()
             if (quietRun) return@bg
-            if (e is GoogleAuth.NeedsConsent) askGoogle(e) { refreshSender() } else toast(Imap.explain(e))
+            if (e is GoogleAuth.NeedsConsent) askGoogle(e) { refreshSender() } else showError(Imap.explain(e))
         }) { (newMail, older) ->
             refreshing = false; swipe.isRefreshing = false; loader.hide()
             Mailbox.setSenderFetched(this, folder, key)

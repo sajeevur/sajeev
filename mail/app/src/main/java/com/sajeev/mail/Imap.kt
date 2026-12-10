@@ -55,6 +55,20 @@ object Imap {
     /** Signing in worked for reading (IMAP) but not for sending (SMTP): the outgoing server or its port is wrong. */
     class OutgoingFailed(cause: Exception) : MessagingException(cause.message ?: "Outgoing server failed", cause)
 
+    /** A problem Mail itself describes in plain words: shown exactly as written. */
+    open class Problem(msg: String) : MessagingException(msg)
+
+    /** The email isn't in the folder anymore. */
+    class Gone : Problem("This email isn't in this folder anymore. It may have been deleted or moved on another device.")
+
+    /** The account's saved password can't be decrypted on this phone anymore: it has to be entered again. */
+    class PasswordUnreadable : AuthenticationFailedException("The saved password can't be read anymore")
+
+    /** A bulk action stopped part-way: [done] of [total] emails were handled before [cause]. */
+    class Partial(val done: Int, val total: Int, cause: Exception) : MessagingException(cause.message, cause)
+
+    private fun signedOut() = Problem("This account isn't signed in anymore. Sign in again.")
+
     /** Signs in to [server]'s incoming (IMAP) server once, to check it and the sign-in. */
     fun testImap(server: Server, user: String, pass: String, oauth: Boolean = false, connectMs: Int = 20000) {
         Session.getInstance(props(server, oauth, connectMs, 20000)).getStore(imapProtocol(server))
@@ -88,11 +102,11 @@ object Imap {
      * (retrying once with a new one) or the account's password (the outgoing server's own sign-in, if it has one).
      */
     private fun <T : Service> login(c: Context, imap: Boolean, make: (Session, Server) -> T): T {
-        val email = Account.email(c) ?: throw MessagingException("Not signed in")
+        val email = Account.email(c) ?: throw signedOut()
         val s = Account.server(c)
         val host = if (imap) s.imapHost else s.smtpHost; val port = if (imap) s.imapPort else s.smtpPort
         if (!Account.google(c)) {
-            val pass = Account.password(c) ?: throw MessagingException("Not signed in")
+            val pass = Account.password(c) ?: throw PasswordUnreadable()
             val user = (if (imap) s.imapUser else s.smtpUser)?.ifBlank { null } ?: email
             val p = if (imap) pass else Account.smtpPassword(c) ?: pass
             return make(Session.getInstance(props(s)), s).also { it.connect(host, port, user, p) }
@@ -107,7 +121,7 @@ object Imap {
     }
 
     private fun store(c: Context): Store {
-        val email = Account.email(c) ?: throw MessagingException("Not signed in")
+        val email = Account.email(c) ?: throw signedOut()
         val seen = synchronized(lock) { store.takeIf { storeUser == email } }
         // isConnected asks the server (NOOP), so it runs outside the lock.
         if (seen != null && seen.isConnected) return seen
@@ -160,8 +174,8 @@ object Imap {
 
     private fun folderName(c: Context, s: Store, key: String): String = findFolder(s, key) ?: run {
         val label = when (key) { "spam" -> "Spam"; "sent" -> "Sent Mail"; "trash" -> "Trash"; "archive" -> "Archive"; else -> "All Mail" }
-        if (!Account.gmail(c)) throw MessagingException("Couldn't find the $label folder in this account.")
-        throw MessagingException("Gmail is hiding $label from this app. In Gmail on the web: Settings → " +
+        if (!Account.gmail(c)) throw Problem("Couldn't find the $label folder in this account.")
+        throw Problem("Gmail is hiding $label from this app. In Gmail on the web: Settings → " +
             "See all settings → Labels → tick \"Show in IMAP\" for $label.")
     }
 
@@ -187,19 +201,59 @@ object Imap {
      * [block]; -1 if not available).
      */
     private fun <T> withFolder(c: Context, key: String, mode: Int, condstore: Boolean, block: (IMAPFolder, Long) -> T): T {
+        val account = Accounts.active(c)
         fun open(): IMAPFolder = folder(c, key).also { f ->
             val cs = condstore && (f.store as com.sun.mail.imap.IMAPStore).hasCapability("CONDSTORE")
             if (cs) f.open(mode, com.sun.mail.imap.ResyncData.CONDSTORE) else f.open(mode)
         }
-        val f = try { open() } catch (e: Exception) {
-            if (e is AuthenticationFailedException || e is GoogleAuth.NeedsConsent ||
-                e is com.google.android.gms.common.api.ApiException) throw e
-            disconnect(); open()
+        fun attempt(): T {
+            val f = try { open() } catch (e: Exception) {
+                if (e is AuthenticationFailedException || e is GoogleAuth.NeedsConsent ||
+                    e is com.google.android.gms.common.api.ApiException) throw e
+                disconnect(); open()
+            }
+            try {
+                val ms = if (condstore) runCatching { f.highestModSeq }.getOrDefault(-1L) else -1L
+                return block(f, if (ms > 0 && ms != Long.MAX_VALUE) ms else -1L)
+            } finally { runCatching { if (f.isOpen) f.close(false) } }
         }
-        try {
-            val ms = if (condstore) runCatching { f.highestModSeq }.getOrDefault(-1L) else -1L
-            return block(f, if (ms > 0 && ms != Long.MAX_VALUE) ms else -1L)
-        } finally { runCatching { if (f.isOpen) f.close(false) } }
+        return try { attempt() } catch (e: Exception) {
+            // The connection broke part-way (the phone switched networks, the server hung up): once more on a new
+            // one. Every action here can safely run again (what's already done is skipped). Never after an account
+            // switch: it would run on the other account.
+            if (!dropped(e) || BaseActivity.switching || Accounts.active(c) != account) throw e
+            attempt()
+        }
+    }
+
+    /**
+     * The connection broke part-way: not a slow, missing or refusing server, not a sign-in problem. Worth one
+     * more try on a new connection.
+     */
+    fun dropped(e: Throwable): Boolean {
+        val chain = generateSequence(e) { x -> x.cause?.takeIf { it !== x } }.take(10).toList()
+        if (chain.any { it is java.net.SocketTimeoutException || it is java.net.ConnectException || it is java.net.UnknownHostException ||
+                it is java.net.NoRouteToHostException || it is AuthenticationFailedException }) return false
+        val broke = Regex("(?i)connection (reset|abort|closed|dropped)|broken pipe|software caused|closed by peer|not connected|closed folder|folder is closed")
+        return chain.any {
+            it is FolderClosedException || it is StoreClosedException || it is com.sun.mail.iap.ConnectionException ||
+                it is java.io.EOFException || (it is java.net.SocketException && !noNetwork(it)) ||
+                ((it is javax.net.ssl.SSLException || it is IllegalStateException || it is java.io.IOException) && broke.containsMatchIn(it.message ?: ""))
+        }
+    }
+
+    /** The phone has no working network at all. */
+    private fun noNetwork(e: Throwable) = Regex("(?i)ENETUNREACH|EHOSTUNREACH|network is unreachable").containsMatchIn(e.message ?: "")
+
+    /**
+     * A bulk action failed: if it got part of the way, the cache gets what was done ([apply]), the list redraws
+     * and the error says how far it got.
+     */
+    private fun partly(key: String, done: Collection<Long>, total: Int, e: Exception, apply: (Collection<Long>) -> Unit): Exception {
+        if (done.isEmpty()) return e
+        runCatching { apply(done) }
+        BaseActivity.main.post { Mailbox.onUpdated?.invoke(key) }
+        return Partial(done.size, total, e)
     }
 
     /** Who an email is grouped under: the sender, or in Sent the (first) person it went to. */
@@ -402,25 +456,29 @@ object Imap {
         // An account with no Trash folder gets one (Gmail's may only be hidden from IMAP: see gmailTrash).
         val trash = store(c).let { s -> findFolder(s, "trash") ?: if (gmail) null else makeFolder(s, "Trash") }
         val kept = HashSet<Long>()
-        withFolder(c, key, Folder.READ_WRITE) { f ->
-            for (chunk in uids.toList().chunked(500)) {
-                var m = messages(f, chunk)
-                if (m.isEmpty()) continue
-                if (locked.isNotEmpty() || lockedSenders.isNotEmpty()) {
-                    f.fetch(m, FetchProfile().apply { add(UIDFolder.FetchProfileItem.UID); add(FetchProfile.Item.ENVELOPE) })
-                    val keep = m.filter {
-                        val id = runCatching { (it as MimeMessage).messageID }.getOrNull()?.trim() ?: ""
-                        val from = (who(it, key == "sent") as? InternetAddress)?.address?.lowercase() ?: ""
-                        id in locked || Mailbox.isSenderLocked(lockedSenders, from)
+        val done = HashSet<Long>()   // in Trash now (or already gone)
+        try {
+            withFolder(c, key, Folder.READ_WRITE) { f ->
+                for (chunk in uids.toList().chunked(500)) {
+                    var m = messages(f, chunk)
+                    if (m.isNotEmpty() && (locked.isNotEmpty() || lockedSenders.isNotEmpty())) {
+                        f.fetch(m, FetchProfile().apply { add(UIDFolder.FetchProfileItem.UID); add(FetchProfile.Item.ENVELOPE) })
+                        val keep = m.filter {
+                            val id = runCatching { (it as MimeMessage).messageID }.getOrNull()?.trim() ?: ""
+                            val from = (who(it, key == "sent") as? InternetAddress)?.address?.lowercase() ?: ""
+                            id in locked || Mailbox.isSenderLocked(lockedSenders, from)
+                        }
+                        keep.forEach { kept += f.getUID(it) }
+                        m = m.filter { it !in keep }.toTypedArray()
                     }
-                    keep.forEach { kept += f.getUID(it) }
-                    m = m.filter { it !in keep }.toTypedArray()
-                    if (m.isEmpty()) continue
+                    if (m.isNotEmpty()) {
+                        if (trash != null) move(f, m, f.store.getFolder(trash))
+                        else gmailTrash(f, m.map { f.getUID(it) })   // Trash hidden from IMAP: label the emails \Trash instead
+                    }
+                    done += chunk.filter { it !in kept }
                 }
-                if (trash != null) move(f, m, f.store.getFolder(trash))
-                else gmailTrash(f, m.map { f.getUID(it) })   // Trash hidden from IMAP: label the emails \Trash instead
             }
-        }
+        } catch (e: Exception) { throw partly(key, done, uids.size, e) { Mailbox.remove(c, key, it) } }
         Mailbox.remove(c, key, uids.filter { it !in kept })
         return kept.size
     }
@@ -459,30 +517,41 @@ object Imap {
     fun archive(c: Context, uids: Collection<Long>) {
         val gmail = Account.gmail(c)
         val target = if (gmail) null else store(c).let { s -> findFolder(s, "archive") ?: makeFolder(s, "Archive") }
-        withFolder(c, "inbox", Folder.READ_WRITE) { f ->
-            for (chunk in uids.toList().chunked(500)) {
-                val m = messages(f, chunk); if (m.isEmpty()) continue
-                if (target != null) { move(f, m, f.store.getFolder(target)); continue }
-                f.setFlags(m, Flags(Flags.Flag.DELETED), true)
-                expunge(f, m)
+        val done = HashSet<Long>()
+        try {
+            withFolder(c, "inbox", Folder.READ_WRITE) { f ->
+                for (chunk in uids.toList().chunked(500)) {
+                    val m = messages(f, chunk)
+                    if (m.isNotEmpty()) {
+                        if (target != null) move(f, m, f.store.getFolder(target))
+                        else { f.setFlags(m, Flags(Flags.Flag.DELETED), true); expunge(f, m) }
+                    }
+                    done += chunk
+                }
             }
-        }
+        } catch (e: Exception) { throw partly("inbox", done, uids.size, e) { Mailbox.remove(c, "inbox", it) } }
         Mailbox.remove(c, "inbox", uids)
     }
 
     /** Spam -> Inbox. */
     fun notSpam(c: Context, uids: Collection<Long>) {
-        withFolder(c, "spam", Folder.READ_WRITE) { f ->
-            val inbox = f.store.getFolder("INBOX")
-            for (chunk in uids.toList().chunked(500)) { val m = messages(f, chunk); if (m.isNotEmpty()) move(f, m, inbox) }
-        }
+        val done = HashSet<Long>()
+        try {
+            withFolder(c, "spam", Folder.READ_WRITE) { f ->
+                val inbox = f.store.getFolder("INBOX")
+                for (chunk in uids.toList().chunked(500)) { val m = messages(f, chunk); if (m.isNotEmpty()) move(f, m, inbox); done += chunk }
+            }
+        } catch (e: Exception) { throw partly("spam", done, uids.size, e) { Mailbox.remove(c, "spam", it) } }
         Mailbox.remove(c, "spam", uids)
     }
 
     fun markRead(c: Context, key: String, uids: Collection<Long>, read: Boolean = true) {
-        withFolder(c, key, Folder.READ_WRITE) { f ->
-            for (chunk in uids.toList().chunked(500)) { val m = messages(f, chunk); if (m.isNotEmpty()) f.setFlags(m, Flags(Flags.Flag.SEEN), read) }
-        }
+        val done = HashSet<Long>()
+        try {
+            withFolder(c, key, Folder.READ_WRITE) { f ->
+                for (chunk in uids.toList().chunked(500)) { val m = messages(f, chunk); if (m.isNotEmpty()) f.setFlags(m, Flags(Flags.Flag.SEEN), read); done += chunk }
+            }
+        } catch (e: Exception) { throw partly(key, done, uids.size, e) { Mailbox.setSeen(c, key, it, read) } }
         Mailbox.setSeen(c, key, uids, read)
     }
 
@@ -512,6 +581,7 @@ object Imap {
 
     private fun scan(m: Message, readInline: Boolean): Scan {
         val r = Scan()
+        var inlineBytes = 0L   // all of an email's own images together: within what a phone's memory takes
         fun text(p: Part): String = runCatching {
             when (val c = p.content) {
                 is String -> c
@@ -530,10 +600,11 @@ object Imap {
                 // Logo etc. referenced from the HTML (cid:): keep it for display rather than listing it.
                 p.isMimeType("image/*") && (p as? javax.mail.internet.MimePart)?.contentID != null &&
                     !Part.ATTACHMENT.equals(disp, true) -> {
-                    if (readInline) runCatching {
+                    if (readInline && inlineBytes < 15_000_000 && runCatching { p.size }.getOrDefault(-1) < 6_000_000) runCatching {
                         val cid = (p as javax.mail.internet.MimePart).contentID.trim('<', '>', ' ')
                         val bytes = p.inputStream.use { it.readBytes() }
-                        if (bytes.size < 4_000_000) r.inline[cid] = "data:" +
+                        inlineBytes += bytes.size
+                        if (bytes.size < 4_000_000 && inlineBytes < 15_000_000) r.inline[cid] = "data:" +
                             p.contentType.substringBefore(';').trim().lowercase() + ";base64," +
                             android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
                     }
@@ -557,8 +628,8 @@ object Imap {
     /** Downloads attachment number [index] of an email into [dir]; returns the file. */
     fun attachment(c: Context, key: String, uid: Long, index: Int, dir: java.io.File): java.io.File =
         withFolder(c, key, Folder.READ_ONLY) { f ->
-            val m = f.getMessageByUID(uid) ?: throw MessagingException("This email is no longer in the folder.")
-            val p = scan(m, false).atts.getOrNull(index) ?: throw MessagingException("Attachment not found.")
+            val m = f.getMessageByUID(uid) ?: throw Gone()
+            val p = scan(m, false).atts.getOrNull(index) ?: throw Problem("This attachment isn't in the email anymore.")
             val safe = attName(p, index).replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_").trim().take(120)
                 .let { if (it.isEmpty() || it.all { ch -> ch == '.' }) "attachment-${index + 1}" else it }
             // Per account too: two accounts can have an email with the same folder and number.
@@ -569,7 +640,7 @@ object Imap {
                 (if (p.isMimeType("message/rfc822")) java.io.ByteArrayInputStream(
                     java.io.ByteArrayOutputStream().also { (p.content as Message).writeTo(it) }.toByteArray())
                  else p.inputStream).use { inp -> tmp.outputStream().use { inp.copyTo(it) } }
-                tmp.renameTo(out)
+                if (!tmp.renameTo(out)) throw java.io.IOException("Couldn't save ${out.name}")
             }
             out
         }
@@ -586,7 +657,7 @@ object Imap {
     }
 
     private fun readBody(c: Context, key: String, uid: Long): Body = withFolder(c, key, Folder.READ_WRITE) { f ->
-        val m = f.getMessageByUID(uid) ?: throw MessagingException("This email is no longer in the folder.")
+        val m = f.getMessageByUID(uid) ?: throw Gone()
         val sc = scan(m, true)
         val html = sc.html; val plain = sc.plain; val inline = sc.inline
         val atts = sc.atts.mapIndexed { i, p -> Att(attName(p, i), attMime(p), runCatching { p.size }.getOrDefault(-1)) }
@@ -625,7 +696,7 @@ object Imap {
      * "@localhost", which spam filters dislike).
      */
     private fun mailSession(c: Context) = Session.getInstance(props().apply {
-        put("mail.from", Account.email(c) ?: throw MessagingException("Not signed in"))
+        put("mail.from", Account.email(c) ?: throw signedOut())
     })
 
     /** Sends through the account's outgoing server (Gmail keeps a copy in Sent by itself; see [saveToSent]). */
@@ -682,7 +753,7 @@ object Imap {
 
     /** Your address, with your name (Settings → Your name) when set. */
     private fun me(c: Context): InternetAddress {
-        val email = Account.email(c) ?: throw MessagingException("Not signed in")
+        val email = Account.email(c) ?: throw signedOut()
         val name = Account.name(c)
         return if (name.isBlank()) InternetAddress(email) else InternetAddress(email, name, "UTF-8")
     }
@@ -751,7 +822,7 @@ object Imap {
         val rest = mailto.substring(7)
         fun dec(s: String) = runCatching { URLDecoder.decode(s.replace("+", "%2B"), "UTF-8") }.getOrDefault(s)
         val to = InternetAddress(dec(rest.substringBefore('?')).split(',').first().trim(), true)
-        if (to.address.count { it == '@' } != 1) throw MessagingException("Bad unsubscribe address")
+        if (to.address.count { it == '@' } != 1) throw Problem("The sender's unsubscribe address isn't valid.")
         val q = rest.substringAfter('?', "").split('&').filter { '=' in it }
             .associate { it.substringBefore('=').lowercase() to dec(it.substringAfter('=')) }
         val subj = q["subject"]?.replace(Regex("[\\p{Cntrl}]"), " ")?.trim()?.take(200)?.ifBlank { null } ?: "unsubscribe"
@@ -799,27 +870,78 @@ object Imap {
         // The real reason is often wrapped (MessagingException → IOException → …): look through the chain.
         val chain = generateSequence(e) { x -> x.cause?.takeIf { it !== x } }.take(8).toList()
         fun has(k: Class<*>) = chain.any { k.isInstance(it) }
+        val text = chain.mapNotNull { it.message }.joinToString(" ")
         return when {
+            e is Partial -> "Stopped after ${"%,d".format(e.done)} of ${"%,d".format(e.total)} emails. " +
+                (e.cause?.let { explain(it, provider, google) } ?: "Try again for the rest.")
+            e is Problem -> e.message ?: "Something went wrong. Try again."
             e is com.google.android.gms.common.api.ApiException -> GoogleAuth.explain(e)
             e is GoogleAuth.NeedsConsent -> "Google needs you to allow access again."
+            e is PasswordUnreadable ->
+                "Mail can't read this account's saved password anymore (this can happen after a system update). Sign in again to keep using it."
             e is AuthenticationFailedException && google ->
                 "Gmail refused the Google sign-in. Sign in with Google again (your emails stay on the phone)."
             e is AuthenticationFailedException ->
                 if (provider == "Gmail") "Gmail refused the sign-in. Check the address and app password, and that IMAP is on in Gmail settings."
                 else "$provider refused the sign-in. Check the address and the password (most providers need an app password, made in your account's security settings), and that IMAP access is on."
+            e is SendFailedException -> notSent(e, chain, provider)
+            chain.any { noNetwork(it) } -> "No internet connection. Check Wi-Fi or mobile data and try again."
             has(java.net.UnknownHostException::class.java) ->
                 if (provider == "Gmail") "No internet connection. Check Wi-Fi or mobile data and try again."
                 else "Couldn't reach $provider. Check Wi-Fi or mobile data. If the internet works, the server name may be wrong: check it in Settings → Server settings."
-            has(java.net.SocketTimeoutException::class.java) || has(java.net.ConnectException::class.java) ->
+            has(java.net.SocketTimeoutException::class.java) || has(java.net.ConnectException::class.java) || has(java.net.NoRouteToHostException::class.java) ->
                 "$provider didn't respond. Check your connection and try again."
             certProblem(e) != null -> certProblem(e)!!
             chain.any { noStartTls(it) } ->
                 "$provider's server doesn't offer an encrypted connection (STARTTLS) on this port, so Mail won't send your password to it. Use SSL/TLS (port 993 for incoming, 465 for outgoing) in Server settings."
+            Regex("(?i)ENOSPC|no space left").containsMatchIn(text) -> "The phone is out of storage space. Free up some space, then try again."
+            dropped(e) -> "The connection to $provider dropped. Check your connection and try again."
             has(javax.net.ssl.SSLException::class.java) ->
                 "Couldn't make a secure connection to $provider. Check the phone's date and time, or try another network."
-            e is FolderClosedException || e is StoreClosedException -> "The connection to $provider dropped. Try again."
-            e is OutOfMemoryError -> "Not enough memory for this. Try a smaller attachment."
-            else -> e.message?.takeIf { it.isNotBlank() } ?: "Something went wrong (${e.javaClass.simpleName})."
+            e is OutOfMemoryError -> "Not enough memory for this: the email or attachment is very large."
+            has(MessageRemovedException::class.java) -> Gone().message!!
+            has(javax.mail.internet.AddressException::class.java) -> "An email address isn't valid. Check the addresses and try again."
+            has(SecurityException::class.java) -> "Android didn't let Mail open that file. If it came from another app, attach it again."
+            has(java.io.FileNotFoundException::class.java) -> "A file Mail needed isn't there anymore. Try again."
+            else -> serverRefused(chain, provider)
+                ?: "Something went wrong. Try again.\n\nDetails: ${e.javaClass.simpleName}${e.message?.let { ": " + it.take(200) } ?: ""}"
+        }
+    }
+
+    /** Why an email wasn't sent, from the outgoing server's own reply. Nothing was sent (Mail never sends to only some). */
+    private fun notSent(e: SendFailedException, chain: List<Throwable>, provider: String): String {
+        val refused = e.invalidAddresses.orEmpty().mapNotNull { (it as? InternetAddress)?.address }
+        // "552-5.2.3 Your message exceeded…" → "Your message exceeded…"
+        val said = chain.mapNotNull { it.message?.trim() }.firstOrNull { Regex("^\\d{3}[ -]").containsMatchIn(it) }
+            ?.replace(Regex("^\\d{3}[ -](\\d\\.\\d{1,3}\\.\\d{1,3}\\s+)?"), "")?.replace(Regex("\\s+"), " ")?.take(300)
+        return when {
+            said != null && Regex("(?i)size|too (big|large)|exceed.*(limit|size)").containsMatchIn(said) && refused.isEmpty() ->
+                "Not sent: the email is too big for $provider. Remove some attachments and try again."
+            said != null && Regex("(?i)quota|sending limit|rate limit|too many").containsMatchIn(said) && refused.isEmpty() ->
+                "Not sent: $provider's sending limit has been reached for now. Try again later."
+            refused.isNotEmpty() -> "Not sent. $provider refused ${if (refused.size == 1) "this address" else "these addresses"}: " +
+                refused.joinToString(", ") + ". Check ${if (refused.size == 1) "it" else "them"} and try again." +
+                (said?.let { "\n\nThe server said: \"$it\"" } ?: "")
+            said != null -> "Not sent. $provider said: \"$said\""
+            else -> "Not sent. $provider didn't accept the email. Try again."
+        }
+    }
+
+    /** The mail server refused a command (an IMAP NO / BAD): known cases in plain words, else its own words. */
+    private fun serverRefused(chain: List<Throwable>, provider: String): String? {
+        val x = chain.firstOrNull { it is com.sun.mail.iap.CommandFailedException || it is com.sun.mail.iap.BadCommandException } ?: return null
+        val raw = x.message?.trim().orEmpty()
+        val words = raw.replace(Regex("^\\S+\\s+(NO|BAD)\\s+", RegexOption.IGNORE_CASE), "").replace(Regex("\\[[A-Z-]+]\\s*"), "").trim()
+        return when {
+            Regex("(?i)bandwidth|throttl|too many (requests|commands)").containsMatchIn(raw) ->
+                "$provider is limiting how fast Mail can work right now. Wait a few minutes, then try again."
+            Regex("(?i)OVERQUOTA|quota exceeded|mailbox is full|over quota").containsMatchIn(raw) ->
+                "Your $provider mailbox is full. Delete some emails and empty Trash to make room, then try again."
+            Regex("(?i)too many (simultaneous )?connections").containsMatchIn(raw) ->
+                "Too many apps are connected to this $provider account at once. Close another mail app or wait a minute, then try again."
+            Regex("UNAVAILABLE|(?i)temporar|try again later").containsMatchIn(raw) -> "$provider had a temporary problem. Try again in a minute."
+            words.length in 3..300 -> "$provider said: \"$words\""
+            else -> null
         }
     }
 }

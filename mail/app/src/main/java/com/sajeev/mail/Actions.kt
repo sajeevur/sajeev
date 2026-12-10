@@ -19,6 +19,9 @@ fun BaseActivity.lockGroup(key: String, label: String, byDomain: Boolean, then: 
 private fun BaseActivity.who(groups: List<Group>) =
     if (groups.size == 1) "“${groups[0].label}”" else BaseActivity.plural(groups.size, "sender")
 
+/** A bulk action failed: say why, and if it got part of the way, show the list as it is now. */
+private fun BaseActivity.failed(then: () -> Unit): (Throwable) -> Unit = { e -> showError(Imap.explain(e)); if (e is Imap.Partial) then() }
+
 /** "Moved 12 emails to Trash · 2 locked emails kept" */
 fun trashed(n: Int, kept: Int) = "Moved ${BaseActivity.plural(n, "email")} to Trash" +
     (if (kept > 0) " · ${BaseActivity.plural(kept, "locked email")} kept" else "")
@@ -46,7 +49,7 @@ fun BaseActivity.deleteGroups(folder: String, groups: List<Group>, byDomain: Boo
         busy("Deleting…", {
             val uids = Imap.uidsFor(this, folder, groups.map { it.key }, byDomain)
             val kept = Imap.delete(this, folder, uids); (uids.size - kept) to kept
-        }) { (n, kept) -> toast(trashed(n, kept)); then() }
+        }, failed(then)) { (n, kept) -> toast(trashed(n, kept)); then() }
     }
 }
 
@@ -57,7 +60,7 @@ fun BaseActivity.archiveGroups(groups: List<Group>, byDomain: Boolean, then: () 
         busy("Archiving…", {
             val uids = Imap.uidsFor(this, "inbox", groups.map { it.key }, byDomain)
             Imap.archive(this, uids); uids.size
-        }) { n -> toast("Archived ${BaseActivity.plural(n, "email")}"); then() }
+        }, failed(then)) { n -> toast("Archived ${BaseActivity.plural(n, "email")}"); then() }
     }
 }
 
@@ -65,13 +68,13 @@ fun BaseActivity.notSpamGroups(groups: List<Group>, then: () -> Unit) {
     busy("Moving to Inbox…", {
         val uids = groups.flatMap { g -> g.mails.map { it.uid } }
         Imap.notSpam(this, uids); uids.size
-    }) { n -> toast("Moved ${BaseActivity.plural(n, "email")} to Inbox"); then() }
+    }, failed(then)) { n -> toast("Moved ${BaseActivity.plural(n, "email")} to Inbox"); then() }
 }
 
 fun BaseActivity.readGroups(folder: String, groups: List<Group>, then: () -> Unit) {
     val uids = groups.flatMap { g -> g.mails.filter { !it.seen }.map { it.uid } }
     if (uids.isEmpty()) { toast("Already all read"); return }
-    busy("Marking as read…", { Imap.markRead(this, folder, uids); uids.size }) { n ->
+    busy("Marking as read…", { Imap.markRead(this, folder, uids); uids.size }, failed(then)) { n ->
         toast("Marked ${BaseActivity.plural(n, "email")} as read"); then()
     }
 }
@@ -85,7 +88,7 @@ fun BaseActivity.blockGroups(folder: String, groups: List<Group>, byDomain: Bool
         busy("Blocking…", {
             val uids = Imap.uidsFor(this, folder, groups.map { it.key }, byDomain)
             val kept = Imap.delete(this, folder, uids); (uids.size - kept) to kept
-        }) { (n, kept) -> toast("Blocked. " + trashed(n, kept)); then() }
+        }, failed(then)) { (n, kept) -> toast("Blocked. " + trashed(n, kept)); then() }
     }
 }
 
@@ -125,7 +128,7 @@ fun BaseActivity.unsubscribeGroups(folder: String, groups: List<Group>, byDomain
                     busy("Deleting…", {
                         val uids = Imap.uidsFor(this, folder, groups.map { it.key }, byDomain)
                         val kept = Imap.delete(this, folder, uids); (uids.size - kept) to kept
-                    }) { (n, kept) -> toast(trashed(n, kept)); then() }
+                    }, failed(then)) { (n, kept) -> toast(trashed(n, kept)); then() }
                 }.apply { cancelable = false }.show()
         }
     }

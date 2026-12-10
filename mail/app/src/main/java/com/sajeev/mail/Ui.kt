@@ -52,6 +52,7 @@ open class BaseActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Crash.install(this)
         actionBar?.hide()
         @Suppress("DEPRECATION") run { window.statusBarColor = cHeader }
         root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(cBg) }
@@ -276,6 +277,12 @@ open class BaseActivity : Activity() {
     override fun onResume() {
         super.onResume()
         pendingNote?.let { if (note == null) { pendingNote = null; toast(it) } }
+        // Mail crashed last time: say so once, and offer the details for the developer.
+        Crash.take(this)?.let { details ->
+            popup(R.drawable.ic_warning, "Mail closed unexpectedly",
+                "Sorry about that. To help fix it, copy the details and send them to the developer. They show where in the app it went wrong (email addresses are left out).", cRed)
+                .secondary("Close").primary("Copy details") { copy(details, "Copied the details") }.show()
+        }
     }
 
     override fun onDestroy() {
@@ -294,7 +301,7 @@ open class BaseActivity : Activity() {
                     when {
                         fail != null -> fail(e)
                         e is GoogleAuth.NeedsConsent -> askGoogle(e)
-                        else -> toast(Imap.explain(e))
+                        else -> showError(Imap.explain(e))
                     }
                 }
             }
@@ -308,14 +315,34 @@ open class BaseActivity : Activity() {
      */
     fun switchAccount(id: String?, before: () -> Unit = {}, after: () -> Unit = {}, label: String = "Switching account") {
         switching = true
-        Popup(this, null, label, null, cAccent, spinner = true).apply { cancelable = false }.show()
+        val spin = Popup(this, null, label, null, cAccent, spinner = true).apply { cancelable = false }.show()
         val app = applicationContext
         Imap.disconnect()   // a long refresh of the old account stops at its next step
         worker.execute {
             runCatching { before() }
-            if (id != null) { Accounts.use(app, id); runCatching { after() } }
+            var failed: Throwable? = null
+            if (id != null) {
+                val was = Accounts.active(app); val known = id in Accounts.ids(app)
+                Accounts.use(app, id)
+                runCatching { after() }.onFailure { e ->
+                    // Saving the sign-in failed (the phone's key store refused to encrypt the password, say): back to
+                    // the account in use before, with no half-made account left behind.
+                    failed = e
+                    runCatching {
+                        if (!known) Accounts.remove(app, id)
+                        if (was != id && was in Accounts.ids(app)) Accounts.use(app, was)
+                    }
+                }
+            }
             main.post {
                 switching = false
+                failed?.let { e ->
+                    if (isDestroyed) return@let
+                    spin.dismiss()
+                    showError("Couldn't save the account on this phone. Try again. If it keeps happening, restart the phone." +
+                        "\n\nDetails: ${e.javaClass.simpleName}${e.message?.let { ": " + it.take(200) } ?: ""}")
+                    return@post
+                }
                 val to = if (Account.signedIn(app)) MainActivity::class.java else LoginActivity::class.java
                 startActivity(android.content.Intent(app, to).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK))
                 finish()
@@ -339,7 +366,7 @@ open class BaseActivity : Activity() {
             when {
                 e is GoogleAuth.NeedsConsent -> askGoogle(e) { busy(label, work, fail, pool, done) }
                 fail != null -> fail(e)
-                else -> toast(Imap.explain(e))
+                else -> showError(Imap.explain(e))
             }
         }, pool) { r -> dlg.dismiss(); done(r) }
     }
@@ -393,7 +420,7 @@ open class BaseActivity : Activity() {
     fun askGoogle(e: GoogleAuth.NeedsConsent, retry: (() -> Unit)? = null) {
         pendingRetry = retry
         try { startIntentSenderForResult(e.intent.intentSender, REQ_GOOGLE, null, 0, 0, 0) }
-        catch (x: Exception) { toast("Couldn't open Google sign-in: ${x.message}") }
+        catch (x: Exception) { showError("Couldn't open Google sign-in. Try again.") }
     }
 
     @Deprecated("Activity API") override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
@@ -406,7 +433,7 @@ open class BaseActivity : Activity() {
         if (requestCode != REQ_GOOGLE) return
         if (resultCode != RESULT_OK) { if (this !is LoginActivity) toast("Google access wasn't allowed."); return }
         val r = try { com.google.android.gms.auth.api.identity.Identity.getAuthorizationClient(this).getAuthorizationResultFromIntent(data) }
-            catch (x: com.google.android.gms.common.api.ApiException) { toast(GoogleAuth.explain(x)); return }
+            catch (x: com.google.android.gms.common.api.ApiException) { showError(GoogleAuth.explain(x)); return }
         onGoogleAllowed(r)
     }
 

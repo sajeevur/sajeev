@@ -101,7 +101,7 @@ class ReadActivity : BaseActivity() {
         images.setOnClickListener {
             val b = body ?: return@setOnClickListener
             images.visibility = View.GONE
-            loadImages(b)
+            loadImages(b) { images.visibility = View.VISIBLE }   // none came: the chip comes back to try again
         }
 
         // ---- body ----
@@ -215,8 +215,17 @@ class ReadActivity : BaseActivity() {
         }
         bg({ Imap.body(this, folder, uid) }, { e ->
             progress.visibility = View.GONE
-            if (e is GoogleAuth.NeedsConsent) askGoogle(e) { recreate() }
-            else showError(Imap.explain(e), "Try again" to { recreate() })
+            when (e) {
+                is GoogleAuth.NeedsConsent -> askGoogle(e) { recreate() }
+                // Deleted or moved elsewhere: it leaves the list too, and trying again wouldn't help.
+                is Imap.Gone -> {
+                    val app = applicationContext
+                    worker.execute { runCatching { Mailbox.remove(app, folder, listOf(uid)) } }
+                    popup(R.drawable.ic_warning, "This email isn't here anymore", "It may have been deleted or moved on another device.", cRed)
+                        .primary("OK") { finish() }.onClosed { finish() }.show()
+                }
+                else -> showError(Imap.explain(e), "Try again" to { recreate() })
+            }
         }, reader) { b ->
             body = b
             lockChip.visibility = if (locked() || senderLocked()) View.VISIBLE else View.GONE
@@ -373,18 +382,36 @@ class ReadActivity : BaseActivity() {
                 put(android.provider.MediaStore.Downloads.MIME_TYPE, mime)
                 put(android.provider.MediaStore.Downloads.IS_PENDING, 1)
             }
-            val uri = contentResolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, v)!!
-            contentResolver.openOutputStream(uri)!!.use { out -> f.inputStream().use { it.copyTo(out) } }
-            v.clear(); v.put(android.provider.MediaStore.Downloads.IS_PENDING, 0)
-            contentResolver.update(uri, v, null, null)
+            val uri = contentResolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, v)
+                ?: throw Imap.Problem("Couldn't save ${f.name} to Downloads. Check that the phone has free space, then try again.")
+            try {
+                (contentResolver.openOutputStream(uri) ?: throw Imap.Problem("Couldn't save ${f.name} to Downloads. Try again."))
+                    .use { out -> f.inputStream().use { it.copyTo(out) } }
+                v.clear(); v.put(android.provider.MediaStore.Downloads.IS_PENDING, 0)
+                contentResolver.update(uri, v, null, null)
+            } catch (e: Exception) {
+                runCatching { contentResolver.delete(uri, null, null) }   // no empty, half-saved file left in Downloads
+                throw e
+            }
         }, pool = reader) { toast("Saved ${f.name} to Downloads") }
     }
 
-    /** Downloads the images on their own thread (not the mail worker), then shows the page with them. */
-    private fun loadImages(b: Imap.Body) {
+    /**
+     * Downloads the images on their own thread (not the mail worker), then shows the page with them. [failed]: you
+     * asked for them and none could be loaded (said, and run so you can try again).
+     */
+    private fun loadImages(b: Imap.Body, failed: (() -> Unit)? = null) {
         Thread {
-            val page = runCatching { Images.inline(b.html, b.inline, remote = true) }.getOrNull()
-            main.post { if (!isDestroyed && page != null) render(page) }
+            val got = IntArray(2)   // loaded, couldn't load
+            val page = runCatching { Images.inline(b.html, b.inline, remote = true, got) }.getOrNull()
+            main.post {
+                if (isDestroyed) return@post
+                if (page != null) render(page)
+                if (failed != null && (page == null || got[0] == 0 && got[1] > 0)) {
+                    failed()
+                    toast("Couldn't load the images. Check the internet connection and try again.")
+                }
+            }
         }.start()
     }
 

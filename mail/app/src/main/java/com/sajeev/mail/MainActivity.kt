@@ -49,7 +49,13 @@ class MainActivity : BaseActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (!Account.signedIn(this)) { startActivity(Intent(this, LoginActivity::class.java)); finish(); return }
+        if (!Account.signedIn(this)) {
+            // A password account whose saved password can't be read anymore: straight to entering it again.
+            val again = Account.email(this) != null && !Account.google(this)
+            startActivity(if (again) Intent(this, AccountSetupActivity::class.java).putExtra(AccountSetupActivity.MODE, AccountSetupActivity.AGAIN)
+                else Intent(this, LoginActivity::class.java))
+            finish(); return
+        }
         byDomain = Mailbox.byDomain(this); sort = NEWEST   // newest emails on top, always
 
         headerLogo()

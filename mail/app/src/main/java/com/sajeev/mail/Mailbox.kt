@@ -1,8 +1,6 @@
 package com.sajeev.mail
 
 import android.content.Context
-import org.json.JSONArray
-import org.json.JSONObject
 import java.io.File
 
 /** One email's header, as kept in the local cache. */
@@ -61,27 +59,62 @@ object Mailbox {
     private fun file(c: Context, key: String) = File(c.filesDir, "cache${Accounts.sfx(c)}_$key.json")
 
     private fun load(c: Context, key: String): Cache = try {
-        val o = JSONObject(file(c, key).readText())
-        val a = o.getJSONArray("m")
-        val map = HashMap<Long, Mail>(a.length() * 2)
-        for (i in 0 until a.length()) {
-            val m = a.getJSONArray(i)
-            val mail = Mail(m.getLong(0), m.getString(1), m.getString(2), m.getString(3), m.getLong(4),
-                m.getInt(5) == 1, m.getString(6), m.getInt(7) == 1, m.optString(8, ""))
-            map[mail.uid] = mail
+        // Read as it goes, like [save] writes it.
+        android.util.JsonReader(file(c, key).bufferedReader()).use { r ->
+            var uv = -1L; var t = 0L; var lim = -1; var ms = -1L
+            val map = HashMap<Long, Mail>()
+            r.beginObject()
+            while (r.hasNext()) when (r.nextName()) {
+                "uv" -> uv = r.nextLong()
+                "t" -> t = r.nextLong()
+                "lim" -> lim = r.nextInt()
+                "ms" -> ms = r.nextLong()
+                "m" -> {
+                    r.beginArray()
+                    while (r.hasNext()) {
+                        r.beginArray()
+                        val mail = Mail(r.nextLong(), r.nextString(), r.nextString(), r.nextString(), r.nextLong(),
+                            r.nextInt() == 1, r.nextString(), r.nextInt() == 1, if (r.hasNext()) r.nextString() else "")
+                        while (r.hasNext()) r.skipValue()
+                        r.endArray()
+                        map[mail.uid] = mail
+                    }
+                    r.endArray()
+                }
+                else -> r.skipValue()
+            }
+            r.endObject()
+            Cache(uv, map, t, lim, ms)
         }
-        Cache(o.getLong("uv"), map, o.getLong("t"), o.optInt("lim", -1), o.optLong("ms", -1))
-    } catch (e: Exception) { Cache(-1, emptyMap(), 0) }
+    } catch (e: Throwable) {
+        // Damaged, or too big for this phone's memory: start again with a fresh scan rather than fail (or crash) on
+        // every start.
+        if (e is OutOfMemoryError) file(c, key).delete()
+        Cache(-1, emptyMap(), 0)
+    }
 
+    /**
+     * Writes a folder's cache to storage. It's only a copy of what's on the server: if it can't be written (the
+     * phone is full), what you did still counts, and the next refresh fills the copy in again.
+     */
     @Synchronized fun save(c: Context, key: String) {
         val cache = caches[Accounts.sfx(c) + "|" + key] ?: return
-        val a = JSONArray()
-        for (m in cache.mails.values) a.put(JSONArray().put(m.uid).put(m.addr).put(m.name).put(m.subject)
-            .put(m.date).put(if (m.seen) 1 else 0).put(m.unsub).put(if (m.oneClick) 1 else 0).put(m.msgId))
         val tmp = File(c.filesDir, "cache${Accounts.sfx(c)}_$key.tmp")
-        tmp.writeText(JSONObject().put("uv", cache.uidValidity).put("t", cache.updated)
-            .put("lim", cache.limit).put("ms", cache.modseq).put("m", a).toString())
-        tmp.renameTo(file(c, key))
+        try {
+            // Written as it goes (not built in memory first): a big mailbox stays within the phone's memory.
+            android.util.JsonWriter(tmp.bufferedWriter()).use { w ->
+                w.beginObject()
+                w.name("uv").value(cache.uidValidity).name("t").value(cache.updated)
+                w.name("lim").value(cache.limit.toLong()).name("ms").value(cache.modseq)
+                w.name("m").beginArray()
+                for (m in cache.mails.values) {
+                    w.beginArray().value(m.uid).value(m.addr).value(m.name).value(m.subject).value(m.date)
+                        .value(if (m.seen) 1L else 0L).value(m.unsub).value(if (m.oneClick) 1L else 0L).value(m.msgId).endArray()
+                }
+                w.endArray().endObject()
+            }
+            if (!tmp.renameTo(file(c, key))) tmp.delete()
+        } catch (e: Throwable) { tmp.delete() }
     }
 
     /** Drop emails that were deleted / archived / moved. */

@@ -449,14 +449,18 @@ class ComposeActivity : BaseActivity() {
             busy("Sending…", {
                 var total = 0L
                 val att = files.map { f ->
-                    val bytes = (contentResolver.openInputStream(f.uri)
-                        ?: throw java.io.FileNotFoundException("Couldn't read ${f.name}. Remove it and attach it again.")).use { it.readBytes() }
+                    val bytes = try {
+                        (contentResolver.openInputStream(f.uri) ?: throw java.io.FileNotFoundException()).use { it.readBytes() }
+                    } catch (e: Exception) {
+                        // Moved or deleted since, or the app it came from no longer lets Mail read it.
+                        throw Imap.Problem("Couldn't read the attachment “${f.name}”. It may have been moved or deleted. Remove it and attach it again.")
+                    }
                     total += bytes.size
                     if (total > MAX_ATTACH) throw TooBig()
                     Imap.Attachment(f.name, contentResolver.getType(f.uri) ?: "application/octet-stream", bytes)
                 }
                 Imap.send(this, t, c, b, subj, text, html, inReplyTo, references, att)
-            }, { e -> if (e is TooBig) tooBig() else toast(Imap.explain(e)) }, pool = reader) {   // not behind a long refresh
+            }, { e -> if (e is TooBig) tooBig() else showError(Imap.explain(e)) }, pool = reader) {   // not behind a long refresh
                 sent = true
                 if (ownsDraft) Drafts.clear(this)
                 Mailbox.refreshSoon(applicationContext, "sent")   // the Sent tab shows it without a manual refresh
