@@ -140,6 +140,7 @@ class HomeActivity : Activity() {
         super.onStop()
         // Coming back home always shows the home screen, not a half-open drawer.
         spring?.cancel()
+        motionLayers(false)
         if (progress > 0f) { setProgress(0f); onDrawerClosed() }
         setEdit(false)
     }
@@ -628,18 +629,37 @@ class HomeActivity : Activity() {
 
     private fun animateTo(target: Float, velocity: Float = 0f) {
         spring?.cancel()
-        home.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+        motionLayers(true)
         spring = SpringAnimation(this, Progress, target).apply {
             spring.stiffness = if (target == 1f) 420f else 520f
             spring.dampingRatio = SpringForce.DAMPING_RATIO_NO_BOUNCY
             setStartVelocity(velocity)
             setMinimumVisibleChange(0.001f)
             addEndListener { _: DynamicAnimation<*>, canceled: Boolean, _: Float, _: Float ->
-                home.setLayerType(View.LAYER_TYPE_NONE, null)
-                if (!canceled) { setProgress(target); if (target == 1f) onDrawerOpened() else onDrawerClosed() }
+                if (!canceled) {
+                    setProgress(target)
+                    motionLayers(false)
+                    if (target == 1f) onDrawerOpened() else onDrawerClosed()
+                }
             }
             start()
         }
+    }
+
+    /**
+     * While the drawer moves, home and drawer are each drawn once into a GPU layer and then only
+     * slid / faded, instead of redrawing every icon, the blur and the edge fade on every frame.
+     * Off again at rest, so scrolling the list doesn't re-render a layer.
+     */
+    private var layersOn = false
+    private fun motionLayers(on: Boolean) {
+        if (layersOn == on) return
+        layersOn = on
+        val t = if (on) View.LAYER_TYPE_HARDWARE else View.LAYER_TYPE_NONE
+        home.setLayerType(t, null)
+        drawer.setLayerType(t, null)
+        // Render both layers right away, so the first frames of the swipe don't pay for it.
+        if (on) runCatching { home.buildLayer(); drawer.buildLayer() }
     }
 
     private fun onDrawerOpened() {
@@ -697,7 +717,7 @@ class HomeActivity : Activity() {
             if (mode == 1) {
                 spring?.cancel()
                 startP = progress; downY = e.y; crossed = progress > 0.5f
-                home.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+                motionLayers(true)
                 Ui.hideKeyboard(search)
             }
             return mode != 0

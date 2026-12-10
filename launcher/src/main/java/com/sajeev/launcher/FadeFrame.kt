@@ -35,15 +35,29 @@ class FadeFrame(
         if (!up && !down || width == 0 || height == 0) { super.dispatchDraw(canvas); return }
         val w = width.toFloat(); val h = height.toFloat()
         val f = fadePx.coerceAtMost(h / 3f)
-        if (shaderH != height) {
+        if (shaderH != height) {   // built once per size, not per frame
             shaderH = height
             topShader = LinearGradient(0f, 0f, 0f, f, Color.BLACK, Color.TRANSPARENT, Shader.TileMode.CLAMP)
             bottomShader = LinearGradient(0f, h - f, 0f, h, Color.TRANSPARENT, Color.BLACK, Shader.TileMode.CLAMP)
         }
-        val save = canvas.saveLayer(0f, 0f, w, h, null)
+        // The middle is drawn straight; only the two thin fade strips go through an offscreen layer
+        // (a full-screen layer on every scroll frame made scrolling stutter). Children are display
+        // lists, so drawing them again per strip is cheap.
+        val c0 = canvas.save()
+        canvas.clipRect(0f, if (up) f else 0f, w, if (down) h - f else h)
         super.dispatchDraw(canvas)
-        if (up) { erase.shader = topShader; canvas.drawRect(0f, 0f, w, f, erase) }
-        if (down) { erase.shader = bottomShader; canvas.drawRect(0f, h - f, w, h, erase) }
-        canvas.restoreToCount(save)
+        canvas.restoreToCount(c0)
+        if (up) {
+            val sl = canvas.saveLayer(0f, 0f, w, f, null)
+            super.dispatchDraw(canvas)
+            erase.shader = topShader; canvas.drawRect(0f, 0f, w, f, erase)
+            canvas.restoreToCount(sl)
+        }
+        if (down) {
+            val sl = canvas.saveLayer(0f, h - f, w, h, null)
+            super.dispatchDraw(canvas)
+            erase.shader = bottomShader; canvas.drawRect(0f, h - f, w, h, erase)
+            canvas.restoreToCount(sl)
+        }
     }
 }

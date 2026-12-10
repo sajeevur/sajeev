@@ -71,8 +71,14 @@ object Ui {
         return labelTf
     }
 
+    private fun labelStyleSig(c: Context) =
+        "${P.labelFont}|${P.labelWeight}|${P.labelSize}|${color(c, P.labelColor)}|${P.labelLines}|${P.labelShadow}"
+
     /** Applies the "App names" settings to a label. */
     fun styleLabel(t: TextView) {
+        val sig = labelStyleSig(t.context)
+        if (t.getTag(R.id.label_style) == sig) return   // already styled: setSingleLine etc. are costly
+        t.setTag(R.id.label_style, sig)
         val c = t.context
         t.typeface = labelTypeface()
         t.textSize = P.labelSize.toFloat()
@@ -349,6 +355,7 @@ class AppAdapter(
         val icon = v.getChildAt(0) as ImageView
         val label = v.getChildAt(1) as TextView
         val arm = Ui.DragArm()
+        var bitmap: android.graphics.Bitmap? = null
     }
 
     override fun onCreateViewHolder(p: ViewGroup, type: Int): VH {
@@ -375,15 +382,20 @@ class AppAdapter(
 
     override fun onBindViewHolder(h: VH, i: Int) {
         val app = items[i]
+        // Scrolling binds a row every few frames: only change what is different, so no extra layouts.
         val px = minOf(iconPx(), Ui.cellIconCap(h.itemView.context, cols()))
-        h.icon.layoutParams = LinearLayout.LayoutParams(px, px)
-        h.icon.setImageBitmap(app.icon)
+        val lp = h.icon.layoutParams
+        if (lp == null || lp.width != px || lp.height != px) h.icon.layoutParams = LinearLayout.LayoutParams(px, px)
+        if (h.bitmap !== app.icon) { h.bitmap = app.icon; h.icon.setImageBitmap(app.icon) }
         h.icon.alpha = 1f   // a reused view may still be faded from a drag
         val gap = Ui.dp(h.itemView.context, P.rowGap) / 2
         h.itemView.setPadding(0, gap, 0, gap)
-        h.label.text = app.label
-        Ui.styleLabel(h.label)
-        h.label.visibility = if (showLabels()) View.VISIBLE else View.GONE
+        val show = showLabels()
+        h.label.visibility = if (show) View.VISIBLE else View.GONE
+        if (show) {
+            if (h.label.text.toString() != app.label) h.label.text = app.label
+            Ui.styleLabel(h.label)
+        }
         h.itemView.contentDescription = app.label
         h.itemView.setOnClickListener { onClick(app, h.icon) }
         h.itemView.setOnLongClickListener {
