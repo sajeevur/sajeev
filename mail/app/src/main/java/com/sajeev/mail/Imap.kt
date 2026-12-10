@@ -27,46 +27,65 @@ object Imap {
     private var specialFor: Store? = null
 
     /**
-     * Connection settings for [s]. IMAP port 143 and SMTP ports 587 / 25 switch to TLS (STARTTLS) before signing
-     * in, and refuse to go on without it; other ports use TLS from the start. A password is never sent unencrypted.
+     * Connection settings for [s]. A STARTTLS server ([Server.imapSsl] / [Server.smtpSsl] false) must switch to TLS
+     * before signing in, or the connection is dropped; the others use TLS from the start. The server's certificate
+     * must be valid and name the host. A password is never sent unencrypted. [connectMs]: how long to wait for the
+     * server to answer at all (shorter while setting up an account, so a wrong guess fails fast).
      */
-    private fun props(s: Server = Providers.GMAIL, oauth: Boolean = false) = Properties().apply {
+    private fun props(s: Server = Providers.GMAIL, oauth: Boolean = false, connectMs: Int = 20000, readMs: Int? = null) = Properties().apply {
         if (oauth) for (p in listOf("imaps", "imap", "smtps", "smtp")) put("mail.$p.auth.mechanisms", "XOAUTH2")
         for (p in listOf("imaps", "imap")) {
             put("mail.$p.host", s.imapHost); put("mail.$p.port", s.imapPort.toString())
-            put("mail.$p.connectiontimeout", "20000"); put("mail.$p.timeout", "120000")
+            put("mail.$p.connectiontimeout", connectMs.toString()); put("mail.$p.timeout", (readMs ?: 120000).toString())
             put("mail.$p.ssl.checkserveridentity", "true")
         }
         for (p in listOf("smtps", "smtp")) {
             put("mail.$p.host", s.smtpHost); put("mail.$p.port", s.smtpPort.toString()); put("mail.$p.auth", "true")
-            put("mail.$p.connectiontimeout", "20000"); put("mail.$p.timeout", "60000")
+            put("mail.$p.connectiontimeout", connectMs.toString()); put("mail.$p.timeout", (readMs ?: 60000).toString())
             put("mail.$p.ssl.checkserveridentity", "true")
         }
         for (p in listOf("imap", "smtp")) { put("mail.$p.starttls.enable", "true"); put("mail.$p.starttls.required", "true") }
     }
-    private fun imapProtocol(s: Server) = if (s.imapPort == 143) "imap" else "imaps"
-    private fun smtpProtocol(s: Server) = if (s.smtpPort == 587 || s.smtpPort == 25) "smtp" else "smtps"
+    private fun imapProtocol(s: Server) = if (s.imapSsl) "imaps" else "imap"
+    private fun smtpProtocol(s: Server) = if (s.smtpSsl) "smtps" else "smtp"
+
+    /** An outgoing server that doesn't take sign-ins on that port (one that only receives mail, say). */
+    class NoSignIn(host: String, port: Int) : MessagingException("$host doesn't let mail apps sign in to send on port $port")
 
     /** Signing in worked for reading (IMAP) but not for sending (SMTP): the outgoing server or its port is wrong. */
     class OutgoingFailed(cause: Exception) : MessagingException(cause.message ?: "Outgoing server failed", cause)
+
+    /** Signs in to [server]'s incoming (IMAP) server once, to check it and the sign-in. */
+    fun testImap(server: Server, user: String, pass: String, oauth: Boolean = false, connectMs: Int = 20000) {
+        Session.getInstance(props(server, oauth, connectMs, 20000)).getStore(imapProtocol(server))
+            .apply { connect(server.imapHost, server.imapPort, user, pass); close() }
+    }
+
+    /**
+     * Signs in to [server]'s outgoing (SMTP) server once, without sending anything. A server that doesn't take
+     * sign-ins at all (a server that only receives mail) doesn't count: it would refuse to send later.
+     */
+    fun testSmtp(server: Server, user: String, pass: String, connectMs: Int = 20000) {
+        val t = Session.getInstance(props(server, false, connectMs, 20000)).getTransport(smtpProtocol(server)) as com.sun.mail.smtp.SMTPTransport
+        t.connect(server.smtpHost, server.smtpPort, user, pass)
+        try {
+            if (!t.supportsExtension("AUTH") && !t.supportsExtension("AUTH=LOGIN")) throw NoSignIn(server.smtpHost, server.smtpPort)
+        } finally { runCatching { t.close() } }
+    }
 
     /**
      * Signs in once to check the address and password (or Google access token) on [server]. With a password, the
      * outgoing (SMTP) server is checked too, so a wrong one shows up now rather than at the first send.
      */
     fun test(email: String, pass: String, oauth: Boolean = false, server: Server = Providers.GMAIL) {
-        Session.getInstance(props(server, oauth)).getStore(imapProtocol(server))
-            .apply { connect(server.imapHost, server.imapPort, email, pass); close() }
+        testImap(server, email, pass, oauth)
         if (oauth) return
-        try {
-            Session.getInstance(props(server)).getTransport(smtpProtocol(server))
-                .apply { connect(server.smtpHost, server.smtpPort, email, pass); close() }
-        } catch (e: MessagingException) { throw OutgoingFailed(e) }
+        try { testSmtp(server, email, pass) } catch (e: MessagingException) { throw OutgoingFailed(e) }
     }
 
     /**
      * Opens an authenticated IMAP store ([imap]) or SMTP transport on the account's servers: with a Google token
-     * (retrying once with a new one) or the account's password.
+     * (retrying once with a new one) or the account's password (the outgoing server's own sign-in, if it has one).
      */
     private fun <T : Service> login(c: Context, imap: Boolean, make: (Session, Server) -> T): T {
         val email = Account.email(c) ?: throw MessagingException("Not signed in")
@@ -74,7 +93,9 @@ object Imap {
         val host = if (imap) s.imapHost else s.smtpHost; val port = if (imap) s.imapPort else s.smtpPort
         if (!Account.google(c)) {
             val pass = Account.password(c) ?: throw MessagingException("Not signed in")
-            return make(Session.getInstance(props(s)), s).also { it.connect(host, port, email, pass) }
+            val user = (if (imap) s.imapUser else s.smtpUser)?.ifBlank { null } ?: email
+            val p = if (imap) pass else Account.smtpPassword(c) ?: pass
+            return make(Session.getInstance(props(s)), s).also { it.connect(host, port, user, p) }
         }
         val token = GoogleAuth.token(c)
         try {
@@ -745,6 +766,32 @@ object Imap {
     }
 
     /**
+     * What's wrong with a server's security certificate, in plain words; null if the error isn't about one. Mail
+     * only talks to servers whose certificate is valid and made for that server name, so nobody in between (on
+     * public Wi-Fi, say) can pretend to be your mail server and catch your password.
+     */
+    fun certProblem(e: Throwable): String? {
+        val chain = generateSequence(e) { x -> x.cause?.takeIf { it !== x } }.take(10).toList()
+        val msg = chain.mapNotNull { it.message }.joinToString(" ")
+        Regex("Can't verify identity of server: ?(\\S*)").find(msg)?.let { m ->
+            val host = m.groupValues[1].ifEmpty { "the server" }
+            return "The security certificate of $host is made out to a different name, so it might not be your mail server. " +
+                "Use the exact server name your provider gives (for your own domain this is often the hosting company's server name)."
+        }
+        return when {
+            chain.any { it is java.security.cert.CertificateExpiredException } || msg.contains("expired", true) && msg.contains("cert", true) ->
+                "The mail server's security certificate has expired (or the phone's date is wrong). Check the date and time; otherwise your provider needs to renew it."
+            chain.any { it is java.security.cert.CertPathValidatorException || it is java.security.cert.CertPathBuilderException } ||
+                msg.contains("Trust anchor", true) || msg.contains("certification path", true) ->
+                "The mail server's security certificate isn't trusted by this phone (it may be self-signed). For your safety Mail only connects to servers with a valid certificate. Ask your provider for the right server name."
+            else -> null
+        }
+    }
+
+    /** JavaMail's "STARTTLS required but not supported…": the server won't encrypt on that port (not a failed attempt). */
+    fun noStartTls(e: Throwable) = e.message?.let { Regex("(?i)STARTTLS (is )?required but").containsMatchIn(it) } == true
+
+    /**
      * Short human message for an exception. [provider] and [google] describe the account it happened on: by default
      * the active one (the sign-in screen passes the account it's trying).
      */
@@ -762,9 +809,12 @@ object Imap {
                 else "$provider refused the sign-in. Check the address and the password (most providers need an app password, made in your account's security settings), and that IMAP access is on."
             has(java.net.UnknownHostException::class.java) ->
                 if (provider == "Gmail") "No internet connection. Check Wi-Fi or mobile data and try again."
-                else "Couldn't reach $provider. Check Wi-Fi or mobile data. If the internet works, the server name may be wrong: add the account again with the right server settings."
+                else "Couldn't reach $provider. Check Wi-Fi or mobile data. If the internet works, the server name may be wrong: check it in Settings → Server settings."
             has(java.net.SocketTimeoutException::class.java) || has(java.net.ConnectException::class.java) ->
                 "$provider didn't respond. Check your connection and try again."
+            certProblem(e) != null -> certProblem(e)!!
+            chain.any { noStartTls(it) } ->
+                "$provider's server doesn't offer an encrypted connection (STARTTLS) on this port, so Mail won't send your password to it. Use SSL/TLS (port 993 for incoming, 465 for outgoing) in Server settings."
             has(javax.net.ssl.SSLException::class.java) ->
                 "Couldn't make a secure connection to $provider. Check the phone's date and time, or try another network."
             e is FolderClosedException || e is StoreClosedException -> "The connection to $provider dropped. Try again."

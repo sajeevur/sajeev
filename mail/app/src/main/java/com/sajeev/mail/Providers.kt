@@ -1,8 +1,9 @@
 package com.sajeev.mail
 
 /**
- * Where an account's mail lives: IMAP (reading) and SMTP (sending) servers. IMAP port 143 and SMTP ports 587 / 25
- * use STARTTLS; any other port uses TLS from the start.
+ * Where an account's mail lives: IMAP (reading) and SMTP (sending) servers, each with its port and security:
+ * SSL/TLS from the first byte, or STARTTLS (a plain connection that switches to TLS before signing in, and is
+ * dropped if the server won't). There is no unencrypted option: a password is never sent in the clear.
  */
 data class Server(
     val name: String, val imapHost: String, val imapPort: Int, val smtpHost: String, val smtpPort: Int,
@@ -12,8 +13,17 @@ data class Server(
     val appPassword: Boolean = true,
     /** What to do first, shown under the address (null: the usual app-password note). */
     val hint: String? = null,
+    /** SSL/TLS (true) or STARTTLS (false). By default from the port: 143 and 587 / 25 are STARTTLS ports. */
+    val imapSsl: Boolean = imapPort != 143,
+    val smtpSsl: Boolean = smtpPort != 587 && smtpPort != 25,
+    /** Sign-in names when they aren't the email address (null: the address). */
+    val imapUser: String? = null,
+    val smtpUser: String? = null,
 ) {
     val gmail get() = imapHost == "imap.gmail.com"
+    /** "imap.example.com:993 SSL/TLS" etc., for messages. */
+    fun incoming() = "$imapHost (port $imapPort, ${if (imapSsl) "SSL/TLS" else "STARTTLS"})"
+    fun outgoing() = "$smtpHost (port $smtpPort, ${if (smtpSsl) "SSL/TLS" else "STARTTLS"})"
 }
 
 /**
@@ -23,23 +33,27 @@ data class Server(
  */
 object Providers {
     val GMAIL = Server("Gmail", "imap.gmail.com", 993, "smtp.gmail.com", 465, "https://myaccount.google.com/apppasswords")
-    private val YAHOO = Server("Yahoo Mail", "imap.mail.yahoo.com", 993, "smtp.mail.yahoo.com", 465, "https://login.yahoo.com/account/security")
-    private val YAHOO_JP = Server("Yahoo! Japan Mail", "imap.mail.yahoo.co.jp", 993, "smtp.mail.yahoo.co.jp", 465, appPassword = false,
+    val YAHOO = Server("Yahoo Mail", "imap.mail.yahoo.com", 993, "smtp.mail.yahoo.com", 465, "https://login.yahoo.com/account/security")
+    val YAHOO_JP = Server("Yahoo! Japan Mail", "imap.mail.yahoo.co.jp", 993, "smtp.mail.yahoo.co.jp", 465, appPassword = false,
         hint = "Yahoo! Japan Mail: use your Yahoo! JAPAN password, and turn on IMAP in Yahoo! Mail settings first.")
-    private val AOL = Server("AOL Mail", "imap.aol.com", 993, "smtp.aol.com", 465, "https://login.aol.com/account/security")
-    private val ICLOUD = Server("iCloud Mail", "imap.mail.me.com", 993, "smtp.mail.me.com", 587, "https://account.apple.com/account/manage",
+    val AOL = Server("AOL Mail", "imap.aol.com", 993, "smtp.aol.com", 465, "https://login.aol.com/account/security")
+    val ICLOUD = Server("iCloud Mail", "imap.mail.me.com", 993, "smtp.mail.me.com", 587, "https://account.apple.com/account/manage",
         hint = "iCloud Mail: use an app-specific password (Apple Account → Sign-In and Security). Your Apple Account password won't work.")
-    private const val ZOHO_HINT = "Zoho Mail: use your Zoho password, or an app password if you use two-factor sign-in. " +
+    const val ZOHO_HINT = "Zoho Mail: use your Zoho password, or an app password if you use two-factor sign-in. " +
         "IMAP access must be on in Zoho Mail settings (Zoho's free plan may not include it)."
-    private val ZOHO = Server("Zoho Mail", "imap.zoho.com", 993, "smtp.zoho.com", 465, "https://accounts.zoho.com/home#security/app_password", false, ZOHO_HINT)
-    private val ZOHO_IN = Server("Zoho Mail", "imap.zoho.in", 993, "smtp.zoho.in", 465, "https://accounts.zoho.in/home#security/app_password", false, ZOHO_HINT)
-    private val ZOHO_EU = Server("Zoho Mail", "imap.zoho.eu", 993, "smtp.zoho.eu", 465, "https://accounts.zoho.eu/home#security/app_password", false, ZOHO_HINT)
-    private val YANDEX = Server("Yandex Mail", "imap.yandex.com", 993, "smtp.yandex.com", 465, "https://id.yandex.com/security/app-passwords",
+    val ZOHO = Server("Zoho Mail", "imap.zoho.com", 993, "smtp.zoho.com", 465, "https://accounts.zoho.com/home#security/app_password", false, ZOHO_HINT)
+    val ZOHO_IN = Server("Zoho Mail", "imap.zoho.in", 993, "smtp.zoho.in", 465, "https://accounts.zoho.in/home#security/app_password", false, ZOHO_HINT)
+    val ZOHO_EU = Server("Zoho Mail", "imap.zoho.eu", 993, "smtp.zoho.eu", 465, "https://accounts.zoho.eu/home#security/app_password", false, ZOHO_HINT)
+    val YANDEX = Server("Yandex Mail", "imap.yandex.com", 993, "smtp.yandex.com", 465, "https://id.yandex.com/security/app-passwords",
         hint = "Yandex Mail: use an app password, and allow mail apps in Yandex Mail settings (Mail clients).")
-    private val FASTMAIL = Server("Fastmail", "imap.fastmail.com", 993, "smtp.fastmail.com", 465, "https://app.fastmail.com/settings/security/apps")
+    val FASTMAIL = Server("Fastmail", "imap.fastmail.com", 993, "smtp.fastmail.com", 465, "https://app.fastmail.com/settings/security/apps")
     private const val GMX_HINT = "GMX: use your GMX password, and turn on IMAP access first (GMX settings → POP3 & IMAP)."
-    private val GMX = Server("GMX", "imap.gmx.com", 993, "mail.gmx.com", 465, appPassword = false, hint = GMX_HINT)
-    private val GMX_NET = Server("GMX", "imap.gmx.net", 993, "mail.gmx.net", 465, appPassword = false, hint = GMX_HINT)
+    val GMX = Server("GMX", "imap.gmx.com", 993, "mail.gmx.com", 465, appPassword = false, hint = GMX_HINT)
+    val GMX_NET = Server("GMX", "imap.gmx.net", 993, "mail.gmx.net", 465, appPassword = false, hint = GMX_HINT)
+    val MAILRU = Server("Mail.ru", "imap.mail.ru", 993, "smtp.mail.ru", 465,
+        hint = "Mail.ru: use a password for external apps (Mail.ru account → Security → Passwords for external apps). Your normal password won't work.")
+    val WEBDE = Server("WEB.DE", "imap.web.de", 993, "smtp.web.de", 587, appPassword = false,
+        hint = "WEB.DE: use your WEB.DE password, and turn on IMAP access first (WEB.DE settings → POP3/IMAP).")
 
     private val byDomain = mapOf(
         listOf("gmail.com", "googlemail.com") to GMAIL,
@@ -54,6 +68,8 @@ object Providers {
         listOf("fastmail.com", "fastmail.fm") to FASTMAIL,
         listOf("gmx.com", "gmx.us", "gmx.co.uk", "gmx.fr", "gmx.es") to GMX,
         listOf("gmx.net", "gmx.de", "gmx.at", "gmx.ch") to GMX_NET,
+        listOf("mail.ru", "inbox.ru", "list.ru", "bk.ru", "internet.ru") to MAILRU,
+        listOf("web.de") to WEBDE,
     ).flatMap { (ds, s) -> ds.map { it to s } }.toMap()
 
     fun domain(email: String) = email.substringAfterLast('@', "").trim().lowercase()

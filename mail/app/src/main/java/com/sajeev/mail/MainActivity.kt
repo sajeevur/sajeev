@@ -488,7 +488,7 @@ class MainActivity : BaseActivity() {
             }
             if (e is javax.mail.AuthenticationFailedException) {
                 popup(R.drawable.ic_warning, "Sign-in failed", Imap.explain(e), cRed)
-                    .secondary("Close").primary("Sign in again") { startActivity(Intent(this, LoginActivity::class.java)) }.show()
+                    .secondary("Close").primary("Sign in again") { signInAgain() }.show()
             }
         }) { r ->
             val quietNow = quietRun
@@ -543,6 +543,14 @@ class MainActivity : BaseActivity() {
                 }
                 p.secondary("Cancel").show()
             }
+            .apply {
+                // A password account's servers (port, SSL/TLS or STARTTLS, usernames) can be changed here.
+                if (!Account.google(this@MainActivity) && !Account.gmail(this@MainActivity)) Account.server(this@MainActivity).let { s ->
+                    item("Server settings", R.drawable.ic_dns, sub = "${s.imapHost} · ${s.smtpHost}") {
+                        startActivity(Intent(this@MainActivity, AccountSetupActivity::class.java).putExtra(AccountSetupActivity.MODE, AccountSetupActivity.EDIT))
+                    }
+                }
+            }
             .item("Accounts", R.drawable.ic_person_add, sub = Accounts.emails(this).size.let { if (it == 1) "Add another email account" else "$it accounts" }) { accounts() }
             .item("About", R.drawable.ic_info, sub = "Version ${version()}") { about() }
             .item("Sign out", R.drawable.ic_logout, color = cRed, sub = Account.email(this)) { signOut() }
@@ -550,6 +558,12 @@ class MainActivity : BaseActivity() {
     }
 
     // ---- accounts ----
+
+    /** The saved sign-in stopped working: Google's sign-in again, or the password screen with the saved servers. */
+    private fun signInAgain() {
+        if (Account.google(this)) startActivity(Intent(this, LoginActivity::class.java))
+        else startActivity(Intent(this, AccountSetupActivity::class.java).putExtra(AccountSetupActivity.MODE, AccountSetupActivity.AGAIN))
+    }
 
     private fun accounts() {
         val me = Accounts.active(this)

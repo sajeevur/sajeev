@@ -11,8 +11,8 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /**
- * The active account ([Accounts]): its Gmail address, and either Google sign-in or an app password. The password
- * is encrypted with a key kept in the Android Keystore.
+ * The active account ([Accounts]): its address, and either Google sign-in or a password with its mail servers.
+ * Passwords are encrypted with a key kept in the Android Keystore.
  */
 object Account {
     private const val ALIAS = "mail_account_key"
@@ -29,26 +29,54 @@ object Account {
     @Volatile var googleMode = false
     fun signedIn(c: Context) = email(c) != null && (google(c) || password(c) != null)
 
-    fun save(c: Context, email: String, pass: String, server: Server = Providers.GMAIL) {
-        prefs(c).edit().putString("email", email).putString("mode", "password").putString("pass", encrypt(pass))
+    /** The password for sending, when the outgoing server has its own sign-in (null: the same as for reading). */
+    fun smtpPassword(c: Context): String? {
+        val enc = prefs(c).getString("smtpPass", null) ?: return null
+        return try { decrypt(enc) } catch (e: Exception) { null }
+    }
+
+    /**
+     * Signs in with a password on [server]. [smtpPass] is the outgoing server's own password, when its sign-in
+     * differs from the incoming one (null: the same).
+     */
+    fun save(c: Context, email: String, pass: String, server: Server = Providers.GMAIL, smtpPass: String? = null) {
+        val e = prefs(c).edit().putString("email", email).putString("mode", "password").putString("pass", encrypt(pass))
             .putString("srvName", server.name).putString("imapHost", server.imapHost).putInt("imapPort", server.imapPort)
-            .putString("smtpHost", server.smtpHost).putInt("smtpPort", server.smtpPort).apply()
+            .putString("smtpHost", server.smtpHost).putInt("smtpPort", server.smtpPort)
+            .putBoolean("imapSsl", server.imapSsl).putBoolean("smtpSsl", server.smtpSsl)
+        if (server.imapUser != null) e.putString("imapUser", server.imapUser) else e.remove("imapUser")
+        if (server.smtpUser != null) e.putString("smtpUser", server.smtpUser) else e.remove("smtpUser")
+        if (smtpPass != null) e.putString("smtpPass", encrypt(smtpPass)) else e.remove("smtpPass")
+        e.apply()
         googleMode = false; label = server.name
     }
     fun saveGoogle(c: Context, email: String, name: String = "") {
         val e = prefs(c).edit().putString("email", email).putString("mode", "google").remove("pass")
-            .remove("srvName").remove("imapHost").remove("imapPort").remove("smtpHost").remove("smtpPort")
+        for (k in SERVER_KEYS) e.remove(k)
         if (name.isNotBlank() && this.name(c).isBlank()) e.putString("name", name.trim().take(80))
         e.apply()
         googleMode = true; label = "Gmail"
     }
-    /** The account's mail servers (accounts from before other providers were possible are Gmail). */
+    private val SERVER_KEYS = listOf("srvName", "imapHost", "imapPort", "smtpHost", "smtpPort", "imapSsl", "smtpSsl",
+        "imapUser", "smtpUser", "smtpPass")
+
+    /**
+     * The account's mail servers (accounts from before other providers were possible are Gmail; those from before
+     * the security choice existed take it from the port, as they always did).
+     */
     fun server(c: Context): Server {
         val p = prefs(c)
         val host = p.getString("imapHost", null)
-        val s = if (host == null) Providers.GMAIL else Server(p.getString("srvName", null) ?: host, host, p.getInt("imapPort", 993),
-            p.getString("smtpHost", null) ?: host.replaceFirst("imap", "smtp"), p.getInt("smtpPort", 465),
-            Providers.known(email(c) ?: "")?.appPasswordUrl)
+        val s = if (host == null) Providers.GMAIL else {
+            val known = Providers.known(email(c) ?: "")
+            val imapPort = p.getInt("imapPort", 993); val smtpPort = p.getInt("smtpPort", 465)
+            Server(p.getString("srvName", null) ?: host, host, imapPort,
+                p.getString("smtpHost", null) ?: host.replaceFirst("imap", "smtp"), smtpPort,
+                known?.appPasswordUrl, known?.appPassword ?: false, known?.hint,
+                imapSsl = if (p.contains("imapSsl")) p.getBoolean("imapSsl", true) else imapPort != 143,
+                smtpSsl = if (p.contains("smtpSsl")) p.getBoolean("smtpSsl", true) else smtpPort != 587 && smtpPort != 25,
+                imapUser = p.getString("imapUser", null), smtpUser = p.getString("smtpUser", null))
+        }
         label = s.name
         return s
     }
