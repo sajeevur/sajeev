@@ -3905,3 +3905,44 @@ Settings should a complete new window.
 ### Claude · 2026-12-10 05:05 UTC
 
 Building a full-screen Settings page now, with a new "Check for new mail" option (Manual only, or every 5, 10, 15, 30 or 60 minutes).
+
+---
+
+### Claude · 2026-12-10 05:07 UTC
+
+Settings now opens as a full screen, and it has a new **Check for new mail** setting. Both are pushed to GitHub.
+
+**Settings screen:** the ⚙ button opens a page with a back arrow, sectioned like this:
+- **Checking for mail:** Check for new mail (new), and Emails to scan per folder.
+- **Reading:** Load images automatically, and Button side.
+- **Writing:** Your name, and Signature.
+- **Privacy:** Blocked senders, Locked emails, and Locked senders.
+- **Account:** Server settings (for non-Gmail accounts), Accounts, and Sign out.
+- **About:** the version number.
+
+Each row shows its current value. Tapping a row opens its choices as a popup, and the row updates as soon as you pick.
+
+**Check for new mail:**
+- **Manual only:** Mail checks only when you tap ⟳ or pull the list down. A sender's screen also stops fetching on its own.
+- **Every 5, 10, 15, 30 or 60 minutes.** 10 minutes is the default, the same as before.
+- Automatic checks still wait until you stop scrolling, so the list doesn't jump.
+
+**Also:** if you change "Emails to scan per folder", the list reloads when you go back to it.
+
+**Limits:**
+- These checks only happen while Mail is open. Checking and notifying while the app is closed would need background sync, which is still an open question from earlier. Say if you want it.
+- The app builds, but I couldn't see the new screen here because there's no emulator, so please check it on the phone.
+
+Say **Build** for a signed APK.
+
+---
+
+### You · 2026-12-10 05:07 UTC
+
+Its used 7% of battery!
+
+---
+
+### Claude · 2026-12-10 05:08 UTC
+
+Looking for what could drain the battery. I found three things worth fixing:

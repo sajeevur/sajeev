@@ -2099,6 +2099,373 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && for i in 1 2 3 4; do git push -q -u origin ccr-0ad41868-k71xph && break; sleep $((2**i)); done; git status -sb | head -1
 ```
 
+Output:
+
+```
+404 messages, 677 steps, 5 detail parts
+## ccr-0ad41868-k71xph...origin/ccr-0ad41868-k71xph
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-10 05:07 UTC
+
+Settings now opens as a full screen, and it has a new **Check for new mail** setting. Both are pushed to GitHub.
+
+**Settings screen:** the ⚙ button opens a page with a back arrow, sectioned like this:
+- **Checking for mail:** Check for new mail (new), and Emails to scan per folder.
+- **Reading:** Load images automatically, and Button side.
+- **Writing:** Your name, and Signature.
+- **Privacy:** Blocked senders, Locked emails, and Locked senders.
+- **Account:** Server settings (for non-Gmail accounts), Accounts, and Sign out.
+- **About:** the version number.
+
+Each row shows its current value. Tapping a row opens its choices as a popup, and the row updates as soon as you pick.
+
+**Check for new mail:**
+- **Manual only:** Mail checks only when you tap ⟳ or pull the list down. A sender's screen also stops fetching on its own.
+- **Every 5, 10, 15, 30 or 60 minutes.** 10 minutes is the default, the same as before.
+- Automatic checks still wait until you stop scrolling, so the list doesn't jump.
+
+**Also:** if you change "Emails to scan per folder", the list reloads when you go back to it.
+
+**Limits:**
+- These checks only happen while Mail is open. Checking and notifying while the app is closed would need background sync, which is still an open question from earlier. Say if you want it.
+- The app builds, but I couldn't see the new screen here because there's no emulator, so please check it on the phone.
+
+Say **Build** for a signed APK.
+
+
+---
+
+### You · 2026-12-10 05:07 UTC
+
+Its used 7% of battery!
+
+<details><summary>🔧 Search for anything that keeps running in the background</summary>
+
+```bash
+cd /home/user/sajeev/mail/app/src/main/java/com/sajeev/mail && grep -n -iE "sensor|Timer|while ?\(true|scheduleAt|wakelock|WakeLock|\.idle\(|keepalive|noop|INFINITE|postDelayed|Executors|Thread \{|ConnectivityManager|registerNetwork|Service" *.kt | grep -v "^\s*//" | head -50
+```
+
+Output:
+
+```
+AccountSetupActivity.kt:183:        email.addTextChangedListener(watch { email.removeCallbacks(describeSoon); email.postDelayed(describeSoon, 600) })
+AccountSetupActivity.kt:434:        getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(root.windowToken, 0)
+AccountSetupActivity.kt:506:        Thread {
+ComposeActivity.kt:262:                while (true) {
+ComposeActivity.kt:308:        val clip = getSystemService(android.content.ClipboardManager::class.java).primaryClip
+ComposeActivity.kt:474:    private fun tooBig() = showError("Attachments are too big. Most email services take up to 25 MB in total. Remove some and try again.")
+Discover.kt:5:import android.net.ConnectivityManager
+Discover.kt:15:import java.util.concurrent.Executors
+Discover.kt:132:            while (true) {
+Discover.kt:163:/** DNS lookups through the phone's own resolver (no outside service sees them). */
+Discover.kt:171:        val cm = c.getSystemService(ConnectivityManager::class.java)
+Discover.kt:186:        val cm = c.getSystemService(ConnectivityManager::class.java)
+Discover.kt:234:    private val pool = Executors.newCachedThreadPool { r -> Thread(r, "discover").apply { isDaemon = true } }
+Discover.kt:346:                while (true) {
+Images.kt:7:import java.util.concurrent.Executors
+Images.kt:33:            val pool = Executors.newFixedThreadPool(6)
+Images.kt:72:        while (true) {
+Images.kt:90:                while (true) { val n = inp.read(buf); if (n < 0) break; total += n; if (total > 5_000_000) return@runCatching null; out.write(buf, 0, n) }
+Imap.kt:104:    private fun <T : Service> login(c: Context, imap: Boolean, make: (Session, Server) -> T): T {
+Imap.kt:126:        // isConnected asks the server (NOOP), so it runs outside the lock.
+Imap.kt:146:    private fun closeLater(s: Store) { Thread { runCatching { s.close() } }.start() }
+Imap.kt:308:                if (ir.keyEquals("SEARCH")) while (true) { val n = ir.readLong(); if (n < 0) break; out += n }
+Imap.kt:737:            BaseActivity.main.postDelayed({
+Loader.kt:81:        if (!showing) { card.removeCallbacks(showLater); if (delayMs <= 0) reveal() else card.postDelayed(showLater, delayMs) }
+Loader.kt:110:            duration = 700; repeatMode = ValueAnimator.REVERSE; repeatCount = ValueAnimator.INFINITE
+Loader.kt:114:            duration = 1400; repeatCount = ValueAnimator.INFINITE
+Loader.kt:125:        if (left > 0) { card.removeCallbacks(hideNow); card.postDelayed(hideNow, left); return }
+Mailbox.kt:48:        BaseActivity.main.postDelayed({
+Mailbox.kt:229:            val cm = c.getSystemService(android.net.ConnectivityManager::class.java)
+MainActivity.kt:185:        Thread { Mailbox.trimAttachments(this) }.start()
+MainActivity.kt:204:        main.removeCallbacks(autoTick); main.postDelayed(autoTick, 15_000)
+MainActivity.kt:456:        override fun run() { autoSync(); main.postDelayed(this, 15_000) }
+ReadActivity.kt:404:        Thread {
+ReadActivity.kt:509:                        getSystemService(android.print.PrintManager::class.java).print(name, view.createPrintDocumentAdapter(name),
+Setup.kt:4:import android.net.ConnectivityManager
+Setup.kt:44:    private fun online(c: Context) = runCatching { c.getSystemService(ConnectivityManager::class.java)?.activeNetwork != null }.getOrDefault(true)
+Ui.kt:22:import java.util.concurrent.Executors
+Ui.kt:91:        if (idleFor() >= ms) block() else main.postDelayed({ whenIdle(ms, block) }, 1000)
+Ui.kt:202:        val cm = getSystemService(android.content.ClipboardManager::class.java)
+Ui.kt:247:        main.postDelayed({ p.dismiss() }, (1500L + msg.length * 40L).coerceAtMost(5000L))
+Ui.kt:383:        val km = getSystemService(android.app.KeyguardManager::class.java)
+Ui.kt:455:        val worker = Executors.newSingleThreadExecutor()
+Ui.kt:457:        val reader = Executors.newSingleThreadExecutor()
+```
+
+</details>
+<details><summary>🔧 Read the delayed refresh and sync code</summary>
+
+```bash
+sed -n 40,60p Mailbox.kt; sed -n 728,745p Imap.kt; grep -n "fun sync" Imap.kt; sed -n "$(grep -n 'fun sync' Imap.kt | head -1 | cut -d: -f1),+75p" Imap.kt
+```
+
+Output:
+
+```
+    @Volatile var onUpdated: ((String) -> Unit)? = null
+
+    /**
+     * Fetches [folder]'s new emails in the background a few seconds from now (Gmail files a sent email in Sent
+     * right after sending), then tells [onUpdated]. Failures are silent: the next refresh catches up.
+     */
+    fun refreshSoon(c: Context, folder: String, delayMs: Long = 3000) {
+        val app = c.applicationContext
+        BaseActivity.main.postDelayed({
+            BaseActivity.worker.execute {
+                if (BaseActivity.switching || cache(app, folder).updated == 0L) return@execute   // never loaded: it loads when opened
+                if (runCatching { Imap.sync(app, folder) { } }.isSuccess) BaseActivity.main.post { onUpdated?.invoke(folder) }
+            }
+        }, delayMs)
+    }
+
+    /** Drop what's in memory (switching account). */
+    @Synchronized fun forget() { caches.clear() }
+
+    private fun file(c: Context, key: String) = File(c.filesDir, "cache${Accounts.sfx(c)}_$key.json")
+
+                })
+            })
+        }
+        login(c, false) { ss, s -> ss.getTransport(smtpProtocol(s)) }.use { t -> t.sendMessage(msg, msg.allRecipients) }
+        // Gmail files sent mail in Sent by itself; many others don't. A moment later (so a provider that does has
+        // done it), a copy goes there unless it's already there: in the background, so sending doesn't wait. Not
+        // if you've switched account by then (it would land in the other account's Sent).
+        if (!Account.gmail(c)) {
+            val app = c.applicationContext; val account = Accounts.active(app)
+            BaseActivity.main.postDelayed({
+                BaseActivity.worker.execute { if (Accounts.active(app) == account) runCatching { saveToSent(app, msg) } }
+            }, 2500)
+        }
+    }
+
+    /** Adds a just-sent email to the Sent folder, unless the provider already filed it there. */
+    private fun saveToSent(c: Context, msg: MimeMessage) {
+        val id = msg.messageID ?: return
+320:    fun sync(c: Context, key: String, progress: (String) -> Unit): SyncResult {
+    fun sync(c: Context, key: String, progress: (String) -> Unit): SyncResult {
+        val cache = Mailbox.cache(c, key)
+        val limit = Mailbox.scanLimit(c)
+        var added = 0
+        withFolder(c, key, Folder.READ_ONLY, condstore = true) { f, modseq ->
+            val uv = f.uidValidity
+            val incremental = cache.uidValidity == uv && cache.limit == limit && cache.modseq > 0 && modseq > 0 &&
+                cache.mails.isNotEmpty()
+            val next = HashMap<Long, Mail>()
+            if (incremental) {
+                progress("Checking for new mail…")
+                val minUid = cache.mails.keys.min()
+                val maxUid = cache.mails.keys.max()
+                val server = uidsFrom(f, minUid)
+                val onServer = server.toHashSet()
+                for ((u, m) in cache.mails) if (u in onServer) next[u] = m        // drop deleted / moved
+                // read / unread changes since the last check
+                if (modseq != cache.modseq) for (m in f.getMessagesByUIDChangedSince(minUid, UIDFolder.LASTUID, cache.modseq)) {
+                    val u = runCatching { f.getUID(m) }.getOrNull() ?: continue
+                    val o = next[u] ?: continue
+… (56 more lines)
+```
+
+</details>
+<details><summary>🔧 Read disconnect and lifecycle hooks</summary>
+
+```bash
+grep -n "fun disconnect" -A12 Imap.kt; grep -n "override fun onStart\|override fun onStop\|override fun onPause\|override fun onResume" *.kt; grep -n "javaScriptEnabled" *.kt
+```
+
+Output:
+
+```
+140:    fun disconnect() {
+141-        val old = synchronized(lock) { store.also { store = null; storeUser = null } }
+142-        old?.let { closeLater(it) }
+143-    }
+144-
+145-    /** Closing says goodbye to the server, which can take a while on a bad connection: done on its own thread. */
+146-    private fun closeLater(s: Store) { Thread { runCatching { s.close() } }.start() }
+147-
+148-    /**
+149-     * Usual folder names, for servers that don't mark their special folders (Gmail names them per language, so it
+150-     * is looked up by IMAP attribute first). Each name also counts directly inside INBOX ("INBOX.Sent Items"),
+151-     * where some servers keep every folder.
+152-     */
+ComposeActivity.kt:507:    override fun onStop() {
+MainActivity.kt:193:    override fun onResume() {
+MainActivity.kt:459:    override fun onPause() { super.onPause(); main.removeCallbacks(autoTick); Mailbox.onUpdated = null }
+SenderActivity.kt:115:    override fun onResume() { super.onResume(); load() }
+SettingsActivity.kt:26:    override fun onResume() {
+Ui.kt:274:    override fun onPause() { super.onPause(); Hand.save(this) }
+Ui.kt:276:    override fun onResume() {
+ReadActivity.kt:117:            settings.javaScriptEnabled = false
+ReadActivity.kt:501:            settings.javaScriptEnabled = false; settings.blockNetworkLoads = true
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-10 05:08 UTC
+
+Looking for what could drain the battery. I found three things worth fixing:
+
+<details><summary>🔧 Pause animations off-screen, close idle connection, skip unchanged cache writes</summary>
+
+```bash
+python3 - <<'EOF'
+# 1. Loader: stop animations while the screen is in the background; don't redraw the dots every frame
+p='Loader.kt'; s=open(p).read()
+old_start=s.index("        bob = ObjectAnimator.ofFloat(envelope")
+old_end=s.index("    }\n", s.index("            start()\n        }\n", old_start))  # end of reveal
+block=s[old_start:old_end]
+new_block="""        startAnims()
+"""
+s=s[:old_start]+new_block+s[old_end:]
+s=s.replace("""    fun hide() {""","""    private var lastDots = -1
+    private fun startAnims() {
+        bob?.cancel(); dots?.cancel()
+        bob = ObjectAnimator.ofFloat(envelope, View.TRANSLATION_Y, a.px(4).toFloat(), -a.px(4).toFloat()).apply {
+            duration = 700; repeatMode = ValueAnimator.REVERSE; repeatCount = ValueAnimator.INFINITE
+            interpolator = AccelerateDecelerateInterpolator(); start()
+        }
+        dots = ValueAnimator.ofInt(0, 4).apply {
+            duration = 1400; repeatCount = ValueAnimator.INFINITE
+            // Only when the number of dots changes: setting the text every frame redraws the card ~60 times a second.
+            addUpdateListener { val n = (it.animatedValue as Int).coerceAtMost(3); if (n != lastDots) { lastDots = n; title.text = dotted(n) } }
+            start()
+        }
+    }
+
+    /** The screen went to the background: stop the animations (they would keep the phone busy unseen). */
+    fun pause() { bob?.cancel(); dots?.cancel() }
+    /** Back on screen: start them again if the popup is up. */
+    fun resume() { if (showing) startAnims() }
+
+    fun hide() {""",1)
+open(p,'w').write(s)
+
+# 2. Lifecycle: pause loaders; close the mail connection a minute after Mail leaves the screen
+p='MainActivity.kt'; s=open(p).read()
+s=s.replace("""    override fun onPause() { super.onPause(); main.removeCallbacks(autoTick); Mailbox.onUpdated = null }""",
+"""    override fun onPause() { super.onPause(); main.removeCallbacks(autoTick); Mailbox.onUpdated = null }
+    override fun onStop() { super.onStop(); if (::loader.isInitialized) loader.pause() }
+    override fun onStart() { super.onStart(); if (::loader.isInitialized) loader.resume() }""")
+open(p,'w').write(s)
+p='SenderActivity.kt'; s=open(p).read()
+s=s.replace("""    override fun onResume() { super.onResume(); load() }""","""    override fun onResume() { super.onResume(); load() }
+    override fun onStop() { super.onStop(); if (::loader.isInitialized) loader.pause() }
+    override fun onStart() { super.onStart(); if (::loader.isInitialized) loader.resume() }""")
+open(p,'w').write(s)
+p='Ui.kt'; s=open(p).read()
+old="""    override fun onPause() { super.onPause(); Hand.save(this) }"""
+assert old in s
+s=s.replace(old, old+"""
+
+    // Mail off the screen for a minute: close the connection to the mail server, so nothing stays open in the
+    // background. Queued behind any work still running, so a refresh in progress finishes first.
+    override fun onStart() { super.onStart(); visible++; main.removeCallbacks(closeIdle) }
+    override fun onStop() { super.onStop(); visible--; if (visible <= 0) { main.removeCallbacks(closeIdle); main.postDelayed(closeIdle, 60_000) } }""")
+s=s.replace("""        val worker = Executors.newSingleThreadExecutor()""","""        val worker = Executors.newSingleThreadExecutor()
+        private var visible = 0
+        private val closeIdle = Runnable { worker.execute { if (visible <= 0) Imap.disconnect() } }""",1)
+open(p,'w').write(s)
+
+# 3. Sync: don't rewrite the whole cache file when nothing changed
+p='Imap.kt'; s=open(p).read()
+old="""            cache.uidValidity = uv
+            cache.limit = limit
+            cache.modseq = modseq
+            cache.mails = next
+            cache.updated = System.currentTimeMillis()
+            Mailbox.save(c, key)"""
+assert old in s
+s=s.replace(old,"""            // Nothing new (the usual automatic check): skip rewriting the whole cache file, which for a big
+            // mailbox is megabytes of work every time.
+            val changed = cache.uidValidity != uv || cache.limit != limit || cache.modseq != modseq || cache.mails != next
+            cache.uidValidity = uv
+            cache.limit = limit
+            cache.modseq = modseq
+            cache.mails = next
+            cache.updated = System.currentTimeMillis()
+            if (changed) Mailbox.save(c, key)""")
+open(p,'w').write(s)
+EOF
+sed -n "$(grep -n 'private fun reveal' Loader.kt | cut -d: -f1),+14p" Loader.kt; grep -n "override fun onStop" ComposeActivity.kt -A3; grep -n "updated" Mailbox.kt | head
+```
+
+Output:
+
+```
+    private fun reveal() {
+        if (showing) return
+        showing = true
+        shownAt = System.currentTimeMillis()
+        // Stop a fade-out still running from the last hide() (its end would hide the card again).
+        card.animate().setListener(null); card.animate().cancel(); veil.animate().cancel(); bob?.cancel(); dots?.cancel()
+        veil.visibility = View.VISIBLE; veil.alpha = 0f; veil.animate().alpha(1f).setDuration(200).start()
+        card.alpha = 0f; card.scaleX = 0.85f; card.scaleY = 0.85f
+        card.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(260).setInterpolator(OvershootInterpolator(1.4f))
+            .setListener(null).start()
+        startAnims()
+    }
+    }
+
+    private var lastDots = -1
+507:    override fun onStop() {
+508-        super.onStop()
+509-        if (::body.isInitialized && !sent && !discarded && !isChangingConfigurations && state() != initial && !blank()) saveDraft()
+510-    }
+29:        var uidValidity: Long, @Volatile var mails: Map<Long, Mail>, var updated: Long,
+39:    /** Told when a folder's cache was updated in the background (the main screen redraws its list). */
+50:                if (BaseActivity.switching || cache(app, folder).updated == 0L) return@execute   // never loaded: it loads when opened
+107:                w.name("uv").value(cache.uidValidity).name("t").value(cache.updated)
+```
+
+</details>
+<details><summary>🔧 Fix a stray brace and compile</summary>
+
+```bash
+python3 - <<'EOF'
+p='Loader.kt'; s=open(p).read()
+s=s.replace("        startAnims()\n    }\n    }\n","        startAnims()\n    }\n",1)
+open(p,'w').write(s)
+EOF
+grep -n "dotted(" Loader.kt; cd /home/user/sajeev/mail && timeout 580 gradle :app:assembleRelease -q --console=plain -Pkotlin.compiler.execution.strategy=in-process 2>&1 | grep -vE "JAVA_TOOL_OPTIONS|_JAVA_OPTIONS"; echo "build exit: ${PIPESTATUS[0]}"
+```
+
+Output:
+
+```
+78:        title.text = dotted(3)
+90:    private fun dotted(n: Int): CharSequence {
+122:            addUpdateListener { val n = (it.animatedValue as Int).coerceAtMost(3); if (n != lastDots) { lastDots = n; title.text = dotted(n) } }
+build exit: 0
+```
+
+</details>
+<details><summary>🔧 Commit, update the chat log and push</summary>
+
+```bash
+cd /home/user/sajeev && git add mail/app/src && git commit -q -m "Mail: use less battery
+
+- The loading popup's animations stop while Mail is in the background,
+  and its dots no longer redraw the popup 60 times a second.
+- The connection to the mail server closes a minute after Mail leaves
+  the screen, after any refresh still running.
+- A check that finds nothing new no longer rewrites the whole mail
+  cache file (megabytes for a big mailbox).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && python3 /tmp/claude-0/s/835631861002/scratchpad/tools/chat2md.py /root/.claude/projects/-home-user-sajeev/f9980611-3be7-5afc-bf66-a85d6ba6f286.jsonl mail/CHAT.md && ! grep -rqF -f /tmp/claude-0/s/835631861002/scratchpad/tools/secrets.nonempty mail/CHAT.md mail/chat && ! grep -rqiE "[a-z0-9._%+-]+@gmail\.com" mail/CHAT.md mail/chat && git add mail/CHAT.md mail/chat && git commit -q -m "Mail: update chat log (battery)
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && for i in 1 2 3 4; do git push -q -u origin ccr-0ad41868-k71xph && break; sleep $((2**i)); done; git status -sb | head -1
+```
+
 </details>
 
 ---
