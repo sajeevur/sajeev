@@ -3738,3 +3738,29 @@ Still this is not changed to modal or popup !
 ### Claude · 2026-12-10 03:44 UTC
 
 The circled spinner is the pull-down refresh spinner. Both pull-down and ⟳ will now show the dimmed loading popup instead. Making that change now.
+
+---
+
+### Claude · 2026-12-10 03:45 UTC
+
+Fixed and pushed. The spinner you circled is the one that appears when you pull the list down. The ⟳ button already showed the loading popup, but pulling down still showed only that small spinner.
+
+**What changed:**
+- Pulling down now shows the same loading popup as ⟳, on the main list and on a sender's emails.
+- The popup now dims the list behind it and blocks taps until the refresh finishes, so it works like a real popup. Before, it floated over the list without dimming it.
+
+The app builds, but I couldn't test the new popup here because there's no Android emulator, so please check it on the phone.
+
+Say **Build** for a signed APK.
+
+---
+
+### You · 2026-12-10 04:17 UTC
+
+Build
+
+---
+
+### Claude · 2026-12-10 04:17 UTC
+
+Building version 1.48 now. It takes a few minutes.

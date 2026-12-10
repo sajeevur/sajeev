@@ -556,6 +556,88 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && for i in 1 2 3 4; do git push -q -u origin ccr-0ad41868-k71xph && break; sleep $((2**i)); done; git status -sb | head -1; git log --oneline -2
 ```
 
+Output:
+
+```
+387 messages, 643 steps, 5 detail parts
+## ccr-0ad41868-k71xph...origin/ccr-0ad41868-k71xph
+17f8326 Mail: update chat log (refresh popup)
+4186aa2 Mail: pull-down refresh shows the loading popup
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-10 03:45 UTC
+
+Fixed and pushed. The spinner you circled is the one that appears when you pull the list down. The ⟳ button already showed the loading popup, but pulling down still showed only that small spinner.
+
+**What changed:**
+- Pulling down now shows the same loading popup as ⟳, on the main list and on a sender's emails.
+- The popup now dims the list behind it and blocks taps until the refresh finishes, so it works like a real popup. Before, it floated over the list without dimming it.
+
+The app builds, but I couldn't test the new popup here because there's no Android emulator, so please check it on the phone.
+
+Say **Build** for a signed APK.
+
+
+---
+
+### You · 2026-12-10 04:17 UTC
+
+Build
+
+<details><summary>🔧 Get the latest GitHub build run number</summary>
+
+```bash
+gh api "repos/sajeevur/sajeev/actions/workflows/mail.yml/runs?per_page=2" --jq '.workflow_runs[] | "\(.run_number) \(.head_sha[0:7]) \(.status) \(.conclusion)"'
+```
+
+Output:
+
+```
+48 17f8326 completed success
+47 42d8004 completed success
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-10 04:17 UTC
+
+Building version 1.48 now. It takes a few minutes.
+
+<details><summary>🔧 Build, sign and verify the release APK</summary>
+
+```bash
+cd /home/user/sajeev/mail && S=/tmp/claude-0/s/835631861002/scratchpad && cp $S/key/mail.keystore app/release.keystore && (MAIL_SIGNING_PASSWORD=$(cat $S/key/password.txt) GITHUB_RUN_NUMBER=48 timeout 580 gradle clean :app:assembleRelease -q --console=plain -Pkotlin.compiler.execution.strategy=in-process 2>&1 | grep -vE "JAVA_TOOL_OPTIONS|_JAVA_OPTIONS"; echo "build exit: ${PIPESTATUS[0]}"); rm -f app/release.keystore; A=app/build/outputs/apk/release/app-release.apk; $S/sdk/build-tools/34.0.0/apksigner verify --print-certs $A 2>&1 | grep -E "SHA-1|DOES NOT|ERROR"; $S/sdk/build-tools/34.0.0/aapt dump badging $A 2>/dev/null | grep -oE "versionName='[^']+'"; cp $A $S/out/Mail.apk; git -C /home/user/sajeev status --short | head -3
+```
+
+Output:
+
+```
+build exit: 0
+Signer #1 certificate SHA-1 digest: 65c33625fa4dd7e91cba5d398b13e1ca1e2d6300
+versionName='1.48'
+```
+
+</details>
+<details><summary>🔧 Sent you: Mail.apk</summary>
+
+Mail 1.48: pulling down to refresh now shows the loading popup. It's signed with the same key, so it installs over 1.47.
+
+</details>
+<details><summary>🔧 Update the chat log and push</summary>
+
+```bash
+cd /home/user/sajeev && python3 /tmp/claude-0/s/835631861002/scratchpad/tools/chat2md.py /root/.claude/projects/-home-user-sajeev/f9980611-3be7-5afc-bf66-a85d6ba6f286.jsonl mail/CHAT.md && ! grep -rqF -f /tmp/claude-0/s/835631861002/scratchpad/tools/secrets.nonempty mail/CHAT.md mail/chat && ! grep -rqiE "[a-z0-9._%+-]+@gmail\.com" mail/CHAT.md mail/chat && git add mail/CHAT.md mail/chat && git commit -q -m "Mail: update chat log (build 1.48)
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && for i in 1 2 3 4; do git push -q -u origin ccr-0ad41868-k71xph && break; sleep $((2**i)); done; git status -sb | head -1
+```
+
 </details>
 
 ---
