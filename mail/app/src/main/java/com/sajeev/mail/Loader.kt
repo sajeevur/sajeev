@@ -23,6 +23,8 @@ import android.widget.TextView
  */
 class Loader(private val a: BaseActivity, parent: FrameLayout) {
     private val card: LinearLayout
+    /** Dims the area behind the card and blocks taps, so it works like a popup. */
+    private val veil: FrameLayout
     private val title: TextView
     private val detail: TextView
     private val envelope: ImageView
@@ -36,8 +38,13 @@ class Loader(private val a: BaseActivity, parent: FrameLayout) {
         card = LinearLayout(a).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
             background = a.round(a.cPopup, 24, a.cBorder, 1.5f); elevation = a.px(12).toFloat()
-            setPadding(a.px(28), a.px(26), a.px(28), a.px(22)); visibility = View.GONE
-            isClickable = true   // don't let taps fall through to the list
+            setPadding(a.px(28), a.px(26), a.px(28), a.px(22))
+            isClickable = true
+        }
+        veil = FrameLayout(a).apply {
+            setBackgroundColor(if (a.dark) 0x99000000.toInt() else 0x66000000)
+            visibility = View.GONE; isClickable = true; isFocusable = true   // taps don't reach the list
+            elevation = a.px(16).toFloat()   // above the Compose button
         }
         // Animated image: spinning ring + bobbing envelope in a soft circle.
         val art = FrameLayout(a)
@@ -61,7 +68,8 @@ class Loader(private val a: BaseActivity, parent: FrameLayout) {
         // Width set from the screen once, never from the text.
         val dm = a.resources.displayMetrics
         val w = minOf((dm.widthPixels * 0.78f).toInt(), a.px(340))
-        parent.addView(card, FrameLayout.LayoutParams(w, -2, Gravity.CENTER).apply { bottomMargin = a.px(40) })
+        veil.addView(card, FrameLayout.LayoutParams(w, -2, Gravity.CENTER).apply { bottomMargin = a.px(40) })
+        parent.addView(veil, FrameLayout.LayoutParams(-1, -1))
     }
 
     /** Starts (after [delayMs]) or updates the popup. */
@@ -93,8 +101,8 @@ class Loader(private val a: BaseActivity, parent: FrameLayout) {
         showing = true
         shownAt = System.currentTimeMillis()
         // Stop a fade-out still running from the last hide() (its end would hide the card again).
-        card.animate().setListener(null); card.animate().cancel(); bob?.cancel(); dots?.cancel()
-        card.visibility = View.VISIBLE
+        card.animate().setListener(null); card.animate().cancel(); veil.animate().cancel(); bob?.cancel(); dots?.cancel()
+        veil.visibility = View.VISIBLE; veil.alpha = 0f; veil.animate().alpha(1f).setDuration(200).start()
         card.alpha = 0f; card.scaleX = 0.85f; card.scaleY = 0.85f
         card.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(260).setInterpolator(OvershootInterpolator(1.4f))
             .setListener(null).start()
@@ -116,9 +124,10 @@ class Loader(private val a: BaseActivity, parent: FrameLayout) {
         val left = 900 - (System.currentTimeMillis() - shownAt)
         if (left > 0) { card.removeCallbacks(hideNow); card.postDelayed(hideNow, left); return }
         showing = false
+        veil.animate().alpha(0f).setDuration(180).start()
         card.animate().alpha(0f).scaleX(0.9f).scaleY(0.9f).setDuration(180).setListener(object : AnimatorListenerAdapter() {
             override fun onAnimationEnd(animation: Animator) {
-                card.visibility = View.GONE; bob?.cancel(); dots?.cancel(); envelope.translationY = 0f
+                veil.visibility = View.GONE; bob?.cancel(); dots?.cancel(); envelope.translationY = 0f
             }
         }).start()
     }

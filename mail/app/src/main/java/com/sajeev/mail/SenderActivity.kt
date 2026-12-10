@@ -65,7 +65,10 @@ class SenderActivity : BaseActivity() {
         swipe = androidx.swiperefreshlayout.widget.SwipeRefreshLayout(this).apply {
             addView(list)
             setColorSchemeColors(cAccent); setProgressBackgroundColorSchemeColor(cCard)
-            setOnRefreshListener { refreshSender() }
+            setOnRefreshListener {
+                isRefreshing = false   // the loading popup shows instead of the small spinner
+                loader.show("Refreshing", "Checking for new mail", delayMs = 0); refreshSender()
+            }
         }
         val area = FrameLayout(this)
         area.addView(swipe)

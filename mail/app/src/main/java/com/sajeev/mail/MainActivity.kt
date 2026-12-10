@@ -138,7 +138,11 @@ class MainActivity : BaseActivity() {
             setColorSchemeColors(cAccent)
             setProgressBackgroundColorSchemeColor(cCard)
             setOnChildScrollUpCallback { _, _ -> list.canScrollVertically(-1) }
-            setOnRefreshListener { if (syncing) quietRun = false else sync(force = true) }
+            // Pull down works like ⟳: the loading popup, not the small spinner.
+            setOnRefreshListener {
+                isRefreshing = false
+                if (syncing) { quietRun = false; loader.show("Refreshing", "Checking for new mail", delayMs = 0) } else sync(force = true, now = true)
+            }
         }
         // Compose button floating over the list.
         listArea = FrameLayout(this)
@@ -469,8 +473,7 @@ class MainActivity : BaseActivity() {
         val firstLoad = Mailbox.cache(this, f).mails.isEmpty()
         if (!quiet) {
             refresh()
-            // Pull-to-refresh already shows its own spinner; otherwise the animated popup.
-            if (!swipe.isRefreshing) loader.show(if (firstLoad) "Connecting to ${Account.label}" else if (now) "Refreshing" else "Checking for new mail",
+            loader.show(if (firstLoad) "Connecting to ${Account.label}" else if (now) "Refreshing" else "Checking for new mail",
                 if (firstLoad) "The first time can take a minute for a big mailbox." else if (now) "Checking for new mail" else "",
                 delayMs = if (now) 0 else 600)
         }
