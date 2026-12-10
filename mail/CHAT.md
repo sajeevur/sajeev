@@ -3764,3 +3764,18 @@ Build
 ### Claude · 2026-12-10 04:17 UTC
 
 Building version 1.48 now. It takes a few minutes.
+
+---
+
+### Claude · 2026-12-10 04:19 UTC
+
+Mail 1.48 is attached above. It's signed with the same key, so it installs over 1.47 and keeps your accounts. The chat log on GitHub is updated.
+
+Pulling the list down should now show the same loading popup as ⟳, with the list dimmed behind it, instead of the small round spinner. This is the first build with that change, so please check it on the phone.
+
+---
+
+### You · 2026-12-10 04:53 UTC
+
+[screenshot]
+Why that header is having white background still? Can display as it is an icon without bg. Suggest
