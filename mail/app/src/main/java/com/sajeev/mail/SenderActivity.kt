@@ -76,7 +76,8 @@ class SenderActivity : BaseActivity() {
         root.addView(area, lp(h = 0, weight = 1f))
         // Fetch this sender's emails by itself only on the first visit, or if that was over 10 minutes ago.
         // Silently, once you stop touching the screen for a few seconds; the list updates when you're idle.
-        if (Mailbox.scanLimit(this) > 0 && System.currentTimeMillis() - Mailbox.senderFetched(this, folder, key) > Mailbox.STALE_MS) {
+        if (Mailbox.scanLimit(this) > 0 && Mailbox.refreshMs(this) > 0 &&
+            System.currentTimeMillis() - Mailbox.senderFetched(this, folder, key) > maxOf(Mailbox.refreshMs(this), Mailbox.STALE_MS)) {
             whenIdle(IDLE_MS) { refreshSender(quiet = true) }
         }
     }

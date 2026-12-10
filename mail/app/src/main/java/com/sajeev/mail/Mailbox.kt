@@ -204,6 +204,13 @@ object Mailbox {
         fetchPrefs(c).edit().putLong("$folder|$key", System.currentTimeMillis()).apply()
 
     /** How many of the newest emails per folder to scan. 0 = all. */
+    /** Minutes between automatic checks for new mail while the app is open; 0 = only ⟳ and pull-down. */
+    fun refreshMins(c: Context) = global(c).getInt("refresh", 10)
+    fun setRefreshMins(c: Context, m: Int) { global(c).edit().putInt("refresh", m).apply() }
+    fun refreshMs(c: Context) = refreshMins(c) * 60_000L
+    val REFRESH_OPTIONS = intArrayOf(0, 5, 10, 15, 30, 60)
+    fun refreshLabel(m: Int) = when (m) { 0 -> "Manual only"; 60 -> "Every hour"; else -> "Every $m minutes" }
+
     fun scanLimit(c: Context) = global(c).getInt("scan", 10000)
     fun setScanLimit(c: Context, n: Int) { global(c).edit().putInt("scan", n).apply() }
 

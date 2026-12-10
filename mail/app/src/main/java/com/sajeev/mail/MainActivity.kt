@@ -64,7 +64,7 @@ class MainActivity : BaseActivity() {
         header.addView(headerIcon(R.drawable.ic_refresh) {
             if (syncing) { quietRun = false; loader.show("Refreshing", "Checking for new mail", delayMs = 0) } else sync(force = true, now = true)
         })
-        header.addView(headerIcon(R.drawable.ic_settings) { settings() })
+        header.addView(headerIcon(R.drawable.ic_settings) { startActivity(Intent(this, SettingsActivity::class.java)) })
         // The account you're in; tap to switch to another or add one.
         header.addView(avatar(Account.email(this) ?: "?", 32).apply {
             contentDescription = "Accounts"; setOnClickListener { accounts() }
@@ -188,12 +188,15 @@ class MainActivity : BaseActivity() {
     }
 
     private var firstResume = true
+    private var scanSeen = -1
 
     override fun onResume() {
         super.onResume()
         if (!::list.isInitialized) return
         placeFab()
         refresh()
+        // "Emails to scan" changed in Settings: load the folder again with the new limit.
+        Mailbox.scanLimit(this).let { if (scanSeen != -1 && it != scanSeen && !syncing) sync(force = true); scanSeen = it }
         // A folder fetched in the background (e.g. Sent after sending): show it straight away.
         Mailbox.onUpdated = { f -> if (f == folder && !isDestroyed) { if (syncing) Unit else whenIdle { refresh(keepPlace = true) } } }
         // Coming back to the app: fetch only if the last fetch was over 10 minutes ago.
@@ -432,7 +435,7 @@ class MainActivity : BaseActivity() {
     private fun toggle(key: String) { if (!selected.remove(key)) selected += key; refresh() }
 
     /**
-     * Automatic refresh: only when this folder was last fetched over [Mailbox.STALE_MS] (10 minutes) ago, and
+     * Automatic refresh: only when this folder was last fetched longer ago than the interval chosen in Settings (10 minutes unless changed; never for \"Manual only\"), and
      * only while you're not using the screen (no touch or scroll for a few seconds). It runs silently in the
      * background, and the list is updated once you're idle again, keeping your place. A folder that was never
      * loaded loads at once (there is nothing to show yet). Pull-down and ⟳ always fetch, with the popup.
@@ -441,7 +444,9 @@ class MainActivity : BaseActivity() {
         if (syncing || isFinishing || isDestroyed) return
         val cache = Mailbox.cache(this, folder)
         if (cache.updated == 0L && cache.mails.isEmpty()) { sync(); return }
-        if (System.currentTimeMillis() - cache.updated <= Mailbox.STALE_MS) return
+        val every = Mailbox.refreshMs(this)
+        if (every == 0L) return   // "Manual only": just ⟳ and pull-down
+        if (System.currentTimeMillis() - cache.updated <= every) return
         if (idleFor() < IDLE_MS || scrolling) return
         sync(quiet = true)
     }
@@ -512,60 +517,6 @@ class MainActivity : BaseActivity() {
         }
     }
 
-    // ---- settings ----
-
-    private fun settings() {
-        val lim = Mailbox.scanLimit(this)
-        val blocked = Mailbox.blocked(this)
-        popup(R.drawable.ic_settings, "Settings")
-            .item("Emails to scan per folder", R.drawable.ic_list, sub = if (lim == 0) "All emails" else "Newest ${n(lim)}") {
-                val opts = intArrayOf(2000, 10000, 50000, 0)
-                val labels = listOf("Newest 2,000" to "Fastest", "Newest 10,000" to "Recommended",
-                    "Newest 50,000" to "Slower first load", "All emails" to "Slow the first time")
-                val p = popup(R.drawable.ic_list, "Emails to scan per folder", "More emails means a slower first load. Later refreshes stay quick.")
-                opts.forEachIndexed { i, o ->
-                    p.item(labels[i].first, sub = labels[i].second, checked = o == lim) { Mailbox.setScanLimit(this, o); sync(force = true) }
-                }
-                p.secondary("Cancel").show()
-            }
-            .item("Blocked senders", R.drawable.ic_block, sub = if (blocked.isEmpty()) "None" else plural(blocked.size, "sender")) { blockedList() }
-            .item("Locked emails", R.drawable.ic_lock, sub = Mailbox.locked(this).let { if (it.isEmpty()) "None" else plural(it.size, "email") }) { lockedEmails() }
-            .item("Locked senders", R.drawable.ic_lock, sub = Mailbox.lockedSenders(this).let { if (it.isEmpty()) "None" else plural(it.size, "sender") }) { lockedList() }
-            .item("Your name", R.drawable.ic_edit, sub = Account.name(this).ifBlank { "Not set" }) { editName() }
-            .item("Signature", R.drawable.ic_text_size, sub = Account.signature(this).lines().firstOrNull()?.ifBlank { null } ?: "None") { editSignature() }
-            .item("Load images automatically", R.drawable.ic_image, sub = Mailbox.IMAGE_MODES[Mailbox.imageMode(this)].first) {
-                val cur = Mailbox.imageMode(this)
-                val p = popup(R.drawable.ic_image, "Load images automatically")
-                Mailbox.IMAGE_MODES.forEachIndexed { i, (label, sub) ->
-                    p.item(label, sub = sub, checked = i == cur) { Mailbox.setImageMode(this, i) }
-                }
-                p.secondary("Cancel").show()
-            }
-            .item("Button side", R.drawable.ic_swap, sub = Hand.mode(this).let { m ->
-                if (m == 0) "Automatic · ${Hand.learnedText(this)}" else Hand.MODES[m].first }) {
-                val cur = Hand.mode(this)
-                val p = popup(R.drawable.ic_swap, "Button side", "Every screen has its buttons in the same order. The main ones (Reply, Read…) sit on your hand's side; Delete is furthest from your thumb.")
-                Hand.MODES.forEachIndexed { i, (label, sub) ->
-                    p.item(label, sub = if (i == 0) "$sub · ${Hand.learnedText(this)}" else sub, checked = i == cur) {
-                        Hand.setMode(this, i); placeFab(); refresh()
-                    }
-                }
-                p.secondary("Cancel").show()
-            }
-            .apply {
-                // A password account's servers (port, SSL/TLS or STARTTLS, usernames) can be changed here.
-                if (!Account.google(this@MainActivity) && !Account.gmail(this@MainActivity)) Account.server(this@MainActivity).let { s ->
-                    item("Server settings", R.drawable.ic_dns, sub = "${s.imapHost} · ${s.smtpHost}") {
-                        startActivity(Intent(this@MainActivity, AccountSetupActivity::class.java).putExtra(AccountSetupActivity.MODE, AccountSetupActivity.EDIT))
-                    }
-                }
-            }
-            .item("Accounts", R.drawable.ic_person_add, sub = Accounts.emails(this).size.let { if (it == 1) "Add another email account" else "$it accounts" }) { accounts() }
-            .item("About", R.drawable.ic_info, sub = "Version ${version()}") { about() }
-            .item("Sign out", R.drawable.ic_logout, color = cRed, sub = Account.email(this)) { signOut() }
-            .secondary("Close").show()
-    }
-
     // ---- accounts ----
 
     /** The saved sign-in stopped working: Google's sign-in again, or the password screen with the saved servers. */
@@ -574,107 +525,7 @@ class MainActivity : BaseActivity() {
         else startActivity(Intent(this, AccountSetupActivity::class.java).putExtra(AccountSetupActivity.MODE, AccountSetupActivity.AGAIN))
     }
 
-    private fun accounts() {
-        val me = Accounts.active(this)
-        val list = Accounts.emails(this)
-        val p = popup(R.drawable.ic_mail, "Accounts", if (list.size == 1) "Add another email account and switch between them here." else "Tap one to switch to it.")
-        for ((id, addr) in list) p.item(addr, R.drawable.ic_mail, sub = if (id == me) "Using now" else null, checked = id == me) {
-            if (id != me) switchAccount(id)
-        }
-        p.item("Add another account", R.drawable.ic_person_add, color = cAccent) {
-            startActivity(Intent(this, LoginActivity::class.java).putExtra(LoginActivity.ADD, true))
-        }
-        p.secondary("Close").show()
-    }
-
-    private fun signOut() {
-        val addr = Account.email(this) ?: ""
-        val others = Accounts.emails(this).size > 1
-        confirm("Sign out of $addr?", "Removes this account's sign-in, cached emails and its blocked and locked lists from this phone." +
-            if (others) " Your other accounts stay." else "", "Sign out") {
-            val app = applicationContext; val id = Accounts.active(this)
-            // Afterwards: the next account if there is one, else the sign-in screen.
-            switchAccount(null, before = {
-                Account.clear(app); Mailbox.clearAll(app)
-                Accounts.remove(app, id)?.let { Accounts.use(app, it) }
-            })
-        }
-    }
-
-    private fun version(): String = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "?"
-
-    private fun about() {
-        popup(R.drawable.ic_mail, "Mail", "Version ${version()}\n\nDeveloper: Sajeev Kumar\nsajeevur@gmail.com")
-            .primary("Close").show()
-    }
-
-    private fun field(value: String, hint: String, multi: Boolean) = EditText(this).apply {
-        setText(value); this.hint = hint; textSize = 16f; setTextColor(cText); setHintTextColor(cSub)
-        background = round(cBg, 12, cLine); setPadding(px(14), px(12), px(14), px(12))
-        if (multi) { inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or
-            android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES; minLines = 3; maxLines = 8; gravity = Gravity.TOP }
-        else { setSingleLine(); inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_WORDS }
-        setSelection(text.length)
-    }
-
-    private fun editName() {
-        val f = field(Account.name(this), "Your name", false)
-        popup(R.drawable.ic_edit, "Your name", "Shown to people you email.").view(f)
-            .secondary("Cancel").primary("Save") { Account.setName(this, f.text.toString()); toast("Saved") }.show()
-        f.requestFocus()
-    }
-
-    private fun editSignature() {
-        val f = field(Account.signature(this), "Best regards,\nYour name", true)
-        popup(R.drawable.ic_text_size, "Signature", "Added below new emails, replies and forwards.").view(f)
-            .secondary("Cancel").primary("Save") { Account.setSignature(this, f.text.toString()); toast("Saved") }.show()
-        f.requestFocus()
-    }
-
-    /** Every locked email this phone knows about; tap one to open it (after fingerprint / screen lock). */
-    private fun lockedEmails() {
-        val ids = Mailbox.locked(this)
-        if (ids.isEmpty()) { toast("No locked emails. Open an email and use ⋮ → Lock."); return }
-        val found = LinkedHashMap<String, Pair<String, Mail>>()
-        for (f in Mailbox.folders(this).map { it.first }) for (m in Mailbox.cache(this, f).mails.values)
-            if (m.msgId in ids && m.msgId !in found) found[m.msgId] = f to m
-        val p = popup(R.drawable.ic_lock, "Locked emails")
-        for ((f, m) in found.values.sortedByDescending { it.second.date }) {
-            p.item(m.subject.ifBlank { "(no subject)" }, R.drawable.ic_lock, sub = "${m.name.ifBlank { m.addr }} · ${fmtDate(m.date)}") {
-                authenticate("Open a locked email") {
-                    startActivity(Intent(this, ReadActivity::class.java).putExtra("folder", f).putExtra("uid", m.uid))
-                }
-            }
-        }
-        val missing = ids.size - found.size
-        if (missing > 0) p.view(text("${plural(missing, "more locked email")} not in the emails loaded on this phone.", 13.5f, cSub)
-            .apply { gravity = Gravity.CENTER; setPadding(px(8), px(8), px(8), 0) })
-        p.secondary("Close").show()
-    }
-
-    private fun lockedList() {
-        val b = Mailbox.lockedSenders(this).sorted()
-        if (b.isEmpty()) { toast("No locked senders. Open a sender and tap the lock at the top."); return }
-        val p = popup(R.drawable.ic_lock, "Locked senders", "Tap one to unlock it.")
-        for (k in b) p.item(if ('@' in k) k else "Everyone at $k", R.drawable.ic_lock) {
-            confirm("Unlock $k?", "Their emails can be deleted again.", "Unlock") {
-                authenticate("Unlock $k") { Mailbox.setSenderLocked(this, k, false); toast("Unlocked $k"); refresh() }
-            }
-        }
-        p.secondary("Close").show()
-    }
-
-    private fun blockedList() {
-        val b = Mailbox.blocked(this).sorted()
-        if (b.isEmpty()) { toast("No blocked senders. Select a sender and tap Block."); return }
-        val p = popup(R.drawable.ic_block, "Blocked senders", "Tap one to unblock it.", cRed)
-        for (k in b) p.item(if ('@' in k) k else "Everyone at $k", R.drawable.ic_block) {
-            confirm("Unblock $k?", "New emails from them will stay in your Inbox again.", "Unblock") {
-                Mailbox.unblock(this, k); toast("Unblocked $k")
-            }
-        }
-        p.secondary("Close").show()
-    }
+    private fun accounts() = accountsPopup()
 
     // ---- list rows ----
 
