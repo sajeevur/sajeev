@@ -3435,3 +3435,116 @@ The diff looks right. Committing:
 ### Claude · 2026-12-10 02:55 UTC
 
 Now the chat log, then push:
+
+---
+
+### Claude · 2026-12-10 02:56 UTC
+
+"Other email account" now opens its own screen, with no Google button on it, and you can set any port. I've pushed the changes but haven't built an APK, and I couldn't run the app on a phone here (no emulator), so the screen's look hasn't been checked on a device yet.
+
+**The welcome screen:** "Continue with Google" stays at the top. Below it, after an "or" line, there's an **Other email account** button that opens the new screen.
+
+**The new screen (Add email account):**
+- **Email and password**, with an eye button to show the password. When you type an address, a tip box appears with the provider's name, what kind of password it needs, and a "Get an app password" link where one is known. Google is only mentioned if you type a Gmail or Google-hosted address.
+- **Sign in finds the settings by itself**, the way desktop mail apps do, with step-by-step progress and a Cancel button. In order, it tries:
+  - the provider's own settings file;
+  - Mozilla's public list of mail providers;
+  - the domain's mail servers, so company domains hosted at Zoho, GoDaddy, Hostinger, Titan, IONOS, Namecheap, Fastmail, iCloud and others are recognised;
+  - the usual server names on both ports.
+- **Set up manually** gives full control:
+  - incoming and outgoing server, any port;
+  - SSL/TLS or STARTTLS (switching between them updates the usual port, 993/143 or 465/587);
+  - usernames, and a separate outgoing username and password.
+  
+  There's no unencrypted option, and the server's security certificate is always checked.
+- **Clear errors that name the server and port:** a server name that doesn't exist, nothing answering on a port, SSL/TLS chosen on a STARTTLS port, a certificate made out to another name, or an outgoing server that doesn't accept sign-ins.
+- **Up-front refusals:** Microsoft 365, Proton, Tuta and forwarding-only domains are explained before any password is sent.
+- **If only sending fails**, you can still sign in and fix the outgoing server later.
+
+**Elsewhere in the app:**
+- Settings now has **Server settings** for password accounts. New settings are checked before they're saved.
+- **Sign in again** opens this screen with your saved servers already filled in.
+
+**Privacy:** only the part of your address after @ is looked up online. Your password goes only to the mail server, and the search stops at the first server that rejects it, so it isn't tried on any others.
+
+**Testing:** 83 checks of the lookup and settings logic pass. 18 real sign-ins against a test mail server on this machine also pass: SSL/TLS and STARTTLS, wrong password, wrong port, wrong security type, a bad certificate, separate outgoing login, and Cancel. Real providers like Yahoo couldn't be reached from here, and Mozilla's list was blocked in this environment. The phone will reach both normally.
+
+Say **Build** for a signed APK.
+
+---
+
+### You · 2026-12-10 02:57 UTC
+
+Checked all bugs? Vulnerability?
+
+---
+
+### Claude · 2026-12-10 02:57 UTC
+
+I'll do both checks: a security review and a bug review. Security first.
+
+---
+
+### Claude · 2026-12-10 02:57 UTC
+
+The security-review skill needs a reference to the main branch, which this checkout doesn't have. Let me see what the branch looks like compared with main:
+
+---
+
+### Claude · 2026-12-10 03:07 UTC
+
+Still on the security review. I've hardened server discovery so far. Next: a confirmation step before your password goes to another company's server that only DNS pointed to, then tests.
+
+---
+
+### Claude · 2026-12-10 03:07 UTC
+
+Now the Setup changes: name checks, the confirmation result, and stopping between username attempts when cancelled.
+
+---
+
+### Claude · 2026-12-10 03:08 UTC
+
+Now the screen: handle the confirmation, and block screenshots while a password is shown in clear.
+
+---
+
+### Claude · 2026-12-10 03:10 UTC
+
+The security fixes compile. Now I'm updating the test suite to cover them.
+
+---
+
+### Claude · 2026-12-10 03:14 UTC
+
+Running the live sign-in tests against local test mail servers now.
+
+---
+
+### Claude · 2026-12-10 03:15 UTC
+
+All 118 tests pass. One last check (an outgoing server that doesn't offer sign-in), then I'll commit and push.
+
+---
+
+### Claude · 2026-12-10 03:15 UTC
+
+Passes. Stopping the test servers I started:
+
+---
+
+### Claude · 2026-12-10 03:16 UTC
+
+Test servers are stopped. Reviewing the full diff before committing:
+
+---
+
+### Claude · 2026-12-10 03:16 UTC
+
+Diff looks right. Committing:
+
+---
+
+### Claude · 2026-12-10 03:16 UTC
+
+Now the chat log (secrets redacted), then push:

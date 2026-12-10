@@ -4338,6 +4338,2356 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && git log --oneline -2 && for i in 1 2 3 4; do git push -q -u origin ccr-0ad41868-k71xph && echo pushed && break; sleep $((2**i)); done
 ```
 
+Output:
+
+```
+354 messages, 520 steps, 4 detail parts
+no secrets found
+959b0e5 Mail: update chat log
+87daabd Mail: other email accounts on their own screen, with automatic setup and full server settings
+pushed
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-10 02:56 UTC
+
+"Other email account" now opens its own screen, with no Google button on it, and you can set any port. I've pushed the changes but haven't built an APK, and I couldn't run the app on a phone here (no emulator), so the screen's look hasn't been checked on a device yet.
+
+**The welcome screen:** "Continue with Google" stays at the top. Below it, after an "or" line, there's an **Other email account** button that opens the new screen.
+
+**The new screen (Add email account):**
+- **Email and password**, with an eye button to show the password. When you type an address, a tip box appears with the provider's name, what kind of password it needs, and a "Get an app password" link where one is known. Google is only mentioned if you type a Gmail or Google-hosted address.
+- **Sign in finds the settings by itself**, the way desktop mail apps do, with step-by-step progress and a Cancel button. In order, it tries:
+  - the provider's own settings file;
+  - Mozilla's public list of mail providers;
+  - the domain's mail servers, so company domains hosted at Zoho, GoDaddy, Hostinger, Titan, IONOS, Namecheap, Fastmail, iCloud and others are recognised;
+  - the usual server names on both ports.
+- **Set up manually** gives full control:
+  - incoming and outgoing server, any port;
+  - SSL/TLS or STARTTLS (switching between them updates the usual port, 993/143 or 465/587);
+  - usernames, and a separate outgoing username and password.
+  
+  There's no unencrypted option, and the server's security certificate is always checked.
+- **Clear errors that name the server and port:** a server name that doesn't exist, nothing answering on a port, SSL/TLS chosen on a STARTTLS port, a certificate made out to another name, or an outgoing server that doesn't accept sign-ins.
+- **Up-front refusals:** Microsoft 365, Proton, Tuta and forwarding-only domains are explained before any password is sent.
+- **If only sending fails**, you can still sign in and fix the outgoing server later.
+
+**Elsewhere in the app:**
+- Settings now has **Server settings** for password accounts. New settings are checked before they're saved.
+- **Sign in again** opens this screen with your saved servers already filled in.
+
+**Privacy:** only the part of your address after @ is looked up online. Your password goes only to the mail server, and the search stops at the first server that rejects it, so it isn't tried on any others.
+
+**Testing:** 83 checks of the lookup and settings logic pass. 18 real sign-ins against a test mail server on this machine also pass: SSL/TLS and STARTTLS, wrong password, wrong port, wrong security type, a bad certificate, separate outgoing login, and Cancel. Real providers like Yahoo couldn't be reached from here, and Mozilla's list was blocked in this environment. The phone will reach both normally.
+
+Say **Build** for a signed APK.
+
+
+---
+
+### You · 2026-12-10 02:57 UTC
+
+Checked all bugs? Vulnerability?
+
+
+---
+
+### Claude · 2026-12-10 02:57 UTC
+
+I'll do both checks: a security review and a bug review. Security first.
+
+<details><summary>🔧 Skill — failed</summary>
+
+```
+{
+ "skill": "security-review"
+}
+```
+
+Result:
+
+```
+Shell command failed for pattern "!`git diff origin/HEAD...`": [stderr]
+fatal: ambiguous argument 'origin/HEAD...': unknown revision or path not in the working tree.
+Use '--' to separate paths from revisions, like this:
+'git <command> [<revision>...] -- [<file>...]'
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-10 02:57 UTC
+
+The security-review skill needs a reference to the main branch, which this checkout doesn't have. Let me see what the branch looks like compared with main:
+
+<details><summary>🔧 Check default branch and size of this branch's changes</summary>
+
+```bash
+git remote show origin 2>/dev/null | sed -n 1,8p; git branch -a 2>/dev/null | head; git log --oneline origin/main -1 2>/dev/null; git merge-base HEAD origin/main 2>/dev/null; git diff --stat origin/main...HEAD 2>/dev/null | tail -3
+```
+
+Output:
+
+```
+* remote origin
+  Fetch URL: https://github.com/sajeevur/sajeev
+  Push  URL: https://github.com/sajeevur/sajeev
+  HEAD branch: ccr-cfacc2bb-dhm3j8
+  Remote branches:
+    ccr-0ad41868-k71xph tracked
+    ccr-4a033bf0-qd9yp7 new (next fetch will store in remotes/origin)
+    ccr-53332a86-4x6uyn new (next fetch will store in remotes/origin)
+* ccr-0ad41868-k71xph
+  ccr-cfacc2bb-dhm3j8
+  remotes/origin/ccr-0ad41868-k71xph
+  remotes/origin/ccr-cfacc2bb-dhm3j8
+```
+
+</details>
+<details><summary>🔧 Measure this branch's diff against the default branch</summary>
+
+```bash
+git merge-base HEAD origin/ccr-cfacc2bb-dhm3j8; git diff --stat origin/ccr-cfacc2bb-dhm3j8...HEAD -- mail/app | tail -3; git diff --stat origin/ccr-cfacc2bb-dhm3j8...HEAD | tail -1
+```
+
+Output:
+
+```
+d17999bfb6024aaf3baffcabce44466646d2227e
+ .../app/src/main/res/xml/data_extraction_rules.xml |  18 +
+ mail/app/src/main/res/xml/file_paths.xml           |   5 +
+ 76 files changed, 6555 insertions(+)
+ 89 files changed, 39919 insertions(+)
+```
+
+</details>
+<details><summary>🔧 Find WebView, file sharing and logging code</summary>
+
+```bash
+cd /home/user/sajeev/mail/app/src/main && grep -n "javaScriptEnabled\|JavascriptInterface\|addJavascriptInterface\|allowFileAccess\|allowContentAccess\|setAllowFile\|shouldOverrideUrlLoading\|shouldInterceptRequest\|loadDataWithBaseURL\|loadData(\|evaluateJavascript\|mixedContent\|blockNetwork\|WebView(" java/com/sajeev/mail/*.kt | head -40; echo ---; cat res/xml/file_paths.xml; echo ---; grep -n "Log\.\|printStackTrace\|println" java/com/sajeev/mail/*.kt | head
+```
+
+Output:
+
+```
+java/com/sajeev/mail/ReadActivity.kt:110:        web = WebView(this).apply {
+java/com/sajeev/mail/ReadActivity.kt:117:            settings.javaScriptEnabled = false
+java/com/sajeev/mail/ReadActivity.kt:119:            settings.blockNetworkLoads = true
+java/com/sajeev/mail/ReadActivity.kt:120:            settings.blockNetworkImage = false
+java/com/sajeev/mail/ReadActivity.kt:125:            settings.allowFileAccess = false
+java/com/sajeev/mail/ReadActivity.kt:126:            settings.allowContentAccess = false
+java/com/sajeev/mail/ReadActivity.kt:131:                override fun shouldOverrideUrlLoading(view: WebView, req: WebResourceRequest): Boolean {
+java/com/sajeev/mail/ReadActivity.kt:414:        web.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
+java/com/sajeev/mail/ReadActivity.kt:473:        val w = WebView(this).apply {
+java/com/sajeev/mail/ReadActivity.kt:474:            settings.javaScriptEnabled = false; settings.blockNetworkLoads = true
+java/com/sajeev/mail/ReadActivity.kt:475:            settings.allowFileAccess = false; settings.allowContentAccess = false
+java/com/sajeev/mail/ReadActivity.kt:477:                override fun shouldOverrideUrlLoading(view: WebView, req: WebResourceRequest) = true
+java/com/sajeev/mail/ReadActivity.kt:489:        w.loadDataWithBaseURL(null, page, "text/html", "utf-8", null)
+---
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- Downloaded attachments, opened / shared with other apps. -->
+    <cache-path name="attachments" path="attachments/" />
+</paths>
+---
+```
+
+</details>
+<details><summary>🔧 Review email WebView settings and shared-file handling</summary>
+
+```bash
+cd /home/user/sajeev/mail/app/src/main/java/com/sajeev/mail && sed -n 108,160p ReadActivity.kt; echo ----; grep -n "EXTRA_STREAM\|file://\|\"file\"\|scheme\|openInputStream\|ACTION_SEND\|mailto\|attach" ComposeActivity.kt | head -40
+```
+
+Output:
+
+```
+        val progress = ProgressBar(this).apply { isIndeterminate = true }
+        root.addView(progress, lp(-2, -2, t = 24).apply { gravity = Gravity.CENTER_HORIZONTAL })
+        web = WebView(this).apply {
+            setBackgroundColor(if (dark) cCard else Color.WHITE)
+            // Dark mode: let the WebView darken the email too, so the whole screen stays dark.
+            if (dark) {
+                if (android.os.Build.VERSION.SDK_INT >= 33) settings.isAlgorithmicDarkeningAllowed = true
+                else if (android.os.Build.VERSION.SDK_INT >= 29) @Suppress("DEPRECATION") run { settings.forceDark = android.webkit.WebSettings.FORCE_DARK_ON }
+            }
+            settings.javaScriptEnabled = false
+            // The page never loads anything itself: images come inlined (data:) from [Images].
+            settings.blockNetworkLoads = true
+            settings.blockNetworkImage = false
+            settings.loadWithOverviewMode = true
+            settings.useWideViewPort = true
+            settings.builtInZoomControls = true
+            settings.displayZoomControls = false
+            settings.allowFileAccess = false
+            settings.allowContentAccess = false
+            settings.domStorageEnabled = false
+            settings.setGeolocationEnabled(false)
+            if (android.os.Build.VERSION.SDK_INT >= 26) settings.safeBrowsingEnabled = true
+            webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(view: WebView, req: WebResourceRequest): Boolean {
+                    openLink(req.url); return true
+                }
+            }
+            visibility = View.GONE
+        }
+        root.addView(web, lp(h = 0, weight = 1f))
+
+        // ---- bottom actions ----
+        val me = Account.email(this)?.lowercase()
+        fun re(s: String, p: String) = if (s.startsWith(p, true)) s else "$p $s"
+        // Replying to your own email goes to the people you sent it to (like Gmail).
+        fun replyTo(b: Imap.Body) = when {
+            m.addr == me && b.toList.isNotEmpty() -> b.toList
+            else -> b.replyTo.ifEmpty { listOf(m.addr) }
+        }
+        fun quoteHeader(b: Imap.Body) = "On ${DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(m.date))}, ${b.from} wrote:"
+        fun quoted(b: Imap.Body) = "\n\n" + quoteHeader(b) + "\n" + b.plain.lines().joinToString("\n") { "> $it" }
+        fun withBody(f: (Imap.Body) -> Unit) { body?.let(f) ?: toast("Still loading the email…") }
+        val acts = mutableListOf(
+            Act(R.drawable.ic_reply, "Reply", cAccent) { withBody { b ->
+                ComposeActivity.open(this, "Reply", to = replyTo(b).joinToString(", "),
+                    subject = re(m.subject, "Re:"), body = quoted(b), inReplyTo = b.messageId, references = b.references)
+            } },
+            Act(R.drawable.ic_reply_all, "Reply all", cAccent) { withBody { b ->
+                val to = replyTo(b)
+                val cc = (b.toList + b.ccList).distinct().filter { it != me && it !in to }
+                ComposeActivity.open(this, "Reply all", to = to.joinToString(", "), cc = cc.joinToString(", "),
+                    subject = re(m.subject, "Re:"), body = quoted(b), inReplyTo = b.messageId, references = b.references)
+            } },
+----
+24:    private lateinit var attachRow: LinearLayout
+40:        // Opened from another app's Share menu or a mailto: link before signing in.
+55:        header.addView(headerIcon(R.drawable.ic_attach) { pickFile() })
+100:        attachRow = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(px(16), 0, px(16), 0) }
+101:        col.addView(attachRow)
+122:            val note = if (draft.attachments > 0) "Draft restored. Add the attachments again." else "Draft restored"
+… (21 more lines)
+```
+
+</details>
+<details><summary>🔧 Check how forwarded attachments are trusted</summary>
+
+```bash
+grep -n "internal" ComposeActivity.kt | head; sed -n 380,400p ComposeActivity.kt
+```
+
+Output:
+
+```
+46:        val internal = intent.getStringExtra("k") == TOKEN
+47:        fun extra(n: String) = if (internal) intent.getStringExtra(n) else null
+48:        val draft = if (internal && intent.getBooleanExtra("blank", false)) Drafts.load(this) else null
+131:            if (internal) intent.getParcelableArrayListExtra<Uri>("attach")?.forEach { addFile(it, external = false) }
+        showFiles()
+    }
+
+    /**
+     * Adds a file to the email. Only content:// files are taken, and never this app's own files when another app
+     * asks (a file:// or own-provider link could otherwise trick you into mailing out the app's private data).
+     */
+    private fun addFile(u: Uri, external: Boolean): Boolean {
+        if (!"content".equals(u.scheme, true)) return false
+        if (external && u.authority == FILES_AUTHORITY) return false
+        if (files.any { it.uri == u }) return true
+        var name: String? = null; var size = -1L
+        runCatching {
+            contentResolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    name = c.getString(0)
+                    if (!c.isNull(1)) size = c.getLong(1)
+                }
+            }
+        }
+        files += Att(u, name?.ifBlank { null } ?: u.lastPathSegment ?: "file", size)
+```
+
+</details>
+<details><summary>🔧 Check the internal token and attachment file naming</summary>
+
+```bash
+grep -n "TOKEN" *.kt | head -5; grep -n "fun attachment" -A 18 Imap.kt | grep -n "File(\|name\|canonical\|replace" | head
+```
+
+Output:
+
+```
+ComposeActivity.kt:46:        val internal = intent.getStringExtra("k") == TOKEN
+ComposeActivity.kt:567:        private val TOKEN = java.util.UUID.randomUUID().toString()
+ComposeActivity.kt:573:            c.startActivity(Intent(c, ComposeActivity::class.java).putExtra("k", TOKEN).putExtra("blank", blank)
+5:562-            val safe = attName(p, index).replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_").trim().take(120)
+8:565-            val folder = java.io.File(dir, "$key${Accounts.sfx(c)}-$uid-$index").apply { mkdirs() }
+9:566-            val out = java.io.File(folder, safe)
+11:568-                val tmp = java.io.File(folder, "$safe.part")
+15:572-                tmp.renameTo(out)
+```
+
+</details>
+<details><summary>🔧 Read attachment save code</summary>
+
+```bash
+sed -n 553,580p Imap.kt; grep -n "private fun attName" -A 4 Imap.kt
+```
+
+Output:
+
+```
+        return n?.ifBlank { null } ?: if (p.isMimeType("message/rfc822")) "attached-email-${i + 1}.eml" else "attachment-${i + 1}"
+    }
+    private fun attMime(p: Part) = runCatching { p.contentType.substringBefore(';').trim().lowercase() }.getOrDefault("application/octet-stream")
+
+    /** Downloads attachment number [index] of an email into [dir]; returns the file. */
+    fun attachment(c: Context, key: String, uid: Long, index: Int, dir: java.io.File): java.io.File =
+        withFolder(c, key, Folder.READ_ONLY) { f ->
+            val m = f.getMessageByUID(uid) ?: throw MessagingException("This email is no longer in the folder.")
+            val p = scan(m, false).atts.getOrNull(index) ?: throw MessagingException("Attachment not found.")
+            val safe = attName(p, index).replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_").trim().take(120)
+                .let { if (it.isEmpty() || it.all { ch -> ch == '.' }) "attachment-${index + 1}" else it }
+            // Per account too: two accounts can have an email with the same folder and number.
+            val folder = java.io.File(dir, "$key${Accounts.sfx(c)}-$uid-$index").apply { mkdirs() }
+            val out = java.io.File(folder, safe)
+            if (!out.exists() || out.length() == 0L) {
+                val tmp = java.io.File(folder, "$safe.part")
+                (if (p.isMimeType("message/rfc822")) java.io.ByteArrayInputStream(
+                    java.io.ByteArrayOutputStream().also { (p.content as Message).writeTo(it) }.toByteArray())
+                 else p.inputStream).use { inp -> tmp.outputStream().use { inp.copyTo(it) } }
+                tmp.renameTo(out)
+            }
+            out
+        }
+
+    /** Downloads one email's text and marks it read. */
+    fun body(c: Context, key: String, uid: Long): Body {
+        val account = Accounts.active(c)
+        return readBody(c, key, uid).also {
+551:    private fun attName(p: Part, i: Int): String {
+552-        val n = runCatching { p.fileName }.getOrNull()?.let { runCatching { javax.mail.internet.MimeUtility.decodeText(it) }.getOrDefault(it) }
+553-        return n?.ifBlank { null } ?: if (p.isMimeType("message/rfc822")) "attached-email-${i + 1}.eml" else "attachment-${i + 1}"
+554-    }
+555-    private fun attMime(p: Part) = runCatching { p.contentType.substringBefore(';').trim().lowercase() }.getOrDefault("application/octet-stream")
+```
+
+</details>
+<details><summary>🔧 Read `/home/user/sajeev/mail/app/src/main/java/com/sajeev/mail/Discover.kt`</summary>
+
+
+
+</details>
+<details><summary>🔧 Harden discovery: source tracking, SRV in-domain only, MX priority, DNS and fetch limits</summary>
+
+```bash
+python3 - <<'EOF'
+p='Discover.kt'; s=open(p).read()
+rep=[
+('''/**
+ * One way to reach a mail server: host, port, SSL/TLS ([ssl]) or STARTTLS, and the sign-in name (null: the email
+ * address). [sure]: it comes from the provider itself, Mozilla's list or a known host, not from a guess.
+ */
+data class Endpoint(val host: String, val port: Int, val ssl: Boolean, val user: String? = null, val sure: Boolean = false) {
+    val key get() = "$host:$port"
+}''',
+'''/**
+ * One way to reach a mail server: host, port, SSL/TLS ([ssl]) or STARTTLS, the sign-in name (null: the email
+ * address), and where it was found ([source]).
+ */
+data class Endpoint(val host: String, val port: Int, val ssl: Boolean, val user: String? = null, val source: Source = Source.GUESS) {
+    enum class Source {
+        /** A provider Mail knows by the address (Yahoo, iCloud…). */
+        KNOWN,
+        /** The provider's own settings file, or Mozilla's list for the domain (both over checked HTTPS). */
+        CONFIG,
+        /**
+         * Only the domain's mail server records (MX) point there. DNS can be faked by a hostile network, so
+         * a server outside the domain found this way is used only once you've agreed ([Setup.Result.Confirm]).
+         */
+        MX,
+        /** RFC 6186 records naming a server inside the domain. */
+        SRV,
+        /** The usual names inside the domain. */
+        GUESS,
+    }
+    val key get() = "$host:$port"
+    /** Not a guess. */
+    val sure get() = source != Source.GUESS
+}'''),
+('''            val host = text(s, "hostname")?.let(::fill)?.lowercase()?.takeIf { Setup.validHost(it) } ?: return@mapNotNull null''',
+'''            // A server name only (no IP address: a settings file has no business pointing into your own network).
+            val host = text(s, "hostname")?.let(::fill)?.lowercase()?.trimEnd('.')?.takeIf { Setup.validName(it) } ?: return@mapNotNull null'''),
+('''            Endpoint(host, port, ssl, text(s, "username")?.let(::fill)?.takeIf { it.isNotBlank() && it != email }, sure = true)''',
+'''            Endpoint(host, port, ssl, text(s, "username")?.let(::fill)?.takeIf { it.isNotBlank() && it != email }, Endpoint.Source.CONFIG)'''),
+('''                DatagramSocket().use { s ->
+                    s.soTimeout = (timeoutMs / 2).toInt()''',
+'''                DatagramSocket().use { s ->
+                    s.connect(server, 53)   // only answers from the server asked count
+                    s.soTimeout = (timeoutMs / 2).toInt()'''),
+('''        /** The domain's main mail server (MX), for messages. */
+        val mx: String? = null,
+    )''',
+'''        /** The domain's main mail server (MX), for messages. */
+        val mx: String? = null,
+        /** Who the mail server records say handles the mail ("Zoho Mail"), when servers came from them. */
+        val mxName: String? = null,
+    )'''),
+('''    private fun ep(s: Server, imap: Boolean) =
+        if (imap) Endpoint(s.imapHost, s.imapPort, s.imapSsl, s.imapUser, true) else Endpoint(s.smtpHost, s.smtpPort, s.smtpSsl, s.smtpUser, true)
+
+    /** The other usual outgoing port on the same host (465 SSL/TLS ↔ 587 STARTTLS): some networks block one. */
+    fun otherSmtpPort(e: Endpoint) = if (e.ssl) Endpoint(e.host, 587, false, e.user) else Endpoint(e.host, 465, true, e.user)''',
+'''    private fun ep(s: Server, imap: Boolean, source: Endpoint.Source) =
+        if (imap) Endpoint(s.imapHost, s.imapPort, s.imapSsl, s.imapUser, source) else Endpoint(s.smtpHost, s.smtpPort, s.smtpSsl, s.smtpUser, source)
+
+    /** The other usual outgoing port on the same host (465 SSL/TLS ↔ 587 STARTTLS): some networks block one. */
+    fun otherSmtpPort(e: Endpoint) = if (e.ssl) e.copy(port = 587, ssl = false) else e.copy(port = 465, ssl = true)'''),
+('''        // An international domain ("почта.рф") in the form DNS and servers use ("xn--80a1acny.xn--p1ai").
+        val domain = Providers.domain(email).let { d -> runCatching { java.net.IDN.toASCII(d).lowercase() }.getOrDefault(d) }
+        Providers.unsupported(email)?.let { return Plan(domain, emptyList(), emptyList(), unsupported = it) }
+        Providers.known(email)?.let { k ->
+            val smtp = ep(k, false)
+            return Plan(k.name, listOf(ep(k, true)), listOf(smtp, otherSmtpPort(smtp)), info = k, google = k.gmail)
+        }''',
+'''        val domain = Setup.asciiDomain(email)
+        Providers.unsupported(email)?.let { return Plan(domain, emptyList(), emptyList(), unsupported = it) }
+        Providers.known(email)?.let { k ->
+            val smtp = ep(k, false, Endpoint.Source.KNOWN)
+            return Plan(k.name, listOf(ep(k, true, Endpoint.Source.KNOWN)), listOf(smtp, otherSmtpPort(smtp)), info = k, google = k.gmail)
+        }
+        if (!Setup.validName(domain)) return Plan(domain, emptyList(), emptyList())'''),
+('''        var name: String? = null; var info: Server? = null; var why: String? = null
+        fun add(p: ConfigXml.Parsed?) {
+            if (p == null) return
+            if (p.imap.isEmpty()) { if (why == null) why = p.unsupported; return }
+            if (name == null) name = p.name
+            imap += p.imap; smtp += p.smtp
+        }
+
+        // The domain's mail servers say the most about where the mailbox really is.
+        val mx = mxs.result().orEmpty().take(3)
+        for (h in mx) when (val m = fromMx(h, domain)) {
+            is MxMatch.Unsupported -> return Plan(domain, emptyList(), emptyList(), unsupported = m.why, mx = h)
+            is MxMatch.Google -> return Plan("Gmail", listOf(ep(Providers.GMAIL, true)), listOf(ep(Providers.GMAIL, false)),
+                info = Providers.GMAIL, google = true, mx = h)
+            else -> {}
+        }
+        listOf(own1, own2, mozilla).forEach { f -> add(f.result()?.let { ConfigXml.parse(it, email) }) }
+        mx.firstNotNullOfOrNull { fromMx(it, domain) as? MxMatch.Host }?.let { m ->
+            if (name == null) name = m.server.name
+            info = info ?: m.server
+            imap += ep(m.server, true); smtp += ep(m.server, false)
+            m.extra?.let { imap += ep(it, true); smtp += ep(it, false) }
+        }
+        // Mail handled by some other company's servers: Mozilla's list may know that company.
+        if (imap.isEmpty()) mx.firstOrNull()?.let { baseDomain(it) }?.takeIf { it != domain }?.let { base ->
+            add(runCatching { get(ISPDB + base) }.getOrNull()?.let { ConfigXml.parse(it, email) })
+        }
+        // RFC 6186 records, only for servers inside the domain itself (or its mail host's company): a record
+        // pointing anywhere else could be a trick to collect passwords.
+        val trusted = listOfNotNull(domain, mx.firstOrNull()?.let { baseDomain(it) })
+        fun inside(h: String) = trusted.any { h == it || h.endsWith(".$it") }
+        for ((s, f) in srv) for (r in f.result().orEmpty().take(2)) if (inside(r.target) && r.port in 1..65535) {
+            val e = Endpoint(r.target, r.port, s == "_imaps" || s == "_submissions", sure = true)
+            if (s.startsWith("_imap")) imap += e else smtp += e
+        }
+        if (imap.isEmpty() && why != null) return Plan(name ?: domain, emptyList(), emptyList(), unsupported = why, mx = mx.firstOrNull())''',
+'''        var name: String? = null; var info: Server? = null; var why: String? = null; var mxName: String? = null
+        fun add(p: ConfigXml.Parsed?, source: Endpoint.Source = Endpoint.Source.CONFIG) {
+            if (p == null) return
+            if (p.imap.isEmpty()) { if (why == null) why = p.unsupported; return }
+            if (name == null) name = p.name
+            imap += p.imap.map { it.copy(source = source) }; smtp += p.smtp.map { it.copy(source = source) }
+        }
+
+        // The domain's mail servers say the most about where the mailbox really is. The best one (lowest
+        // priority number) that means something decides: a backup server mustn't override it.
+        val mx = mxs.result().orEmpty().take(3)
+        val match = mx.firstNotNullOfOrNull { h -> fromMx(h, domain)?.let { h to it } }
+        when (val m = match?.second) {
+            is MxMatch.Unsupported -> return Plan(domain, emptyList(), emptyList(), unsupported = m.why, mx = match.first)
+            is MxMatch.Google -> return Plan("Gmail", listOf(ep(Providers.GMAIL, true, Endpoint.Source.MX)),
+                listOf(ep(Providers.GMAIL, false, Endpoint.Source.MX)), info = Providers.GMAIL, google = true, mx = match.first, mxName = "Google Workspace")
+            else -> {}
+        }
+        listOf(own1, own2, mozilla).forEach { f -> add(f.result()?.let { ConfigXml.parse(it, email) }) }
+        (match?.second as? MxMatch.Host)?.let { m ->
+            if (name == null) name = m.server.name
+            info = info ?: m.server
+            mxName = m.server.name
+            imap += ep(m.server, true, Endpoint.Source.MX); smtp += ep(m.server, false, Endpoint.Source.MX)
+            m.extra?.let { imap += ep(it, true, Endpoint.Source.MX); smtp += ep(it, false, Endpoint.Source.MX) }
+        }
+        // Mail handled by some other company's servers: Mozilla's list may know that company.
+        if (imap.isEmpty()) mx.firstOrNull()?.let { baseDomain(it) }?.takeIf { it != domain }?.let { base ->
+            val p = runCatching { get(ISPDB + base) }.getOrNull()?.let { ConfigXml.parse(it, email) }
+            if (p != null && p.imap.isNotEmpty()) mxName = p.name ?: base
+            add(p, Endpoint.Source.MX)
+        }
+        // RFC 6186 records, only for servers inside the domain itself: a record pointing anywhere else could be
+        // a faked answer meant to collect passwords.
+        fun inside(h: String) = h == domain || h.endsWith(".$domain")
+        for ((s, f) in srv) for (r in f.result().orEmpty().take(2)) if (inside(r.target) && r.port in 1..65535) {
+            val e = Endpoint(r.target, r.port, s == "_imaps" || s == "_submissions", source = Endpoint.Source.SRV)
+            if (s.startsWith("_imap")) imap += e else smtp += e
+        }
+        if (imap.isEmpty() && why != null) return Plan(name ?: domain, emptyList(), emptyList(), unsupported = why, mx = mx.firstOrNull())'''),
+('''        return Plan(name ?: domain, imap.distinctBy { it.key }, smtp.distinctBy { it.key }, info, mx = mx.firstOrNull())''',
+'''        return Plan(name ?: domain, imap.distinctBy { it.key }, smtp.distinctBy { it.key }, info, mx = mx.firstOrNull(), mxName = mxName)'''),
+('''        try {
+            if (conn.responseCode != HttpURLConnection.HTTP_OK || conn.url.protocol != "https") return null
+            conn.inputStream.use { s ->
+                val out = java.io.ByteArrayOutputStream(); val buf = ByteArray(8192)
+                while (true) { val n = s.read(buf); if (n < 0) break; out.write(buf, 0, n); if (out.size() > 300_000) return null }
+                out.toString("UTF-8")
+            }''',
+'''        try {
+            if (conn.responseCode != HttpURLConnection.HTTP_OK || conn.url.protocol != "https") return null
+            val until = System.currentTimeMillis() + 15_000   // a server sending a byte at a time can't hold this up
+            conn.inputStream.use { s ->
+                val out = java.io.ByteArrayOutputStream(); val buf = ByteArray(8192)
+                while (true) {
+                    val n = s.read(buf); if (n < 0) break
+                    out.write(buf, 0, n)
+                    if (out.size() > 300_000 || System.currentTimeMillis() > until) return null
+                }
+                out.toString("UTF-8")
+            }'''),
+]
+for a,b in rep:
+    assert a in s, a[:70]; s=s.replace(a,b)
+open(p,'w').write(s)
+print("ok")
+EOF
+```
+
+Output:
+
+```
+ok
+```
+
+</details>
+<details><summary>🔧 Check status and references to changed APIs</summary>
+
+```bash
+git status --short && grep -n "sure\|validHost\|validName\|asciiDomain\|Endpoint(" *.kt | grep -v "^Discover.kt:.*\* " | head -60
+```
+
+Output:
+
+```
+ M Discover.kt
+AccountSetupActivity.kt:451:        return v.takeIf { Setup.validHost(it) }
+ComposeActivity.kt:174:            w = h + px(6) + tp.measureText(shown) + pad
+Discover.kt:23:data class Endpoint(val host: String, val port: Int, val ssl: Boolean, val user: String? = null, val source: Source = Source.GUESS) {
+Discover.kt:41:    val sure get() = source != Source.GUESS
+Discover.kt:79:            val host = text(s, "hostname")?.let(::fill)?.lowercase()?.trimEnd('.')?.takeIf { Setup.validName(it) } ?: return@mapNotNull null
+Discover.kt:86:            Endpoint(host, port, ssl, text(s, "username")?.let(::fill)?.takeIf { it.isNotBlank() && it != email }, Endpoint.Source.CONFIG)
+Discover.kt:237:        if (imap) Endpoint(s.imapHost, s.imapPort, s.imapSsl, s.imapUser, source) else Endpoint(s.smtpHost, s.smtpPort, s.smtpSsl, s.smtpUser, source)
+Discover.kt:247:        val domain = Setup.asciiDomain(email)
+Discover.kt:253:        if (!Setup.validName(domain)) return Plan(domain, emptyList(), emptyList())
+Discover.kt:304:            val e = Endpoint(r.target, r.port, s == "_imaps" || s == "_submissions", source = Endpoint.Source.SRV)
+Discover.kt:309:        for (h in listOf("imap.$domain", "mail.$domain", domain)) imap += Endpoint(h, 993, true)
+Discover.kt:310:        for (h in listOf("imap.$domain", "mail.$domain", domain)) imap += Endpoint(h, 143, false)
+Discover.kt:311:        for (h in listOf("smtp.$domain", "mail.$domain", domain)) smtp += Endpoint(h, 465, true)
+Discover.kt:312:        for (h in listOf("smtp.$domain", "mail.$domain", domain)) smtp += Endpoint(h, 587, false)
+Popup.kt:156:        override fun onMeasure(w: Int, h: Int) = super.onMeasure(w, MeasureSpec.makeMeasureSpec(max, MeasureSpec.AT_MOST))
+Setup.kt:41:    fun validHost(h: String) = h.length <= 253 &&
+Setup.kt:64:        var shown: Pair<Endpoint, Throwable>? = plan.imap.firstOrNull { it.sure && down(it) }?.let { it to reach[it.key]!! }
+Setup.kt:67:            else if (shown == null && e.sure) shown = e to x
+Setup.kt:78:            val users = listOfNotNull(e.user ?: email, if (e.user == null && !e.sure && local != email) local else null).distinct()
+Setup.kt:90:                val i = plan.imap.firstOrNull { it.sure }; val o = plan.smtp.firstOrNull { it.sure }
+Setup.kt:91:                if (i == null) g else server(plan, i, i.user, o ?: Endpoint(g.smtpHost, 465, true), o?.user, email)
+Setup.kt:98:            listOf(Endpoint(found.host, 465, true), Endpoint(found.host, 587, false)) +
+Setup.kt:99:            found.host.takeIf { it.startsWith("imap.") }?.let { h -> h.replaceFirst("imap.", "smtp.").let { listOf(Endpoint(it, 465, true), Endpoint(it, 587, false)) } }.orEmpty()
+Setup.kt:116:        val out = outOk ?: outFail?.first ?: smtp.firstOrNull { it.sure } ?: smtp.first()
+```
+
+</details>
+<details><summary>🔧 Read `/home/user/sajeev/mail/app/src/main/java/com/sajeev/mail/Setup.kt`</summary>
+
+
+
+</details>
+<details><summary>🔧 Read the DNS part of Discover.kt</summary>
+
+```bash
+cat -n Discover.kt | sed -n 95,240p
+```
+
+Output:
+
+```
+    95	            else -> null
+    96	        }
+    97	        return Parsed(name, imap, smtp, why)
+    98	    }
+    99	}
+   100	
+   101	/** Builds DNS queries and reads answers (MX: which servers take a domain's mail; SRV: RFC 6186 mail server records). */
+   102	object DnsMessage {
+   103	    const val MX = 15
+   104	    const val SRV = 33
+   105	
+   106	    class Record(val priority: Int, val weight: Int, val port: Int, val target: String)
+   107	
+   108	    fun query(id: Int, name: String, type: Int): ByteArray {
+   109	        val out = java.io.ByteArrayOutputStream()
+   110	        fun u16(v: Int) { out.write(v shr 8 and 0xFF); out.write(v and 0xFF) }
+   111	        u16(id); u16(0x0100); u16(1); u16(0); u16(0); u16(0)   // recursion desired, one question
+   112	        for (label in name.trimEnd('.').split('.')) {
+   113	            val b = label.toByteArray(Charsets.US_ASCII)
+   114	            require(b.size in 1..63) { "bad name" }
+   115	            out.write(b.size); out.write(b)
+   116	        }
+   117	        out.write(0); u16(type); u16(1)
+   118	        return out.toByteArray()
+   119	    }
+   120	
+   121	    /** The [type] records in an answer, best first; empty for an error answer or anything malformed. */
+   122	    fun parse(msg: ByteArray, type: Int, id: Int? = null): List<Record> = runCatching {
+   123	        fun u8(i: Int) = msg[i].toInt() and 0xFF
+   124	        fun u16(i: Int) = (u8(i) shl 8) or u8(i + 1)
+   125	        if (msg.size < 12 || (id != null && u16(0) != id)) return emptyList()
+   126	        val flags = u16(2)
+   127	        if (flags and 0x8000 == 0 || flags and 0x000F != 0) return emptyList()   // not an answer, or an error code
+   128	        /** A name at [start] (following compression pointers); returns it and where the record goes on. */
+   129	        fun name(start: Int): Pair<String, Int> {
+   130	            val labels = mutableListOf<String>()
+   131	            var i = start; var end = -1; var jumps = 0
+   132	            while (true) {
+   133	                val len = u8(i)
+   134	                when {
+   135	                    len == 0 -> { if (end < 0) end = i + 1; break }
+   136	                    len and 0xC0 == 0xC0 -> {
+   137	                        if (++jumps > 20) error("loop")
+   138	                        if (end < 0) end = i + 2
+   139	                        i = ((len and 0x3F) shl 8) or u8(i + 1)
+   140	                    }
+   141	                    len and 0xC0 != 0 -> error("label type")
+   142	                    else -> { labels += String(msg, i + 1, len, Charsets.US_ASCII); i += 1 + len }
+   143	                }
+   144	                if (labels.size > 64) error("long")
+   145	            }
+   146	            return labels.joinToString(".").lowercase() to end
+   147	        }
+   148	        var pos = 12
+   149	        repeat(u16(4)) { pos = name(pos).second + 4 }
+   150	        val out = mutableListOf<Record>()
+   151	        repeat(u16(6)) {
+   152	            pos = name(pos).second
+   153	            val t = u16(pos); val len = u16(pos + 8); val data = pos + 10
+   154	            if (data + len > msg.size) error("short")
+… (86 more lines)
+```
+
+</details>
+<details><summary>🔧 Read the plan and helpers in Discover.kt</summary>
+
+```bash
+cat -n Discover.kt | sed -n 240,420p
+```
+
+Output:
+
+```
+   240	    fun otherSmtpPort(e: Endpoint) = if (e.ssl) e.copy(port = 587, ssl = false) else e.copy(port = 465, ssl = true)
+   241	
+   242	    /** Fetches a settings file (replaceable for tests). */
+   243	    @Volatile var fetcher: (String) -> String? = ::fetch
+   244	
+   245	    /** [dns] looks up records (the phone's resolver: [Dns.lookup]). */
+   246	    fun plan(email: String, dns: (String, Int) -> List<DnsMessage.Record>): Plan {
+   247	        val domain = Setup.asciiDomain(email)
+   248	        Providers.unsupported(email)?.let { return Plan(domain, emptyList(), emptyList(), unsupported = it) }
+   249	        Providers.known(email)?.let { k ->
+   250	            val smtp = ep(k, false, Endpoint.Source.KNOWN)
+   251	            return Plan(k.name, listOf(ep(k, true, Endpoint.Source.KNOWN)), listOf(smtp, otherSmtpPort(smtp)), info = k, google = k.gmail)
+   252	        }
+   253	        if (!Setup.validName(domain)) return Plan(domain, emptyList(), emptyList())
+   254	
+   255	        fun <T> start(f: () -> T): Future<T?> = pool.submit<T?> { runCatching(f).getOrNull() }
+   256	        val get = fetcher
+   257	        val own1 = start { get("https://autoconfig.$domain/mail/config-v1.1.xml") }
+   258	        val own2 = start { get("https://$domain/.well-known/autoconfig/mail/config-v1.1.xml") }
+   259	        val mozilla = start { get(ISPDB + domain) }
+   260	        val mxs = start { dns(domain, DnsMessage.MX).map { it.target } }
+   261	        val srv = listOf("_imaps", "_imap", "_submissions", "_submission").associateWith { s ->
+   262	            start { dns("$s._tcp.$domain", DnsMessage.SRV) }
+   263	        }
+   264	        val deadline = System.currentTimeMillis() + 12_000
+   265	        fun <T> Future<T?>.result(): T? = runCatching { get((deadline - System.currentTimeMillis()).coerceAtLeast(1), TimeUnit.MILLISECONDS) }.getOrNull()
+   266	
+   267	        val imap = mutableListOf<Endpoint>(); val smtp = mutableListOf<Endpoint>()
+   268	        var name: String? = null; var info: Server? = null; var why: String? = null; var mxName: String? = null
+   269	        fun add(p: ConfigXml.Parsed?, source: Endpoint.Source = Endpoint.Source.CONFIG) {
+   270	            if (p == null) return
+   271	            if (p.imap.isEmpty()) { if (why == null) why = p.unsupported; return }
+   272	            if (name == null) name = p.name
+   273	            imap += p.imap.map { it.copy(source = source) }; smtp += p.smtp.map { it.copy(source = source) }
+   274	        }
+   275	
+   276	        // The domain's mail servers say the most about where the mailbox really is. The best one (lowest
+   277	        // priority number) that means something decides: a backup server mustn't override it.
+   278	        val mx = mxs.result().orEmpty().take(3)
+   279	        val match = mx.firstNotNullOfOrNull { h -> fromMx(h, domain)?.let { h to it } }
+   280	        when (val m = match?.second) {
+   281	            is MxMatch.Unsupported -> return Plan(domain, emptyList(), emptyList(), unsupported = m.why, mx = match.first)
+   282	            is MxMatch.Google -> return Plan("Gmail", listOf(ep(Providers.GMAIL, true, Endpoint.Source.MX)),
+   283	                listOf(ep(Providers.GMAIL, false, Endpoint.Source.MX)), info = Providers.GMAIL, google = true, mx = match.first, mxName = "Google Workspace")
+   284	            else -> {}
+   285	        }
+   286	        listOf(own1, own2, mozilla).forEach { f -> add(f.result()?.let { ConfigXml.parse(it, email) }) }
+   287	        (match?.second as? MxMatch.Host)?.let { m ->
+   288	            if (name == null) name = m.server.name
+   289	            info = info ?: m.server
+   290	            mxName = m.server.name
+   291	            imap += ep(m.server, true, Endpoint.Source.MX); smtp += ep(m.server, false, Endpoint.Source.MX)
+   292	            m.extra?.let { imap += ep(it, true, Endpoint.Source.MX); smtp += ep(it, false, Endpoint.Source.MX) }
+   293	        }
+   294	        // Mail handled by some other company's servers: Mozilla's list may know that company.
+   295	        if (imap.isEmpty()) mx.firstOrNull()?.let { baseDomain(it) }?.takeIf { it != domain }?.let { base ->
+   296	            val p = runCatching { get(ISPDB + base) }.getOrNull()?.let { ConfigXml.parse(it, email) }
+   297	            if (p != null && p.imap.isNotEmpty()) mxName = p.name ?: base
+   298	            add(p, Endpoint.Source.MX)
+   299	        }
+… (121 more lines)
+```
+
+</details>
+<details><summary>🔧 Read the start of Discover.kt</summary>
+
+```bash
+cat -n Discover.kt | sed -n 1,99p
+```
+
+Output:
+
+```
+     1	package com.sajeev.mail
+     2	
+     3	import android.annotation.SuppressLint
+     4	import android.content.Context
+     5	import android.net.ConnectivityManager
+     6	import android.os.Build
+     7	import org.w3c.dom.Element
+     8	import java.net.DatagramPacket
+     9	import java.net.DatagramSocket
+    10	import java.net.HttpURLConnection
+    11	import java.net.InetSocketAddress
+    12	import java.net.Socket
+    13	import java.net.URL
+    14	import java.util.concurrent.CountDownLatch
+    15	import java.util.concurrent.Executors
+    16	import java.util.concurrent.Future
+    17	import java.util.concurrent.TimeUnit
+    18	
+    19	/**
+    20	 * One way to reach a mail server: host, port, SSL/TLS ([ssl]) or STARTTLS, the sign-in name (null: the email
+    21	 * address), and where it was found ([source]).
+    22	 */
+    23	data class Endpoint(val host: String, val port: Int, val ssl: Boolean, val user: String? = null, val source: Source = Source.GUESS) {
+    24	    enum class Source {
+    25	        /** A provider Mail knows by the address (Yahoo, iCloud…). */
+    26	        KNOWN,
+    27	        /** The provider's own settings file, or Mozilla's list for the domain (both over checked HTTPS). */
+    28	        CONFIG,
+    29	        /**
+    30	         * Only the domain's mail server records (MX) point there. DNS can be faked by a hostile network, so
+    31	         * a server outside the domain found this way is used only once you've agreed ([Setup.Result.Confirm]).
+    32	         */
+    33	        MX,
+    34	        /** RFC 6186 records naming a server inside the domain. */
+    35	        SRV,
+    36	        /** The usual names inside the domain. */
+    37	        GUESS,
+    38	    }
+    39	    val key get() = "$host:$port"
+    40	    /** Not a guess. */
+    41	    val sure get() = source != Source.GUESS
+    42	}
+    43	
+    44	/**
+    45	 * Reads the settings file that mail providers publish for mail apps (Thunderbird's "autoconfig" format,
+    46	 * config-v1.1.xml), which is also what Mozilla's list of providers serves. Only IMAP and SMTP with a password
+    47	 * over SSL/TLS or STARTTLS are taken: never an unencrypted connection.
+    48	 */
+    49	object ConfigXml {
+    50	    class Parsed(val name: String?, val imap: List<Endpoint>, val smtp: List<Endpoint>, val unsupported: String?)
+    51	
+    52	    fun parse(xml: String, email: String): Parsed? {
+    53	        // No DTDs at all (they could pull in other files): a real settings file never has one.
+    54	        if (xml.length > 300_000 || Regex("<!(DOCTYPE|ENTITY)", RegexOption.IGNORE_CASE).containsMatchIn(xml)) return null
+    55	        val doc = runCatching {
+    56	            val f = javax.xml.parsers.DocumentBuilderFactory.newInstance()
+    57	            runCatching { f.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
+    58	            f.isNamespaceAware = false; f.isExpandEntityReferences = false
+    59	            f.newDocumentBuilder().apply {
+    60	                setErrorHandler(object : org.xml.sax.ErrorHandler {   // quietly: a bad file is just skipped
+… (39 more lines)
+```
+
+</details>
+<details><summary>🔧 Outline AccountSetupActivity and check Providers.domain</summary>
+
+```bash
+wc -l AccountSetupActivity.kt && grep -n "fun \|Setup\.\|Result\.\|job\|Thread\|FLAG_SECURE\|eye\|PasswordTransformation\|inputType" AccountSetupActivity.kt | head -120; grep -n "fun domain" -A3 Providers.kt
+```
+
+Output:
+
+```
+572 AccountSetupActivity.kt
+29: * screen: the address and password, with the servers found by themselves ([Setup.auto]) or set by hand: server,
+76:    private var job = 0
+85:    override fun onCreate(savedInstanceState: Bundle?) {
+159:            setOnClickListener { job++; working(false) }
+199:    private fun card() = LinearLayout(this).apply {
+202:    private fun label(s: String) = text(s, 13.5f, cSub, true).apply { setPadding(px(2), 0, 0, px(6)) }
+203:    private fun section(s: String) = text(s.uppercase(), 12.5f, cAccent, true).apply { letterSpacing = 0.06f }
+206:    private fun input(hint: String, type: Int, autofill: String? = null) = EditText(this).apply {
+207:        setSingleLine()   // before inputType: called after it, it drops the password masking
+208:        this.hint = hint; inputType = type; textSize = 16f; setTextColor(cText); setHintTextColor(cSub)
+219:    /** A password box with an eye button to show what's typed. */
+220:    private fun passwordBox(f: EditText): FrameLayout {
+231:                f.inputType = InputType.TYPE_CLASS_TEXT or
+242:    private fun watch(f: () -> Unit) = object : TextWatcher {
+243:        override fun afterTextChanged(s: Editable?) { f() }
+244:        override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+245:        override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+269:    private fun portRow(parent: LinearLayout, incoming: Boolean): Pair<EditText, Segmented> {
+296:    private fun serverCard(): LinearLayout {
+356:    private fun fill(s: Server, separate: Boolean = false) {
+370:    private fun setManual(on: Boolean, open: Boolean = on) {
+379:    private fun showInfo(ic: Int, tone: Int, bg: Int, title: String, body: String) {
+385:    private fun infoAction(label: String, f: () -> Unit) {
+390:    private fun describe() {
+418:    private fun open(url: String) { runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } }
+421:    private fun toGoogle() {
+427:    private fun hideKeyboard() {
+431:    private fun working(on: Boolean) {
+439:    private fun problem(f: EditText, msg: String) {
+446:    private fun host(f: EditText, port: EditText): String? {
+451:        return v.takeIf { Setup.validHost(it) }
+455:    private fun readManual(e: String): Server? {
+473:    private fun go() {
+488:        if (known?.gmail == true && !Setup.googleAppPassword(p)) { pass.setText(""); googleNote(true); return }
+490:        if (!manual) { start({ step, live -> Setup.auto(app, e, p, step, live) }) { handle(it, e, p, null) }; return }
+493:        start({ step, live -> Setup.manual(app, s, e, p, sp, step, live) }) { handle(it, e, p, sp) }
+497:    private fun start(work: ((String) -> Unit, () -> Boolean) -> Setup.Result, done: (Setup.Result) -> Unit) {
+498:        val id = ++job
+500:        Thread {
+502:                work({ s -> main.post { if (id == job && !isDestroyed) stepText.text = s } }, { id == job && !isDestroyed })
+505:                if (id != job || isDestroyed) return@post
+512:    private fun handle(r: Setup.Result, e: String, p: String, sp: String?) {
+515:            is Setup.Result.Ok -> save(e, p, r.server, sp)
+516:            is Setup.Result.SendFailed -> {
+521:                        Setup.reason(r.error, s.smtpHost, s.smtpPort, s.smtpSsl, false, s.name) +
+526:            is Setup.Result.BadPassword -> {
+529:                val said = Setup.serverSaid(r.error)
+537:            is Setup.Result.NotFound -> {
+541:                val why = r.error?.let { x -> r.where?.let { w -> Setup.reason(x, w.host, w.port, w.ssl, true, r.guess.name) } }
+546:            is Setup.Result.Unsupported -> showError(r.why)
+547:            Setup.Result.UseGoogle -> googleNote(false)
+548:            is Setup.Result.Failed -> {
+550:                showError("Couldn't connect to the incoming server. " + Setup.reason(r.error, s.imapHost, s.imapPort, s.imapSsl, true, s.name))
+552:            Setup.Result.Offline -> showError("No internet connection. Connect to Wi-Fi or mobile data and try again.")
+553:            Setup.Result.Cancelled -> {}
+558:    private fun googleNote(gmail: Boolean) {
+567:    private fun save(e: String, p: String, s: Server, sp: String?) {
+75:    fun domain(email: String) = email.substringAfterLast('@', "").trim().lowercase()
+76-
+… (2 more lines)
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-10 03:07 UTC
+
+Still on the security review. I've hardened server discovery so far. Next: a confirmation step before your password goes to another company's server that only DNS pointed to, then tests.
+
+<details><summary>🔧 Read the setup screen's fields and layout</summary>
+
+```bash
+sed -n 60,200p AccountSetupActivity.kt
+```
+
+Output:
+
+```
+    private lateinit var savedText: TextView
+    private lateinit var imapHost: EditText
+    private lateinit var imapPort: EditText
+    private lateinit var imapSec: Segmented
+    private lateinit var imapUser: EditText
+    private lateinit var smtpHost: EditText
+    private lateinit var smtpPort: EditText
+    private lateinit var smtpSec: Segmented
+    private lateinit var same: Switch
+    private lateinit var smtpOwn: LinearLayout
+    private lateinit var smtpUser: EditText
+    private lateinit var smtpPass: EditText
+
+    /** Use the server settings as typed (else find them). */
+    private var manual = false
+    /** Counts sign-in attempts: an answer for an older one (cancelled) is ignored. */
+    private var job = 0
+    /** The app is filling in the server fields (not you typing). */
+    private var filling = false
+    /** You've changed the server fields yourself: a new address won't overwrite them. */
+    private var edited = false
+    private var filledFor = ""
+    /** Settings found (or saved) for the address: its provider name and app-password details carry over. */
+    private var found: Server? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        header.addView(headerIcon(R.drawable.ic_back) { finish() }.apply { contentDescription = "Back" })
+        headerTitle(when (mode) { AGAIN -> "Sign in again"; EDIT -> "Server settings"; else -> "Add email account" },
+            if (adding) null else Account.email(this))
+        scroll = ScrollView(this).apply { isFillViewport = true; isVerticalScrollBarEnabled = false }
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(px(16), px(18), px(16), px(28)) }
+        scroll.addView(col)
+        root.addView(scroll, lp(h = 0, weight = 1f))
+
+        col.addView(text(when (mode) {
+            AGAIN -> "The saved password for this account stopped working. If you changed it, or made a new app password, enter it here."
+            EDIT -> "Change how Mail connects to your mail servers. The new settings are checked before they're saved."
+            else -> "Works with Yahoo, iCloud, Zoho, AOL, Fastmail, GMX, Yandex, your own domain and most others. The server settings are found for you."
+        }, 14.5f, cSub).apply { setLineSpacing(0f, 1.2f) }, lp(l = 4, r = 4, b = 16))
+
+        // ---- the account: address, provider tips, password ----
+        val acct = card()
+        col.addView(acct, lp())
+        acct.addView(label("Email address"))
+        email = input("you@example.com", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS, View.AUTOFILL_HINT_EMAIL_ADDRESS).apply {
+            imeOptions = EditorInfo.IME_ACTION_NEXT
+        }
+        acct.addView(email, lp())
+        infoBox = LinearLayout(this).apply { setPadding(px(12), px(12), px(14), px(12)); visibility = View.GONE }
+        infoIcon = icon(R.drawable.ic_info, cAccent, 20)
+        infoBox.addView(infoIcon, LinearLayout.LayoutParams(px(20), px(20)).apply { rightMargin = px(10); topMargin = px(1) })
+        val infoCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        infoTitle = text("", 14.5f, cText, true)
+        infoText = text("", 13.5f, cSub).apply { setLineSpacing(0f, 1.15f) }
+        infoLink = text("", 14f, cAccent, true).apply { setPadding(0, px(8), px(8), px(2)); visibility = View.GONE }
+        infoCol.addView(infoTitle); infoCol.addView(infoText, lp(t = 2)); infoCol.addView(infoLink, lp(-2, -2))
+        infoBox.addView(infoCol, lp(0, -2, 1f))
+        acct.addView(infoBox, lp(t = 10))
+        passLabel = label("Password")
+… (81 more lines)
+```
+
+</details>
+<details><summary>🔧 Read the setup screen's inputs and result handling</summary>
+
+```bash
+sed -n 200,300p AccountSetupActivity.kt && echo ---- && sed -n 418,572p AccountSetupActivity.kt
+```
+
+Output:
+
+```
+        orientation = LinearLayout.VERTICAL; background = round(cCard, 18, cLine); setPadding(px(16), px(16), px(16), px(18))
+    }
+    private fun label(s: String) = text(s, 13.5f, cSub, true).apply { setPadding(px(2), 0, 0, px(6)) }
+    private fun section(s: String) = text(s.uppercase(), 12.5f, cAccent, true).apply { letterSpacing = 0.06f }
+
+    /** Text box: blue outline while typing in it. */
+    private fun input(hint: String, type: Int, autofill: String? = null) = EditText(this).apply {
+        setSingleLine()   // before inputType: called after it, it drops the password masking
+        this.hint = hint; inputType = type; textSize = 16f; setTextColor(cText); setHintTextColor(cSub)
+        typeface = Typeface.DEFAULT   // a password box would otherwise use a typewriter font
+        background = StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_focused), round(cCard, 12, cAccent, 2f))
+            addState(intArrayOf(-android.R.attr.state_enabled), round(cBg, 12, cLine))
+            addState(intArrayOf(), round(cCard, 12, cBorder))
+        }
+        setPadding(px(14), px(13), px(14), px(13))
+        if (autofill != null) setAutofillHints(autofill) else importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+    }
+
+    /** A password box with an eye button to show what's typed. */
+    private fun passwordBox(f: EditText): FrameLayout {
+        val box = FrameLayout(this)
+        f.setPadding(px(14), px(13), px(52), px(13))
+        box.addView(f, FrameLayout.LayoutParams(-1, -2))
+        var shown = false
+        box.addView(ImageView(this).apply {
+            setImageResource(R.drawable.ic_visibility); imageTintList = ColorStateList.valueOf(cSub)
+            setPadding(px(12), px(12), px(12), px(12)); background = ripple(true); contentDescription = "Show password"
+            setOnClickListener {
+                shown = !shown
+                val at = f.selectionEnd
+                f.inputType = InputType.TYPE_CLASS_TEXT or
+                    if (shown) InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD else InputType.TYPE_TEXT_VARIATION_PASSWORD
+                f.typeface = Typeface.DEFAULT
+                f.setSelection(at.coerceIn(0, f.text.length))
+                setImageResource(if (shown) R.drawable.ic_visibility_off else R.drawable.ic_visibility)
+                contentDescription = if (shown) "Hide password" else "Show password"
+            }
+        }, FrameLayout.LayoutParams(px(48), px(48), Gravity.END or Gravity.CENTER_VERTICAL))
+        return box
+    }
+
+    private fun watch(f: () -> Unit) = object : TextWatcher {
+        override fun afterTextChanged(s: Editable?) { f() }
+        override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+        override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+    }
+
+    /** Two-way choice (SSL/TLS | STARTTLS). */
+    private inner class Segmented(labels: List<String>, onPick: (Int) -> Unit) : LinearLayout(this@AccountSetupActivity) {
+        private val views = labels.map { l ->
+            text(l, 14f, cSub, true, 1).apply { gravity = Gravity.CENTER; setPadding(px(6), px(11), px(6), px(11)) }
+        }
+        var selected = 0
+            set(v) {
+                field = v
+                views.forEachIndexed { i, t -> t.background = if (i == v) round(cFill, 10) else null; t.setTextColor(if (i == v) Color.WHITE else cSub) }
+            }
+        init {
+            background = round(cBg, 12, cBorder); setPadding(px(3), px(3), px(3), px(3))
+… (197 more lines)
+```
+
+</details>
+<details><summary>🔧 Find popup API, SMTP password field, and test files</summary>
+
+```bash
+grep -n "fun popup\|fun secondary\|fun primary\|fun show\b\|fun showError\|fun show(" *.kt | head; grep -n "smtpPass\b\|smtpPass =" AccountSetupActivity.kt | head; ls /tmp/claude-0/s/835631861002/scratchpad/setuptest/
+```
+
+Output:
+
+```
+Loader.kt:68:    fun show(message: String, sub: String = "", delayMs: Long = 600) {
+Popup.kt:97:    fun primary(label: String, danger: Boolean = false, onClick: (() -> Unit)? = null): Popup {
+Popup.kt:104:    fun secondary(label: String, onClick: (() -> Unit)? = null): Popup {
+Popup.kt:128:    fun show(): Popup {
+Ui.kt:197:    fun popup(icon: Int?, title: String, message: CharSequence? = null, tone: Int = cAccent) =
+Ui.kt:254:    fun showError(msg: String, action: Pair<String, () -> Unit>? = null) {
+71:    private lateinit var smtpPass: EditText
+340:        smtpPass = input(if (mode == ADD) "Leave empty to use the incoming one" else "Leave empty to keep it as it is",
+342:        smtpOwn.addView(passwordBox(smtpPass), lp())
+363:        smtpPass.setText("")
+492:        val sp = if (same.isChecked) null else smtpPass.text.toString().ifEmpty { if (adding) null else Account.smtpPassword(this) }
+Live.class
+Live.java
+SetupTest$1.class
+SetupTest.class
+SetupTest.java
+cp.txt
+dovecot-std.conf
+smtp-noauth.log
+smtp.log
+smtpd.py
+trust.jks
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-10 03:07 UTC
+
+Now the Setup changes: name checks, the confirmation result, and stopping between username attempts when cancelled.
+
+<details><summary>🔧 Add confirmation result, name checks and cancel checks to Setup.kt</summary>
+
+```bash
+python3 - <<'EOF'
+p='Setup.kt'; s=open(p).read()
+rep=[
+('''        class Unsupported(val why: String) : Result()''',
+'''        class Unsupported(val why: String) : Result()
+        /**
+         * The next server to try was found only through the domain's mail server records (MX), and belongs to
+         * another company: [provider], at [host]. A hostile network can fake those records, so the password goes
+         * there only once the user agrees ([signIn] again with confirmed).
+         */
+        class Confirm(val plan: Discover.Plan, val provider: String, val host: String) : Result()'''),
+('''    /** Looks like a server name (or an IPv4 address). */
+    fun validHost(h: String) = h.length <= 253 &&
+        (Regex("([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\\\.)+[a-z][a-z0-9-]*[a-z0-9]").matches(h) || Regex("(\\\\d{1,3}\\\\.){3}\\\\d{1,3}").matches(h))''',
+'''    /** A server name (letters, digits and hyphens, with dots), not an IP address. */
+    fun validName(h: String) = h.length <= 253 && Regex("([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\\\.)+[a-z][a-z0-9-]*[a-z0-9]").matches(h)
+
+    /** A server name, or an IPv4 address (settings typed in by hand). */
+    fun validHost(h: String) = validName(h) || Regex("(\\\\d{1,3}\\\\.){3}\\\\d{1,3}").matches(h)
+
+    /** The domain of [email] the way DNS and servers write it ("почта.рф" → "xn--80a1acny.xn--p1ai"). */
+    fun asciiDomain(email: String) = Providers.domain(email).let { d -> runCatching { java.net.IDN.toASCII(d).lowercase() }.getOrDefault(d) }'''),
+('''    /** Signs in on the servers [plan] lists, best first (testable without a phone). */
+    fun signIn(plan: Discover.Plan, email: String, pass: String, step: (String) -> Unit, live: () -> Boolean): Result {
+        val domain = Providers.domain(email); val local = email.substringBeforeLast('@')
+        plan.unsupported?.let { return Result.Unsupported(it) }
+        if (plan.google && !googleAppPassword(pass)) return Result.UseGoogle
+''',
+'''    /**
+     * Signs in on the servers [plan] lists, best first (testable without a phone). [confirmed]: the user agreed to
+     * the servers the domain's mail records point to ([Result.Confirm]).
+     */
+    fun signIn(plan: Discover.Plan, email: String, pass: String, step: (String) -> Unit, live: () -> Boolean, confirmed: Boolean = false): Result {
+        val domain = Providers.domain(email); val ascii = asciiDomain(email); val local = email.substringBeforeLast('@')
+        plan.unsupported?.let { return Result.Unsupported(it) }
+        if (plan.google && !googleAppPassword(pass)) return Result.UseGoogle
+        // Found only through DNS (which a hostile network can fake) and outside the domain: not without a yes.
+        fun needsYes(e: Endpoint) = !confirmed && e.source == Endpoint.Source.MX && e.host != ascii && !e.host.endsWith(".$ascii")
+'''),
+('''            if (down(e)) continue
+            if (!live()) return Result.Cancelled
+            step("Signing in to ${e.host}…")
+            // A guessed server may want just the name before @ as the username.
+            val users = listOfNotNull(e.user ?: email, if (e.user == null && !e.sure && local != email) local else null).distinct()
+            for (u in users) {
+                try {''',
+'''            if (down(e)) continue
+            if (!live()) return Result.Cancelled
+            if (needsYes(e)) return Result.Confirm(plan, plan.mxName ?: plan.name, e.host)
+            step("Signing in to ${e.host}…")
+            // A guessed server may want just the name before @ as the username.
+            val users = listOfNotNull(e.user ?: email, if (e.user == null && !e.sure && local != email) local else null).distinct()
+            for (u in users) {
+                if (!live()) return Result.Cancelled
+                try {'''),
+('''        // Outgoing: the provider's, then the same host as incoming and the usual names, on both usual ports.
+        val smtp = (plan.smtp.flatMap { listOf(it, Discover.otherSmtpPort(it)) } +
+            listOf(Endpoint(found.host, 465, true), Endpoint(found.host, 587, false)) +
+            found.host.takeIf { it.startsWith("imap.") }?.let { h -> h.replaceFirst("imap.", "smtp.").let { listOf(Endpoint(it, 465, true), Endpoint(it, 587, false)) } }.orEmpty()
+            ).distinctBy { it.key }''',
+'''        // Outgoing: the provider's, then the same host as incoming and the usual names, on both usual ports.
+        // Servers named after the incoming one count as found the same way.
+        val smtp = (plan.smtp.flatMap { listOf(it, Discover.otherSmtpPort(it)) } +
+            listOf(Endpoint(found.host, 465, true, source = found.source), Endpoint(found.host, 587, false, source = found.source)) +
+            found.host.takeIf { it.startsWith("imap.") }?.let { h -> h.replaceFirst("imap.", "smtp.").let {
+                listOf(Endpoint(it, 465, true, source = found.source), Endpoint(it, 587, false, source = found.source)) } }.orEmpty()
+            ).distinctBy { it.key }.filterNot { needsYes(it) }'''),
+('''            step("Checking outgoing server ${e.host}…")
+            for (u in listOf(e.user ?: inUser, email).distinct()) {
+                try {''',
+'''            step("Checking outgoing server ${e.host}…")
+            for (u in listOf(e.user ?: inUser, email).distinct()) {
+                if (!live()) return Result.Cancelled
+                try {'''),
+]
+for a,b in rep:
+    a=a.replace('\\\\\\\\','\\\\'); b=b.replace('\\\\\\\\','\\\\')
+    if a not in s:
+        print("MISSING:", a[:90]); continue
+    s=s.replace(a,b)
+open(p,'w').write(s)
+EOF
+grep -n "validName\|validHost\|needsYes\|Confirm\|live()" Setup.kt
+```
+
+Output:
+
+```
+32:        class Confirm(val plan: Discover.Plan, val provider: String, val host: String) : Result()
+47:    fun validName(h: String) = h.length <= 253 && Regex("([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z][a-z0-9-]*[a-z0-9]").matches(h)
+50:    fun validHost(h: String) = validName(h) || Regex("(\\d{1,3}\\.){3}\\d{1,3}").matches(h)
+60:        if (!live()) return Result.Cancelled
+66:     * the servers the domain's mail records point to ([Result.Confirm]).
+73:        fun needsYes(e: Endpoint) = !confirmed && e.source == Endpoint.Source.MX && e.host != ascii && !e.host.endsWith(".$ascii")
+91:            if (!live()) return Result.Cancelled
+92:            if (needsYes(e)) return Result.Confirm(plan, plan.mxName ?: plan.name, e.host)
+97:                if (!live()) return Result.Cancelled
+120:            ).distinctBy { it.key }.filterNot { needsYes(it) }
+127:            if (!live()) return Result.Cancelled
+130:                if (!live()) return Result.Cancelled
+152:        if (!live()) return Result.Cancelled
+```
+
+</details>
+<details><summary>🔧 Review the updated sign-in loop</summary>
+
+```bash
+sed -n 84,146p Setup.kt
+```
+
+Output:
+
+```
+        }
+
+        // Incoming: the first server that accepts the sign-in. One that answers and refuses it is the right
+        // server with the wrong password: the search stops there, so the password goes to no more servers.
+        var inOk: Endpoint? = null; var inUser = email; var refused: Pair<Endpoint, Throwable>? = null
+        for (e in plan.imap) {
+            if (down(e)) continue
+            if (!live()) return Result.Cancelled
+            if (needsYes(e)) return Result.Confirm(plan, plan.mxName ?: plan.name, e.host)
+            step("Signing in to ${e.host}…")
+            // A guessed server may want just the name before @ as the username.
+            val users = listOfNotNull(e.user ?: email, if (e.user == null && !e.sure && local != email) local else null).distinct()
+            for (u in users) {
+                if (!live()) return Result.Cancelled
+                try { Imap.testImap(server(plan, e, u, e, u, email), u, pass, connectMs = 12000); inOk = e; inUser = u; break }
+                catch (x: AuthenticationFailedException) { if (refused == null) refused = e to x }
+                catch (x: Exception) { failed(e, x); break }
+            }
+            if (inOk != null || refused != null) break
+        }
+        val found = inOk
+        if (found == null) {
+            refused?.let { (e, x) -> return Result.BadPassword(server(plan, e, e.user ?: email, plan.smtp.firstOrNull() ?: e, null, email), x) }
+            val guess = Providers.guess(email).let { g ->
+                val i = plan.imap.firstOrNull { it.sure }; val o = plan.smtp.firstOrNull { it.sure }
+                if (i == null) g else server(plan, i, i.user, o ?: Endpoint(g.smtpHost, 465, true), o?.user, email)
+            }
+            return Result.NotFound(guess, shown?.second, shown?.first, plan.mx)
+        }
+
+        // Outgoing: the provider's, then the same host as incoming and the usual names, on both usual ports.
+        // Servers named after the incoming one count as found the same way.
+        val smtp = (plan.smtp.flatMap { listOf(it, Discover.otherSmtpPort(it)) } +
+            listOf(Endpoint(found.host, 465, true, source = found.source), Endpoint(found.host, 587, false, source = found.source)) +
+            found.host.takeIf { it.startsWith("imap.") }?.let { h -> h.replaceFirst("imap.", "smtp.").let {
+                listOf(Endpoint(it, 465, true, source = found.source), Endpoint(it, 587, false, source = found.source)) } }.orEmpty()
+            ).distinctBy { it.key }.filterNot { needsYes(it) }
+        reach += Discover.reachable(smtp.filter { it.key !in reach })
+        var outOk: Endpoint? = null; var outUser = inUser
+        // If none works, the most telling failure is shown with its own server: a refused sign-in beats the rest.
+        var outFail: Pair<Endpoint, Throwable>? = null
+        for (e in smtp) {
+            if (down(e)) continue
+            if (!live()) return Result.Cancelled
+            step("Checking outgoing server ${e.host}…")
+            for (u in listOf(e.user ?: inUser, email).distinct()) {
+                if (!live()) return Result.Cancelled
+                try { Imap.testSmtp(server(plan, found, inUser, e, u, email), u, pass, connectMs = 12000); outOk = e; outUser = u; break }
+                catch (x: AuthenticationFailedException) { if (outFail?.second !is AuthenticationFailedException) outFail = e to x }
+                catch (x: Exception) { if (outFail == null) outFail = e to x; break }
+            }
+            if (outOk != null) break
+        }
+        val out = outOk ?: outFail?.first ?: smtp.firstOrNull { it.sure } ?: smtp.first()
+        val s = server(plan, found, inUser, out, if (outOk != null) outUser else inUser, email)
+        if (outOk == null) return Result.SendFailed(s, outFail?.second ?: reach[out.key] ?: MessagingException("No outgoing server answered"))
+        return Result.Ok(s)
+    }
+
+    /** Checks settings typed in by hand: exactly these, nothing else is tried. */
+… (2 more lines)
+```
+
+</details>
+<details><summary>🔧 Restrict IONOS mapping, validate DNS names, ASCII domain in hostnames</summary>
+
+```bash
+python3 - <<'EOF'
+p='Setup.kt'; s=open(p).read()
+a='''        val out = outOk ?: outFail?.first ?: smtp.firstOrNull { it.sure } ?: smtp.first()'''
+b='''        val out = outOk ?: outFail?.first ?: smtp.firstOrNull { it.sure } ?: smtp.firstOrNull() ?: Endpoint(found.host, 465, true, source = found.source)'''
+assert a in s; s=s.replace(a,b); open(p,'w').write(s)
+
+p='Discover.kt'; s=open(p).read()
+rep=[
+# IONOS: only its real country sites, never a name copied from the record (mx.ionos.evil.com → imap.ionos.evil.com).
+('''        val ionos = Regex("(?:^|\\\\.)ionos\\\\.([a-z.]+)$").find(host)?.groupValues?.get(1)''',
+ '''        val ionos = Regex("(?:^|\\\\.)ionos\\\\.(de|com|co\\\\.uk|es|fr|it|mx|ca|at)$").find(host)?.groupValues?.get(1)'''),
+# DNS names: only real host names (a label may hold any byte: dots, NULs, slashes…).
+('''        out.filter { it.target.isNotEmpty() && it.target != "." }.sortedWith(''',
+ '''        out.filter { Setup.validName(it.target) }.sortedWith('''),
+# Host names from settings files use the domain's DNS form.
+('''        val local = email.substringBeforeLast('@'); val domain = Providers.domain(email)
+        fun fill(v: String) = v.replace("%EMAILADDRESS%", email).replace("%EMAILLOCALPART%", local).replace("%EMAILDOMAIN%", domain)''',
+ '''        val local = email.substringBeforeLast('@'); val domain = Providers.domain(email); val ascii = Setup.asciiDomain(email)
+        fun fill(v: String, d: String = domain) = v.replace("%EMAILADDRESS%", email).replace("%EMAILLOCALPART%", local).replace("%EMAILDOMAIN%", d)'''),
+('''            val host = text(s, "hostname")?.let(::fill)?.lowercase()?.trimEnd('.')?.takeIf { Setup.validName(it) } ?: return@mapNotNull null''',
+ '''            val host = text(s, "hostname")?.let { fill(it, ascii) }?.lowercase()?.trimEnd('.')?.takeIf { Setup.validName(it) } ?: return@mapNotNull null'''),
+]
+for a,b in rep:
+    a=a.replace('\\\\\\\\','\\\\'); b=b.replace('\\\\\\\\','\\\\')
+    if a not in s: print("MISSING:", a[:80]); continue
+    s=s.replace(a,b)
+open(p,'w').write(s)
+EOF
+grep -n 'ionos\.\|validName' Discover.kt
+```
+
+Output:
+
+```
+79:            val host = text(s, "hostname")?.let { fill(it, ascii) }?.lowercase()?.trimEnd('.')?.takeIf { Setup.validName(it) } ?: return@mapNotNull null
+159:        out.filter { Setup.validName(it.target) }.sortedWith(compareBy<Record> { it.priority }.thenByDescending { it.weight })
+253:        if (!Setup.validName(domain)) return Plan(domain, emptyList(), emptyList())
+408:            ionos != null -> srv("IONOS", "imap.ionos.$ionos")
+```
+
+</details>
+<details><summary>🔧 Confirm the IONOS regex change</summary>
+
+```bash
+grep -n 'ionos' Discover.kt | head -3
+```
+
+Output:
+
+```
+379:        val ionos = Regex("(?:^|\\.)ionos\\.(de|com|co\\.uk|es|fr|it|mx|ca|at)$").find(host)?.groupValues?.get(1)
+408:            ionos != null -> srv("IONOS", "imap.ionos.$ionos")
+```
+
+</details>
+<details><summary>🔧 Keep only IONOS country sites known to have mail servers</summary>
+
+```bash
+sed -i 's/ionos\\\\.(de|com|co\\\\.uk|es|fr|it|mx|ca|at)\$/ionos\\\\.(de|com|co\\\\.uk|es|fr|it|mx)$/' Discover.kt && grep -n 'val ionos' Discover.kt
+```
+
+Output:
+
+```
+379:        val ionos = Regex("(?:^|\\.)ionos\\.(de|com|co\\.uk|es|fr|it|mx)$").find(host)?.groupValues?.get(1)
+[This command modified 1 file you've previously read: Discover.kt. Call Read before editing.]
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-10 03:08 UTC
+
+Now the screen: handle the confirmation, and block screenshots while a password is shown in clear.
+
+<details><summary>🔧 Handle the confirmation result and protect visible passwords</summary>
+
+```bash
+python3 - <<'EOF'
+p='AccountSetupActivity.kt'; s=open(p).read()
+rep=[
+('''    /** Settings found (or saved) for the address: its provider name and app-password details carry over. */
+    private var found: Server? = null
+''',
+'''    /** Settings found (or saved) for the address: its provider name and app-password details carry over. */
+    private var found: Server? = null
+    /** Password boxes showing what's typed: while any does, the screen can't be captured (screenshots, recent apps). */
+    private var shownPasswords = 0
+'''),
+('''            setOnClickListener {
+                shown = !shown
+                val at = f.selectionEnd''',
+'''            setOnClickListener {
+                shown = !shown
+                shownPasswords += if (shown) 1 else -1
+                if (shownPasswords > 0) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                val at = f.selectionEnd'''),
+('''            is Setup.Result.Unsupported -> showError(r.why)
+            Setup.Result.UseGoogle -> googleNote(false)''',
+'''            is Setup.Result.Unsupported -> showError(r.why)
+            is Setup.Result.Confirm -> popup(R.drawable.ic_dns, "Sign in with ${r.provider}?",
+                "Mail for $d seems to be handled by ${r.provider}. Mail will sign in at ${r.host} with your password.\\n\\n" +
+                    "Continue if ${r.provider} is your email provider. If you're not sure, set up the account with the server " +
+                    "settings from your provider instead.")
+                .secondary("Set up manually") { setManual(true, open = true) }
+                .primary("Continue") {
+                    start({ step, live -> Setup.signIn(r.plan, e, p, step, live, confirmed = true) }) { handle(it, e, p, sp) }
+                }.show()
+            Setup.Result.UseGoogle -> googleNote(false)'''),
+]
+for a,b in rep:
+    if a not in s: print("MISSING:", a[:80]); continue
+    s=s.replace(a,b)
+open(p,'w').write(s)
+EOF
+grep -n "^import" AccountSetupActivity.kt | head -40
+```
+
+Output:
+
+```
+3:import android.content.Intent
+4:import android.content.res.ColorStateList
+5:import android.graphics.Color
+6:import android.graphics.Typeface
+7:import android.graphics.drawable.StateListDrawable
+8:import android.net.Uri
+9:import android.os.Bundle
+10:import android.text.Editable
+11:import android.text.InputFilter
+12:import android.text.InputType
+13:import android.text.TextWatcher
+14:import android.view.Gravity
+15:import android.view.View
+16:import android.view.inputmethod.EditorInfo
+17:import android.view.inputmethod.InputMethodManager
+18:import android.widget.EditText
+19:import android.widget.FrameLayout
+20:import android.widget.ImageView
+21:import android.widget.LinearLayout
+22:import android.widget.ProgressBar
+23:import android.widget.ScrollView
+24:import android.widget.Switch
+25:import android.widget.TextView
+```
+
+</details>
+<details><summary>🔧 Add import and read fill/setManual/describe</summary>
+
+```bash
+sed -i 's/^import android.view.View$/import android.view.View\nimport android.view.WindowManager/' AccountSetupActivity.kt && sed -n 360,425p AccountSetupActivity.kt
+```
+
+Output:
+
+```
+    /** Shows [s] in the server fields; [separate]: the outgoing server has its own password. */
+    private fun fill(s: Server, separate: Boolean = false) {
+        filling = true
+        imapHost.setText(s.imapHost); imapPort.setText(s.imapPort.toString()); imapSec.selected = if (s.imapSsl) 0 else 1
+        imapUser.setText(s.imapUser ?: "")
+        smtpHost.setText(s.smtpHost); smtpPort.setText(s.smtpPort.toString()); smtpSec.selected = if (s.smtpSsl) 0 else 1
+        smtpUser.setText(s.smtpUser ?: "")
+        same.isChecked = !separate && s.smtpUser == s.imapUser
+        smtpPass.setText("")
+        filling = false
+        found = s
+        savedText.text = "${s.imapHost} · ${s.smtpHost}"
+    }
+
+    /** Server settings by hand ([on]), shown ([open]) or summed up in one line. */
+    private fun setManual(on: Boolean, open: Boolean = on) {
+        manual = on
+        serverCard.visibility = if (open) View.VISIBLE else View.GONE
+        savedRow.visibility = if (on && !open) View.VISIBLE else View.GONE
+        manualLink.visibility = if (!open && adding) View.VISIBLE else View.GONE
+        autoLink.visibility = if (adding) View.VISIBLE else View.GONE
+        if (open) scroll.post { scroll.smoothScrollTo(0, (serverCard.top - px(12)).coerceAtLeast(0)) }
+    }
+
+    private fun showInfo(ic: Int, tone: Int, bg: Int, title: String, body: String) {
+        infoIcon.setImageResource(ic); infoIcon.imageTintList = ColorStateList.valueOf(tone)
+        infoBox.background = round(bg, 12)
+        infoTitle.text = title; infoText.text = body
+        infoBox.visibility = View.VISIBLE
+    }
+    private fun infoAction(label: String, f: () -> Unit) {
+        infoLink.text = label; infoLink.visibility = View.VISIBLE; infoLink.setOnClickListener { f() }
+    }
+
+    /** Tips for the address typed: its provider and what password it needs, or why it can't be added. */
+    private fun describe() {
+        val e = email.text.toString().trim().lowercase()
+        val d = Providers.domain(e)
+        if ('@' !in e || !d.contains('.') || d.substringAfterLast('.').length < 2) { infoBox.visibility = View.GONE; return }
+        val known = Providers.known(e)
+        val no = Providers.unsupported(e)
+        infoLink.visibility = View.GONE
+        when {
+            no != null -> showInfo(R.drawable.ic_warning, cRed, cRedSoft, "Can't be added", no)
+            known?.gmail == true -> {
+                showInfo(R.drawable.ic_info, cAccent, cBlueSoft, "Gmail",
+                    "Continue with Google is the easiest and safest way in. Or use a 16-letter app password here (needs 2-Step Verification on).")
+                infoAction("Continue with Google") { toGoogle() }
+            }
+            known != null -> {
+                showInfo(R.drawable.ic_check_circle, cGreen, (cGreen and 0x00FFFFFF) or 0x1F000000, known.name,
+                    known.hint ?: "Use an app password, made in your account's security settings. Your normal password won't work.")
+                known.appPasswordUrl?.let { u -> infoAction("Get an app password") { open(u) } }
+            }
+            adding -> showInfo(R.drawable.ic_search, cAccent, cBlueSoft, d,
+                "Mail finds the server settings for $d by itself. Use your email password, or an app password if your provider uses them.")
+            else -> { infoBox.visibility = View.GONE; return }
+        }
+        passLabel.text = if (known?.appPassword == true) "App password" else "Password"
+        // A new domain: start the server fields from its known (or likely) servers, unless you've typed your own.
+… (5 more lines)
+```
+
+</details>
+<details><summary>🔧 Compile the app to check the changes</summary>
+
+```bash
+cd /home/user/sajeev/mail && timeout 900 gradle :app:assembleRelease -q --console=plain -Pkotlin.compiler.execution.strategy=in-process 2>&1 | grep -v "^w:\|JAVA_TOOL_OPTIONS" | head -40
+```
+
+Output:
+
+```
+```
+
+</details>
+<details><summary>🔧 Find test code that uses the changed APIs</summary>
+
+```bash
+cd /tmp/claude-0/s/835631861002/scratchpad/setuptest && wc -l SetupTest.java Live.java && grep -n "Endpoint\|signIn\|isSure\|getSure\|validHost\|fromMx\|Plan(" SetupTest.java Live.java | head -80
+```
+
+Output:
+
+```
+  205 SetupTest.java
+   70 Live.java
+  275 total
+SetupTest.java:13:    static String ep(Endpoint e) { return e.getHost() + ":" + e.getPort() + (e.getSsl() ? " ssl" : " starttls") + (e.getUser() != null ? " user=" + e.getUser() : "") + (e.getSure() ? " sure" : ""); }
+SetupTest.java:14:    static List<String> eps(List<Endpoint> l) { List<String> r = new ArrayList<>(); for (Endpoint e : l) r.add(ep(e)); return r; }
+SetupTest.java:164:        // ================= validHost / reason =================
+SetupTest.java:165:        for (String h : List.of("imap.example.com", "mail.my-domain.co.uk", "192.168.1.5", "ssl0.ovh.net", "imappro.zoho.com.au")) eq(Setup.INSTANCE.validHost(h), true, "valid host " + h);
+SetupTest.java:166:        for (String h : List.of("localhost", "imap..example.com", "-bad.example.com", "imap_x.example.com", "example.", "http://x.com", "a b.com", "")) eq(Setup.INSTANCE.validHost(h), false, "invalid host '" + h + "'");
+SetupTest.java:198:        Discover.MxMatch x = Discover.INSTANCE.fromMx(h, "example.com");
+Live.java:31:        t("automatic: finds localhost on the usual ports and signs in", Setup.INSTANCE.signIn(plan, me, "secret", step, live),
+Live.java:35:        t("automatic: wrong password stops at the right server", Setup.INSTANCE.signIn(plan, me, "wrong", step, live), "BadPassword localhost (port 993, SSL/TLS)");
+Live.java:37:        Discover.Plan tls = new Discover.Plan("Test", List.of(new Endpoint("localhost", 143, false, null, true)), List.of(new Endpoint("localhost", 587, false, null, true)), null, null, false, null);
+Live.java:38:        t("automatic: STARTTLS servers from a settings file", Setup.INSTANCE.signIn(tls, me, "secret", step, live), "Ok localhost (port 143, STARTTLS) / localhost (port 587, STARTTLS)");
+Live.java:39:        Discover.Plan badSmtp = new Discover.Plan("Test", List.of(new Endpoint("localhost", 993, true, null, true)), List.of(new Endpoint("localhost", 2465, true, null, true)), null, null, false, null);
+Live.java:40:        t("automatic: provider's outgoing server down → falls back to the other usual port", Setup.INSTANCE.signIn(badSmtp, me, "secret", step, live), "Ok localhost (port 993, SSL/TLS) / localhost (port 587, STARTTLS)");
+Live.java:41:        Discover.Plan nothing = new Discover.Plan("Nowhere", List.of(new Endpoint("localhost", 1993, true, null, true)), List.of(new Endpoint("localhost", 1465, true, null, true)), null, null, false, null);
+Live.java:42:        t("automatic: nothing answers → NotFound (fill in by hand)", Setup.INSTANCE.signIn(nothing, me, "secret", step, live), "NotFound guess=localhost (port 1993, SSL/TLS)");
+Live.java:45:        t("automatic: Cancel stops it", Setup.INSTANCE.signIn(plan, me, "secret", step, () -> ++n[0] < 2), "Cancelled");
+Live.java:46:        Discover.Plan google = new Discover.Plan("Gmail", List.of(), List.of(), Providers.INSTANCE.getGMAIL(), null, true, "aspmx.l.google.com");
+Live.java:47:        t("automatic: Google Workspace + normal password → Google sign-in, nothing sent", Setup.INSTANCE.signIn(google, "a@corp.test", "MyNormalPass1", step, live), "UseGoogle");
+Live.java:67:        t("automatic: outgoing server without sign-in → SendFailed, reading still works", Setup.INSTANCE.signIn(plan, "test@localhost", "secret", step, live), "SendFailed in=localhost (port 993, SSL/TLS) out=localhost (port 465, SSL/TLS) :: localhost doesn");
+Shell cwd was reset to /home/user/sajeev
+```
+
+</details>
+<details><summary>🔧 Read the offline test file</summary>
+
+```bash
+cd /tmp/claude-0/s/835631861002/scratchpad/setuptest && cat SetupTest.java | sed -n 1,163p
+```
+
+Output:
+
+```
+import com.sajeev.mail.*;
+import java.io.ByteArrayOutputStream;
+import java.util.*;
+
+public class SetupTest {
+    static int fails = 0, passes = 0;
+    static void eq(Object got, Object want, String what) {
+        boolean ok = Objects.equals(got, want);
+        if (ok) passes++; else fails++;
+        System.out.println((ok ? "PASS " : "FAIL ") + what + " -> " + got + (ok ? "" : "   (wanted " + want + ")"));
+    }
+    static void yes(boolean b, String what, Object info) { eq(b, true, what + " [" + info + "]"); }
+    static String ep(Endpoint e) { return e.getHost() + ":" + e.getPort() + (e.getSsl() ? " ssl" : " starttls") + (e.getUser() != null ? " user=" + e.getUser() : "") + (e.getSure() ? " sure" : ""); }
+    static List<String> eps(List<Endpoint> l) { List<String> r = new ArrayList<>(); for (Endpoint e : l) r.add(ep(e)); return r; }
+
+    static String isp(String body) { return "<?xml version=\"1.0\"?><clientConfig version=\"1.1\"><emailProvider id=\"x\">" + body + "</emailProvider></clientConfig>"; }
+    static String in(String type, String host, int port, String sock, String user, String auth) {
+        return "<incomingServer type=\"" + type + "\"><hostname>" + host + "</hostname><port>" + port + "</port><socketType>" + sock + "</socketType>" +
+            "<authentication>" + auth + "</authentication><username>" + user + "</username></incomingServer>";
+    }
+    static String out(String host, int port, String sock, String user, String auth) {
+        return "<outgoingServer type=\"smtp\"><hostname>" + host + "</hostname><port>" + port + "</port><socketType>" + sock + "</socketType>" +
+            "<authentication>" + auth + "</authentication><username>" + user + "</username></outgoingServer>";
+    }
+
+    // ---- DNS message helpers ----
+    static ByteArrayOutputStream b() { return new ByteArrayOutputStream(); }
+    static void u16(ByteArrayOutputStream o, int v) { o.write(v >> 8 & 255); o.write(v & 255); }
+    static void u32(ByteArrayOutputStream o, int v) { u16(o, v >>> 16); u16(o, v & 0xFFFF); }
+    static void name(ByteArrayOutputStream o, String n) { for (String l : n.split("\\.")) { o.write(l.length()); o.write(l.getBytes(), 0, l.length()); } o.write(0); }
+    static void raw(ByteArrayOutputStream o, int... bs) { for (int x : bs) o.write(x); }
+
+    public static void main(String[] a) throws Exception {
+        String me = "jane@example.com";
+        // ================= ConfigXml =================
+        String full = isp("<domain>example.com</domain><displayName>Example Mail</displayName>" +
+            in("imap", "imap.%EMAILDOMAIN%", 993, "SSL", "%EMAILADDRESS%", "password-cleartext") +
+            in("imap", "imap.example.com", 143, "STARTTLS", "%EMAILLOCALPART%", "password-cleartext") +
+            in("imap", "plain.example.com", 143, "plain", "%EMAILADDRESS%", "password-cleartext") +
+            in("pop3", "pop.example.com", 995, "SSL", "%EMAILADDRESS%", "password-cleartext") +
+            out("smtp.example.com", 465, "SSL", "%EMAILLOCALPART%", "password-cleartext") +
+            out("smtp.example.com", 587, "STARTTLS", "%EMAILADDRESS%", "password-encrypted"));
+        ConfigXml.Parsed p = ConfigXml.INSTANCE.parse(full, me);
+        eq(p.getName(), "Example Mail", "config: provider name");
+        eq(eps(p.getImap()), List.of("imap.example.com:993 ssl sure", "imap.example.com:143 starttls user=jane sure"), "config: IMAP servers, placeholders filled, plain one skipped");
+        eq(eps(p.getSmtp()), List.of("smtp.example.com:465 ssl user=jane sure", "smtp.example.com:587 starttls sure"), "config: SMTP servers");
+        eq(p.getUnsupported(), null, "config: usable");
+        ConfigXml.Parsed pop = ConfigXml.INSTANCE.parse(isp("<displayName>OldISP</displayName>" + in("pop3", "pop.old.com", 995, "SSL", "%EMAILADDRESS%", "password-cleartext")), me);
+        yes(pop.getImap().isEmpty() && pop.getUnsupported() != null && pop.getUnsupported().contains("POP3"), "config: POP3 only is refused with a reason", pop.getUnsupported());
+        ConfigXml.Parsed oauth = ConfigXml.INSTANCE.parse(isp("<displayName>BigCorp</displayName>" + in("imap", "imap.big.com", 993, "SSL", "%EMAILADDRESS%", "OAuth2")), me);
+        yes(oauth.getImap().isEmpty() && oauth.getUnsupported() != null && oauth.getUnsupported().contains("sign-in page"), "config: OAuth-only is refused with a reason", oauth.getUnsupported());
+        ConfigXml.Parsed both = ConfigXml.INSTANCE.parse(isp(
+            "<incomingServer type=\"imap\"><hostname>imap.both.com</hostname><port>993</port><socketType>SSL</socketType><authentication>OAuth2</authentication><authentication>password-cleartext</authentication><username>%EMAILADDRESS%</username></incomingServer>"), me);
+        eq(eps(both.getImap()), List.of("imap.both.com:993 ssl sure"), "config: OAuth2 + password is usable");
+        ConfigXml.Parsed plainOnly = ConfigXml.INSTANCE.parse(isp(in("imap", "imap.p.com", 143, "plain", "%EMAILADDRESS%", "password-cleartext")), me);
+        yes(plainOnly.getImap().isEmpty() && plainOnly.getUnsupported() == null, "config: unencrypted-only gives nothing (falls back to guesses)", plainOnly.getUnsupported());
+        eq(ConfigXml.INSTANCE.parse("<?xml version=\"1.0\"?><!DOCTYPE x [<!ENTITY e SYSTEM \"file:///etc/passwd\">]><clientConfig><emailProvider>&e;</emailProvider></clientConfig>", me), null, "config: DOCTYPE/ENTITY refused");
+        eq(ConfigXml.INSTANCE.parse("<html><body>Not found</body></html>", me), null, "config: an HTML page is ignored");
+        eq(ConfigXml.INSTANCE.parse("garbage <<<", me), null, "config: garbage is ignored");
+        ConfigXml.Parsed badHost = ConfigXml.INSTANCE.parse(isp(in("imap", "evil host/../", 993, "SSL", "%EMAILADDRESS%", "password-cleartext")), me);
+… (103 more lines)
+```
+
+</details>
+<details><summary>🔧 Read the rest of the tests</summary>
+
+```bash
+cd /tmp/claude-0/s/835631861002/scratchpad/setuptest && sed -n 163,205p SetupTest.java && echo ---- && cat Live.java
+```
+
+Output:
+
+```
+        // ================= validHost / reason =================
+        for (String h : List.of("imap.example.com", "mail.my-domain.co.uk", "192.168.1.5", "ssl0.ovh.net", "imappro.zoho.com.au")) eq(Setup.INSTANCE.validHost(h), true, "valid host " + h);
+        for (String h : List.of("localhost", "imap..example.com", "-bad.example.com", "imap_x.example.com", "example.", "http://x.com", "a b.com", "")) eq(Setup.INSTANCE.validHost(h), false, "invalid host '" + h + "'");
+        String r;
+        r = Setup.INSTANCE.reason(new javax.mail.MessagingException("x", new java.net.UnknownHostException("imap.nope.com")), "imap.nope.com", 993, true, true, "Nope");
+        yes(r.startsWith("There's no server called imap.nope.com"), "reason: unknown host", r);
+        r = Setup.INSTANCE.reason(new javax.mail.MessagingException("x", new java.net.ConnectException("refused")), "mail.x.com", 1993, true, true, "X");
+        yes(r.contains("Nothing answered on port 1993"), "reason: connection refused names the port", r);
+        r = Setup.INSTANCE.reason(new javax.mail.MessagingException("x", new java.net.SocketTimeoutException("t")), "mail.x.com", 465, true, false, "X");
+        yes(r.contains("didn't answer on port 465") && r.contains("block"), "reason: timeout", r);
+        r = Setup.INSTANCE.reason(new javax.mail.MessagingException("STARTTLS is required but host does not support STARTTLS"), "mail.x.com", 587, false, false, "X");
+        yes(r.contains("doesn't offer an encrypted connection (STARTTLS)") && r.contains("465"), "reason: no STARTTLS → suggests SSL/TLS on 465", r);
+        r = Setup.INSTANCE.reason(new javax.mail.MessagingException("x", new javax.net.ssl.SSLException("Unrecognized SSL message, plaintext connection?")), "mail.x.com", 143, true, true, "X");
+        yes(r.contains("Port 143 normally uses STARTTLS"), "reason: SSL on a STARTTLS port", r);
+        r = Setup.INSTANCE.reason(new javax.mail.MessagingException("x", new java.io.IOException("Can't verify identity of server: mail.mydomain.com")), "mail.mydomain.com", 993, true, true, "X");
+        yes(r.contains("made out to a different name") && r.contains("mail.mydomain.com"), "reason: certificate for another name", r);
+        r = Setup.INSTANCE.reason(new javax.mail.MessagingException("x", new javax.net.ssl.SSLHandshakeException("x") {{ initCause(new java.security.cert.CertPathValidatorException("Trust anchor for certification path not found.")); }}), "mail.x.com", 993, true, true, "X");
+        yes(r.contains("isn't trusted") && r.contains("self-signed"), "reason: untrusted certificate", r);
+        r = Setup.INSTANCE.reason(new javax.mail.MessagingException("STARTTLS failure", new javax.net.ssl.SSLHandshakeException("PKIX path building failed: unable to find valid certification path to requested target")), "mail.x.com", 143, false, true, "X");
+        yes(r.contains("isn't trusted"), "reason: failed STARTTLS handshake is about the certificate, not missing STARTTLS", r);
+        r = Setup.INSTANCE.reason(new javax.mail.MessagingException("STARTTLS required but not supported by server"), "mail.x.com", 143, false, true, "X");
+        yes(r.contains("doesn't offer an encrypted connection (STARTTLS) on port 143") && r.contains("993"), "reason: IMAP server without STARTTLS", r);
+        r = Setup.INSTANCE.reason(new javax.mail.AuthenticationFailedException("[AUTHENTICATIONFAILED] Invalid credentials"), "mail.x.com", 993, true, true, "X");
+        eq(r, "The server refused the username or password.", "reason: refused sign-in");
+        eq(Setup.INSTANCE.serverSaid(new javax.mail.AuthenticationFailedException("[AUTHENTICATIONFAILED] Invalid credentials (Failure)")), "Invalid credentials (Failure)", "server's own words kept");
+        eq(Setup.INSTANCE.googleAppPassword("abcdefghijklmnop"), true, "16-letter app password");
+        eq(Setup.INSTANCE.googleAppPassword("abcd efgh ijkl mnop"), false, "with spaces is stripped before the check");
+
+        if (a.length > 0 && a[0].equals("live")) Live.run();
+        System.out.println("\n" + passes + " passed, " + fails + " failed");
+        System.exit(fails == 0 ? 0 : 1);
+    }
+
+    static String mxKind(String h) {
+        Discover.MxMatch x = Discover.INSTANCE.fromMx(h, "example.com");
+        if (x == null) return "none";
+        if (x instanceof Discover.MxMatch.Google) return "google";
+        if (x instanceof Discover.MxMatch.Unsupported) return "no:" + ((Discover.MxMatch.Unsupported) x).getWhy();
+        Discover.MxMatch.Host hh = (Discover.MxMatch.Host) x; Server sv = hh.getServer();
+        return sv.getName() + " " + sv.getImapHost() + ":" + sv.getImapPort() + " " + sv.getSmtpHost() + ":" + sv.getSmtpPort() + (hh.getExtra() != null ? " +" + hh.getExtra().getImapHost() : "");
+    }
+}
+----
+import com.sajeev.mail.*;
+import java.util.*;
+
+/** Real sign-ins against Dovecot (localhost 993 SSL/TLS, 143 STARTTLS, password "secret") and the test SMTP server. */
+public class Live {
+    static kotlin.jvm.functions.Function1<String, kotlin.Unit> step = s -> { System.out.println("      · " + s); return kotlin.Unit.INSTANCE; };
+    static kotlin.jvm.functions.Function0<Boolean> live = () -> true;
+    static Server srv(String ih, int ip, boolean issl, String sh, int sp, boolean sssl, String iu, String su) {
+        return new Server("Test", ih, ip, sh, sp, null, false, null, issl, sssl, iu, su);
+    }
+    static String desc(Setup.Result r) {
+        if (r instanceof Setup.Result.Ok) { Server s = ((Setup.Result.Ok) r).getServer(); return "Ok " + s.incoming() + " / " + s.outgoing() + " users=" + s.getImapUser() + "," + s.getSmtpUser(); }
+        if (r instanceof Setup.Result.SendFailed) { Setup.Result.SendFailed x = (Setup.Result.SendFailed) r; Server s = x.getServer();
+            return "SendFailed in=" + s.incoming() + " out=" + s.outgoing() + " :: " + Setup.INSTANCE.reason(x.getError(), s.getSmtpHost(), s.getSmtpPort(), s.getSmtpSsl(), false, s.getName()); }
+        if (r instanceof Setup.Result.BadPassword) return "BadPassword " + ((Setup.Result.BadPassword) r).getServer().incoming() + " :: " + ((Setup.Result.BadPassword) r).getError().getMessage();
+        if (r instanceof Setup.Result.NotFound) { Setup.Result.NotFound x = (Setup.Result.NotFound) r; return "NotFound guess=" + x.getGuess().incoming() + " err=" + x.getError(); }
+        if (r instanceof Setup.Result.Failed) { Setup.Result.Failed x = (Setup.Result.Failed) r; Server s = x.getServer();
+… (54 more lines)
+```
+
+</details>
+<details><summary>🔧 Filter unconfirmed servers before removing duplicates</summary>
+
+```bash
+cd /home/user/sajeev/mail/app/src/main/java/com/sajeev/mail && python3 - <<'EOF'
+p='Setup.kt'; s=open(p).read()
+a='''            ).distinctBy { it.key }.filterNot { needsYes(it) }'''
+b='''            ).filterNot { needsYes(it) }.distinctBy { it.key }'''
+assert a in s; s=s.replace(a,b); open(p,'w').write(s)
+EOF
+id -u; ls -l /etc/hosts
+```
+
+Output:
+
+```
+0
+-rw-r--r-- 1 root root 81 Dec 10 02:12 /etc/hosts
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-10 03:10 UTC
+
+The security fixes compile. Now I'm updating the test suite to cover them.
+
+<details><summary>🔧 Update offline and live tests for the new checks</summary>
+
+```bash
+cd /tmp/claude-0/s/835631861002/scratchpad/setuptest && python3 - <<'EOF'
+p='SetupTest.java'; s=open(p).read()
+rep=[
+# print where each server came from instead of "sure"
+('''(e.getSure() ? " sure" : ""); }''',
+ '''(e.getSource() != Endpoint.Source.GUESS ? " " + e.getSource().name().toLowerCase() : ""); }'''),
+('"imap.example.com:993 ssl sure", "imap.example.com:143 starttls user=jane sure"', '"imap.example.com:993 ssl config", "imap.example.com:143 starttls user=jane config"'),
+('"smtp.example.com:465 ssl user=jane sure", "smtp.example.com:587 starttls sure"', '"smtp.example.com:465 ssl user=jane config", "smtp.example.com:587 starttls config"'),
+('List.of("imap.both.com:993 ssl sure")', 'List.of("imap.both.com:993 ssl config")'),
+('''        eq(badHost.getImap().size(), 0, "config: invalid host names are skipped");''',
+ '''        eq(badHost.getImap().size(), 0, "config: invalid host names are skipped");
+        ConfigXml.Parsed ipHost = ConfigXml.INSTANCE.parse(isp(in("imap", "192.168.1.1", 993, "SSL", "%EMAILADDRESS%", "password-cleartext")), me);
+        eq(ipHost.getImap().size(), 0, "config: an IP address instead of a server name is skipped");
+        ConfigXml.Parsed idn = ConfigXml.INSTANCE.parse(isp(in("imap", "imap.%EMAILDOMAIN%", 993, "SSL", "%EMAILADDRESS%", "password-cleartext")), "a@почта.test");
+        eq(eps(idn.getImap()), List.of("imap.xn--80a1acny.test:993 ssl config"), "config: an international domain is filled in its DNS form");'''),
+('''        eq(srv.size() == 1 ? srv.get(0).getTarget() + ":" + srv.get(0).getPort() : srv.size(), "imap.example.com:993", "dns: SRV record parsed");''',
+ '''        eq(srv.size() == 1 ? srv.get(0).getTarget() + ":" + srv.get(0).getPort() : srv.size(), "imap.example.com:993", "dns: SRV record parsed");
+        ByteArrayOutputStream nul = b();   // a target whose label holds a NUL byte ("imap\\0" + ".example.com")
+        u16(nul, 8); u16(nul, 0x8180); u16(nul, 1); u16(nul, 1); u16(nul, 0); u16(nul, 0);
+        name(nul, "_imaps._tcp.example.com"); u16(nul, 33); u16(nul, 1);
+        raw(nul, 0xC0, 0x0C); u16(nul, 33); u16(nul, 1); u32(nul, 60); u16(nul, 14); u16(nul, 0); u16(nul, 1); u16(nul, 993); raw(nul, 5, 'i', 'm', 'a', 'p', 0, 0xC0, 24);
+        eq(DnsMessage.INSTANCE.parse(nul.toByteArray(), DnsMessage.SRV, 8).size(), 0, "dns: a name with odd bytes in it is dropped");'''),
+('''        eq(mxKind("mx00.ionos.de"), "IONOS imap.ionos.de:993 smtp.ionos.de:465", "mx: IONOS Germany");''',
+ '''        eq(mxKind("mx00.ionos.de"), "IONOS imap.ionos.de:993 smtp.ionos.de:465", "mx: IONOS Germany");
+        eq(mxKind("mx00.ionos.co.uk"), "IONOS imap.ionos.co.uk:993 smtp.ionos.co.uk:465", "mx: IONOS UK");
+        eq(mxKind("mx00.ionos.evil.example"), "none", "mx: a look-alike IONOS name never becomes a server name");'''),
+('''        eq(pl.getGoogle() + " " + ep(pl.getImap().get(0)), "true imap.gmail.com:993 ssl sure", "plan: Google Workspace domain");''',
+ '''        eq(pl.getGoogle() + " " + ep(pl.getImap().get(0)) + " " + pl.getMxName(), "true imap.gmail.com:993 ssl mx Google Workspace", "plan: Google Workspace domain");'''),
+('''"Hoster imap.hoster.test:993 ssl sure mx=mx.hoster.test", "plan: Mozilla's list for the MX host's company");''',
+ '''"Hoster imap.hoster.test:993 ssl mx mx=mx.hoster.test", "plan: Mozilla's list for the MX host's company");
+        eq(pl.getMxName(), "Hoster", "plan: the company named for the question");'''),
+('''        eq(ep(pl.getImap().get(0)) + " | " + ep(pl.getImap().get(1)) + " | " + pl.getInfo().getHint().startsWith("Zoho"), "imappro.zoho.in:993 ssl sure | imap.zoho.in:993 ssl sure | true", "plan: Zoho India via MX, with Zoho's tips");''',
+ '''        eq(ep(pl.getImap().get(0)) + " | " + ep(pl.getImap().get(1)) + " | " + pl.getInfo().getHint().startsWith("Zoho") + " | " + pl.getMxName(), "imappro.zoho.in:993 ssl mx | imap.zoho.in:993 ssl mx | true | Zoho Mail", "plan: Zoho India via MX, with Zoho's tips");
+        // A backup mail server mustn't override the main one.
+        dns.put("mixed.test/15", List.of(new DnsMessage.Record(10, 0, 0, "mx.zoho.com"), new DnsMessage.Record(20, 0, 0, "alt1.aspmx.l.google.com")));
+        pl = Discover.INSTANCE.plan("x@mixed.test", fake);
+        eq(pl.getGoogle() + " " + ep(pl.getImap().get(0)), "false imappro.zoho.com:993 ssl mx", "plan: the main MX (Zoho) decides, not the backup (Google)");'''),
+('''        eq(ep(pl.getImap().get(0)) + " | " + ep(pl.getSmtp().get(0)), "box.srv.test:9993 ssl sure | out.srv.test:2587 starttls sure", "plan: SRV inside the domain used (custom ports)");
+        yes(!eps(pl.getImap()).toString().contains("evil"), "plan: SRV pointing outside the domain ignored", eps(pl.getImap()));''',
+ '''        eq(ep(pl.getImap().get(0)) + " | " + ep(pl.getSmtp().get(0)), "box.srv.test:9993 ssl srv | out.srv.test:2587 starttls srv", "plan: SRV inside the domain used (custom ports)");
+        yes(!eps(pl.getImap()).toString().contains("evil"), "plan: SRV pointing outside the domain ignored", eps(pl.getImap()));
+        // The old hole: a faked MX record made a faked SRV record "trusted". Both point to the attacker's domain.
+        dns.put("victim.test/15", List.of(new DnsMessage.Record(10, 0, 0, "mx.attacker.example")));
+        dns.put("_imaps._tcp.victim.test/33", List.of(new DnsMessage.Record(0, 1, 993, "imap.attacker.example")));
+        dns.put("_submissions._tcp.victim.test/33", List.of(new DnsMessage.Record(0, 1, 465, "smtp.attacker.example")));
+        pl = Discover.INSTANCE.plan("x@victim.test", fake);
+        yes(!(eps(pl.getImap()) + "" + eps(pl.getSmtp())).contains("attacker"), "plan: SRV pointing to the MX's domain is ignored too (faked DNS can't steer the password)", eps(pl.getImap()) + " " + eps(pl.getSmtp()));
+        // An address that isn't a real domain: nothing is fetched or looked up.
+        asked.clear();
+        pl = Discover.INSTANCE.plan("x@evil.example/steal?", fake);
+        eq(pl.getImap().size() + " " + asked.size(), "0 0", "plan: an odd domain fetches nothing");
+        // An international domain is looked up in its DNS form.
+        asked.clear();
+        Discover.INSTANCE.plan("x@почта.test", fake);
+        yes(asked.contains("https://autoconfig.xn--80a1acny.test/mail/config-v1.1.xml"), "plan: international domain in its DNS form", asked);'''),
+('''"imap.mail.yahoo.com:993 ssl sure | [smtp.mail.yahoo.com:465 ssl sure, smtp.mail.yahoo.com:587 starttls]"''',
+ '''"imap.mail.yahoo.com:993 ssl known | [smtp.mail.yahoo.com:465 ssl known, smtp.mail.yahoo.com:587 starttls known]"'''),
+('''        for (String h : List.of("localhost", "imap..example.com", "-bad.example.com", "imap_x.example.com", "example.", "http://x.com", "a b.com", "")) eq(Setup.INSTANCE.validHost(h), false, "invalid host '" + h + "'");''',
+ '''        for (String h : List.of("localhost", "imap..example.com", "-bad.example.com", "imap_x.example.com", "example.", "http://x.com", "a b.com", "")) eq(Setup.INSTANCE.validHost(h), false, "invalid host '" + h + "'");
+        eq(Setup.INSTANCE.validName("192.168.1.5") + " " + Setup.INSTANCE.validName("imap.example.com"), "false true", "a found server must be a name, not an IP address");
+        eq(Setup.INSTANCE.asciiDomain("a@Почта.РФ"), "xn--80a1acny.xn--p1ai", "international domain in DNS form");'''),
+]
+for a,b in rep:
+    if a not in s: print("MISSING:", a[:90]); continue
+    s=s.replace(a,b)
+open(p,'w').write(s)
+
+p='Live.java'; s=open(p).read()
+s=s.replace('new Endpoint("localhost", 143, false, null, true)','new Endpoint("localhost", 143, false, null, Endpoint.Source.CONFIG)')
+s=s.replace('new Endpoint("localhost", 587, false, null, true)','new Endpoint("localhost", 587, false, null, Endpoint.Source.CONFIG)')
+s=s.replace('new Endpoint("localhost", 993, true, null, true)','new Endpoint("localhost", 993, true, null, Endpoint.Source.CONFIG)')
+s=s.replace('new Endpoint("localhost", 2465, true, null, true)','new Endpoint("localhost", 2465, true, null, Endpoint.Source.CONFIG)')
+s=s.replace('new Endpoint("localhost", 1993, true, null, true)','new Endpoint("localhost", 1993, true, null, Endpoint.Source.CONFIG)')
+s=s.replace('new Endpoint("localhost", 1465, true, null, true)','new Endpoint("localhost", 1465, true, null, Endpoint.Source.CONFIG)')
+s=s.replace(', null, null, false, null);', ', null, null, false, null, null);')
+s=s.replace('Providers.INSTANCE.getGMAIL(), null, true, "aspmx.l.google.com");', 'Providers.INSTANCE.getGMAIL(), null, true, "aspmx.l.google.com", "Google Workspace");')
+# "localhost" has no dot, so the planner (rightly) won't guess for it: build the same guesses here.
+s=s.replace('''        Discover.Plan plan = Discover.INSTANCE.plan(me, noDns);''','''        Discover.Plan plan = guesses("localhost");''')
+s=s.replace('''        Discover.Plan plan = Discover.INSTANCE.plan("test@localhost", (n, t) -> List.of());''','''        Discover.Plan plan = guesses("localhost");''')
+s=s.replace('''    static String desc(Setup.Result r) {''','''    /** What the planner guesses for a domain with nothing published (as Discover.plan does). */
+    static Discover.Plan guesses(String d) {
+        List<Endpoint> i = new ArrayList<>(), o = new ArrayList<>();
+        for (String h : List.of("imap." + d, "mail." + d, d)) i.add(new Endpoint(h, 993, true, null, Endpoint.Source.GUESS));
+        for (String h : List.of("imap." + d, "mail." + d, d)) i.add(new Endpoint(h, 143, false, null, Endpoint.Source.GUESS));
+        for (String h : List.of("smtp." + d, "mail." + d, d)) o.add(new Endpoint(h, 465, true, null, Endpoint.Source.GUESS));
+        for (String h : List.of("smtp." + d, "mail." + d, d)) o.add(new Endpoint(h, 587, false, null, Endpoint.Source.GUESS));
+        return new Discover.Plan(d, i, o, null, null, false, null, null);
+    }
+    static String desc(Setup.Result r) {
+        if (r instanceof Setup.Result.Confirm) { Setup.Result.Confirm c = (Setup.Result.Confirm) r; return "Confirm " + c.getProvider() + " at " + c.getHost(); }''')
+s=s.replace('''        t("manual: STARTTLS 143 / 587",''','''        // Servers only the domain's MX records point to, outside the domain: the password waits for a yes.
+        List<String> steps = Collections.synchronizedList(new ArrayList<>());
+        kotlin.jvm.functions.Function1<String, kotlin.Unit> log = x -> { steps.add(x); return kotlin.Unit.INSTANCE; };
+        Discover.Plan viaMx = new Discover.Plan("TestHost", List.of(new Endpoint("localhost", 993, true, null, Endpoint.Source.MX)),
+            List.of(new Endpoint("localhost", 465, true, null, Endpoint.Source.MX)), null, null, false, "mx.testhost.example", "TestHost Mail");
+        t("automatic: server found only via MX, outside the domain → asks first", Setup.INSTANCE.signIn(viaMx, "a@corp.test", "secret", log, live, false), "Confirm TestHost Mail at localhost");
+        SetupTest.yes(steps.stream().noneMatch(x -> x.startsWith("Signing in")), "live: nothing signed in before the yes", steps);
+        t("automatic: after the yes → signs in there", Setup.INSTANCE.signIn(viaMx, "a@corp.test", "secret", step, live, true), "Ok localhost (port 993, SSL/TLS) / localhost (port 465, SSL/TLS)");
+        t("automatic: MX server inside the domain itself → no question", Setup.INSTANCE.signIn(viaMx, "test@localhost", "secret", step, live, false), "Ok localhost (port 993, SSL/TLS)");
+        // The provider's own settings file found the incoming server; an MX-only outgoing server elsewhere is skipped.
+        steps.clear();
+        Discover.Plan mixed = new Discover.Plan("Test", List.of(new Endpoint("localhost", 993, true, null, Endpoint.Source.CONFIG)),
+            List.of(new Endpoint("127.0.0.1", 465, true, null, Endpoint.Source.MX)), null, null, false, "mx.other.example", "Other");
+        t("automatic: unconfirmed MX-only outgoing server skipped", Setup.INSTANCE.signIn(mixed, "a@corp.test", "secret", log, live, false), "Ok localhost (port 993, SSL/TLS) / localhost (port 465, SSL/TLS)");
+        SetupTest.yes(steps.stream().noneMatch(x -> x.contains("127.0.0.1")), "live: the MX-only outgoing server was never contacted", steps);
+
+        t("manual: STARTTLS 143 / 587",''')
+open(p,'w').write(s)
+EOF
+grep -n "MISSING" /dev/null; CP=$(cat cp.txt); javac -nowarn -encoding UTF-8 -cp "$CP" -d . SetupTest.java Live.java 2>&1 | grep -v "^Note:\|JAVA_TOOL\|_JAVA_OPTIONS" | head -20
+```
+
+Output:
+
+```
+Live.java:41: error: method signIn in class Setup cannot be applied to given types;
+        t("automatic: finds localhost on the usual ports and signs in", Setup.INSTANCE.signIn(plan, me, "secret", step, live),
+                                                                                      ^
+  required: Plan,String,String,Function1<? super String,Unit>,Function0<Boolean>,boolean
+  found:    Plan,String,String,Function1<String,Unit>,Function0<Boolean>
+  reason: actual and formal argument lists differ in length
+Live.java:45: error: method signIn in class Setup cannot be applied to given types;
+        t("automatic: wrong password stops at the right server", Setup.INSTANCE.signIn(plan, me, "wrong", step, live), "BadPassword localhost (port 993, SSL/TLS)");
+                                                                               ^
+  required: Plan,String,String,Function1<? super String,Unit>,Function0<Boolean>,boolean
+  found:    Plan,String,String,Function1<String,Unit>,Function0<Boolean>
+  reason: actual and formal argument lists differ in length
+Live.java:48: error: method signIn in class Setup cannot be applied to given types;
+        t("automatic: STARTTLS servers from a settings file", Setup.INSTANCE.signIn(tls, me, "secret", step, live), "Ok localhost (port 143, STARTTLS) / localhost (port 587, STARTTLS)");
+                                                                            ^
+  required: Plan,String,String,Function1<? super String,Unit>,Function0<Boolean>,boolean
+  found:    Plan,String,String,Function1<String,Unit>,Function0<Boolean>
+  reason: actual and formal argument lists differ in length
+Live.java:50: error: method signIn in class Setup cannot be applied to given types;
+        t("automatic: provider's outgoing server down ? falls back to the other usual port", Setup.INSTANCE.signIn(badSmtp, me, "secret", step, live), "Ok localhost (port 993, SSL/TLS) / localhost (port 587, STARTTLS)");
+Shell cwd was reset to /home/user/sajeev
+```
+
+</details>
+<details><summary>🔧 Pass the new flag in tests, rebuild app, compile tests</summary>
+
+```bash
+cd /tmp/claude-0/s/835631861002/scratchpad/setuptest && python3 - <<'EOF'
+import re
+p='Live.java'; s=open(p).read()
+s=re.sub(r'(Setup\.INSTANCE\.signIn\([^;]*?, step, live)\)', r'\1, false)', s)
+s=s.replace('step, () -> ++n[0] < 2)', 'step, () -> ++n[0] < 2, false)')
+open(p,'w').write(s)
+EOF
+grep -c "live, false)\|< 2, false)" Live.java
+cd /home/user/sajeev/mail && timeout 900 gradle :app:assembleRelease -q --console=plain -Pkotlin.compiler.execution.strategy=in-process 2>&1 | grep -v "^w:\|JAVA_TOOL_OPTIONS\|_JAVA_OPTIONS" | head -20
+cd /tmp/claude-0/s/835631861002/scratchpad/setuptest && CP=$(cat cp.txt); javac -nowarn -encoding UTF-8 -cp "$CP" -d . SetupTest.java Live.java 2>&1 | grep -v "^Note:\|JAVA_TOOL\|_JAVA_OPTIONS" | head -20; echo compiled
+```
+
+Output:
+
+```
+11
+compiled
+Shell cwd was reset to /home/user/sajeev
+```
+
+</details>
+<details><summary>🔧 Run offline tests, showing only failures and summary</summary>
+
+```bash
+cd /tmp/claude-0/s/835631861002/scratchpad/setuptest && CP=$(cat cp.txt); timeout 300 java -cp ".:$CP" SetupTest 2>&1 | grep -v "JAVA_TOOL\|_JAVA_OPTIONS" | grep -v "^PASS" ; echo "exit=$?"
+```
+
+Output:
+
+```
+FAIL plan: provider's server first -> mail.acme.test:993 ssl config   (wanted mail.acme.test:993 ssl sure)
+FAIL plan: provider's outgoing server first -> mail.acme.test:587 starttls config   (wanted mail.acme.test:587 starttls sure)
+
+93 passed, 2 failed
+exit=0
+Shell cwd was reset to /home/user/sajeev
+```
+
+</details>
+<details><summary>🔧 Fix last expectations, rerun offline tests, check live setup</summary>
+
+```bash
+cd /tmp/claude-0/s/835631861002/scratchpad/setuptest && sed -i 's/"mail.acme.test:993 ssl sure"/"mail.acme.test:993 ssl config"/; s/"mail.acme.test:587 starttls sure"/"mail.acme.test:587 starttls config"/' SetupTest.java && CP=$(cat cp.txt) && javac -nowarn -encoding UTF-8 -cp "$CP" -d . SetupTest.java Live.java 2>&1 | grep -v "^Note:\|JAVA_TOOL\|_JAVA_OPTIONS"; timeout 300 java -cp ".:$CP" SetupTest 2>&1 | tail -1; ls /tmp/claude-0/s/835631861002/scratchpad/dovecot/ 2>/dev/null; grep -n "listen\|port\|ssl_cert\|ssl_key\|home\|passdb\|userdb" dovecot-std.conf | head -20
+```
+
+Output:
+
+```
+95 passed, 0 failed
+cert.pem
+dovecot.conf
+dovecot.log
+home
+key.pem
+run
+run2
+state
+state2
+2:listen = 127.0.0.1
+8:ssl_cert = </tmp/claude-0/s/835631861002/scratchpad/dovecot/cert.pem
+9:ssl_key = </tmp/claude-0/s/835631861002/scratchpad/dovecot/key.pem
+16:  inet_listener imap {
+17:    port = 143
+19:  inet_listener imaps {
+20:    port = 993
+24:passdb {
+28:userdb {
+30:  args = uid=103 gid=105 home=/var/tmp/imaptest-home/%u
+Shell cwd was reset to /home/user/sajeev
+```
+
+</details>
+<details><summary>🔧 Start the test IMAP and SMTP servers on localhost</summary>
+
+```bash
+S=/tmp/claude-0/s/835631861002/scratchpad; T=$S/setuptest; cd $T
+dovecot -c $T/dovecot-std.conf 2>&1 | tail -2
+nohup python3 -I $T/smtpd.py $S/dovecot/cert.pem $S/dovecot/key.pem 465,587 > $T/smtp.log 2>&1 &
+echo $! > $T/smtpd.pid; sleep 2
+(ss -ltnp 2>/dev/null || netstat -ltnp) | grep -E ":(143|993|465|587) " | head
+```
+
+Output:
+
+```
+Command did not complete within its 120s timeout and was moved to the background (ID: btm8wnek9). Output is being written to: /tmp/claude-0/-home-user-sajeev/f9980611-3be7-5afc-bf66-a85d6ba6f286/tasks/btm8wnek9.output. You will be notified when it completes. If it is still running after 30m in the background, it will be stopped and you will be notified. It is running now: do not start a second copy while it runs. No output had been read from it when it was moved. A program that buffers its output, or a pipe into one such as tail, can keep the output file empty until the command finishes. To check interim output, use Read on that file path.
+Session cwd remains /home/user/sajeev; directory changes made by the backgrounded command do not apply to subsequent commands.
+```
+
+</details>
+<details><summary>🔧 Check which test servers are running</summary>
+
+```bash
+S=/tmp/claude-0/s/835631861002/scratchpad; T=$S/setuptest; pgrep -a dovecot | head -3; pgrep -af smtpd.py | head; cat /tmp/claude-0/-home-user-sajeev/f9980611-3be7-5afc-bf66-a85d6ba6f286/tasks/btm8wnek9.output 2>/dev/null | head
+```
+
+Output:
+
+```
+3308 /usr/sbin/dovecot -c /tmp/claude-0/s/835631861002/scratchpad/setuptest/dovecot-std.conf
+3305 /bin/bash -c source /root/.claude/shell-snapshots/snapshot-bash-1796869366862-jd984s.sh 2>/dev/null || true && \builtin export BUN_OPTIONS="--smol${BUN_OPTIONS:+ $BUN_OPTIONS}" && \builtin shopt -u extglob failglob 2>/dev/null || true && { \builtin unalias -- 'which'; \builtin unset -f -- 'which'; } >/dev/null 2>&1 || true && { \builtin unalias -- 'unsetenv'; \builtin unset -f -- 'unsetenv'; } >/dev/null 2>&1 || true && { 'eval' 'case ":${LD_LIBRARY_PATH:-/}:" in *[:\;[:cntrl:]][!/]*) __cc_lib_rest="${LD_LIBRARY_PATH}:"; __cc_lib_kept=; __cc_lib_drop=; while :; do case "$__cc_lib_rest" in '"'"''"'"') break;; esac; __cc_lib_size=${#__cc_lib_rest}; __cc_lib_entry="${__cc_lib_rest%%[:;[:cntrl:]]*}"; __cc_lib_rest="${__cc_lib_rest#"$__cc_lib_entry"?}"; case $((${#__cc_lib_rest} < __cc_lib_size)) in 0*) __cc_lib_drop=1; break;; esac; case "$__cc_lib_entry" in /*|'"'"'$ORIGIN'"'"'|'"'"'$ORIGIN/'"'"'*|'"'"'${ORIGIN}'"'"'|'"'"'${ORIGIN}/'"'"'*) __cc_lib_kept="${__cc_lib_kept:+${__cc_lib_kept}:}$__cc_lib_entry";; *) __cc_lib_drop=1;; esac; done; case "$__cc_lib_drop" in '"'"''"'"') ;; *) ( LD_LIBRARY_PATH= ) 2>/dev/null && LD_LIBRARY_PATH="${__cc_lib_kept:-/dev/null/none}";; esac; unset -v __cc_lib_rest __cc_lib_kept __cc_lib_entry __cc_lib_size __cc_lib_drop;; esac' 2>/dev/null || :; } && { { \builtin test -x /root/.claude/rm-guard/3721a9a573317d2912d0d47a6c6339ed/refuse/rm && \builtin test -x /bin/sh && \builtin export PATH=/root/.claude/rm-guard/3721a9a573317d2912d0d47a6c6339ed/refuse"${PATH:+:$PATH}" && \builtin shopt -s checkhash; } 2>/dev/null || :; } && { { \builtin echo 0 >| /sys/fs/cgroup/pids/process_api/cc-shell/tasks; } 2>/dev/null || :; } && eval 'S=/tmp/claude-0/s/835631861002/scratchpad; T=$S/setuptest; cd $T dovecot -c $T/dovecot-std.conf 2>&1 | tail -2 nohup python3 -I $T/smtpd.py $S/dovecot/cert.pem $S/dovecot/key.pem 465,587 > $T/smtp.log 2>&1 & echo $! > $T/smtpd.pid; sleep 2 (ss -ltnp 2>/dev/null || netstat -ltnp) | grep -E ":(143|993|465|587) " | head' < /dev/null && pwd -P >| /tmp/claude-a816-cwd
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-10 03:14 UTC
+
+Running the live sign-in tests against local test mail servers now.
+
+<details><summary>🔧 ToolSearch</summary>
+
+```
+{
+ "query": "select:TaskStop"
+}
+```
+
+Result:
+
+```
+[image]
+```
+
+</details>
+<details><summary>🔧 TaskStop</summary>
+
+```
+{
+ "task_id": "btm8wnek9"
+}
+```
+
+Result:
+
+```
+{"message":"Successfully stopped task: btm8wnek9 (S=/tmp/claude-0/s/835631861002/scratchpad; T=$S/setuptest; cd $T\ndovecot -c $T/dovecot-std.conf 2>&1 | tail -2\nnohup python3 -I $T/smtpd.py $S/dovecot/cert.pem $S/dovecot/key.pem 465,587 > $T/smtp.log 2>&1 &\necho $! > $T/smtpd.pid; sleep 2\n(ss -ltnp 2>/dev/null || netstat -ltnp) | grep -E \":(143|993|465|587) \" | head)","task_id":"btm8wnek9","task_type":"local_bash","command":"S=/tmp/claude-0/s/835631861002/scratchpad; T=$S/setuptest; cd $T\ndovecot -c $T/dovecot-std.conf 2>&1 | tail -2\nnohup python3 -I $T/smtpd.py $S/dovecot/cert.pem $S/dovecot/key.pem 465,587 > $T/smtp.log 2>&1 &\necho $! > $T/smtpd.pid; sleep 2\n(ss -ltnp 2>/dev/null || netstat -ltnp) | grep -E \":(143|993|465|587) \" | head"}
+```
+
+</details>
+<details><summary>🔧 Check what is still running after stopping the stuck task</summary>
+
+```bash
+S=/tmp/claude-0/s/835631861002/scratchpad; T=$S/setuptest; pgrep -a dovecot | head -2; pgrep -af "smtpd.py" | grep -v pgrep | head -3; echo ---
+```
+
+Output:
+
+```
+3308 /usr/sbin/dovecot -c /tmp/claude-0/s/835631861002/scratchpad/setuptest/dovecot-std.conf
+---
+```
+
+</details>
+<details><summary>🔧 Run the test SMTP server on ports 465 and 587</summary>
+
+```bash
+S=/tmp/claude-0/s/835631861002/scratchpad; T=$S/setuptest; exec python3 -I $T/smtpd.py $S/dovecot/cert.pem $S/dovecot/key.pem 465,587 > $T/smtp.log 2>&1
+```
+
+Output:
+
+```
+Command running in background with ID: bshirz3xn. Output is being written to: /tmp/claude-0/-home-user-sajeev/f9980611-3be7-5afc-bf66-a85d6ba6f286/tasks/bshirz3xn.output. You will be notified when it completes. To check interim output, use Read on that file path.
+```
+
+</details>
+<details><summary>🔧 Run all tests including live sign-ins</summary>
+
+```bash
+S=/tmp/claude-0/s/835631861002/scratchpad; T=$S/setuptest; cd $T; for i in 1 2 3 4 5; do (ss -ltn 2>/dev/null | grep -qE ":465 ") && break; sleep 1; done; ss -ltn | grep -E ":(143|993|465|587) "; CP=$(cat cp.txt); timeout 600 java -Djavax.net.ssl.trustStore=$T/trust.jks -Djavax.net.ssl.trustStorePassword=testpass -Djavax.net.ssl.trustStoreType=JKS -cp ".:$CP" SetupTest live 2>&1 | grep -v "JAVA_TOOL\|_JAVA_OPTIONS" | grep -E "^(FAIL|PASS live)|passed|took"
+```
+
+Output:
+
+```
+/bin/bash: line 1: ss: command not found
+PASS live: automatic: finds localhost on the usual ports and signs in [Ok localhost (port 993, SSL/TLS) / localhost (port 465, SSL/TLS) users=null,null] -> true
+      (took 485 ms)
+PASS live: automatic: wrong password stops at the right server [BadPassword localhost (port 993, SSL/TLS) :: [AUTHENTICATIONFAILED] Authentication failed.] -> true
+      (took 8056 ms)
+PASS live: automatic: STARTTLS servers from a settings file [Ok localhost (port 143, STARTTLS) / localhost (port 587, STARTTLS) users=null,null] -> true
+PASS live: automatic: provider's outgoing server down ? falls back to the other usual port [Ok localhost (port 993, SSL/TLS) / localhost (port 587, STARTTLS) users=null,null] -> true
+PASS live: automatic: nothing answers ? NotFound (fill in by hand) [NotFound guess=localhost (port 1993, SSL/TLS) err=java.net.ConnectException: Connection refused (connect failed)] -> true
+PASS live: automatic: Cancel stops it [Cancelled] -> true
+PASS live: automatic: Google Workspace + normal password ? Google sign-in, nothing sent [UseGoogle] -> true
+PASS live: automatic: server found only via MX, outside the domain ? asks first [Confirm TestHost Mail at localhost] -> true
+PASS live: nothing signed in before the yes [[Checking servers for corp.test?]] -> true
+PASS live: automatic: after the yes ? signs in there [Ok localhost (port 993, SSL/TLS) / localhost (port 465, SSL/TLS) users=null,null] -> true
+PASS live: automatic: MX server inside the domain itself ? no question [Ok localhost (port 993, SSL/TLS) / localhost (port 465, SSL/TLS) users=null,null] -> true
+PASS live: automatic: unconfirmed MX-only outgoing server skipped [Ok localhost (port 993, SSL/TLS) / localhost (port 465, SSL/TLS) users=null,null] -> true
+PASS live: the MX-only outgoing server was never contacted [[Checking servers for corp.test?, Signing in to localhost?, Checking outgoing server localhost?]] -> true
+PASS live: manual: STARTTLS 143 / 587 [Ok localhost (port 143, STARTTLS) / localhost (port 587, STARTTLS) users=null,null] -> true
+PASS live: manual: SSL/TLS 993 / 465 with usernames [Ok localhost (port 993, SSL/TLS) / localhost (port 465, SSL/TLS) users=test,sender] -> true
+PASS live: manual: SSL/TLS chosen on the STARTTLS port [Failed :: Port 143 normally uses STARTTLS, not SSL/TLS: choose STARTTLS.] -> true
+PASS live: manual: STARTTLS chosen on the SSL/TLS port [Failed :: localhost didn't answer on port 993 with STARTTLS. Port 993 normally uses SSL/TLS: choose SSL/TLS.] -> true
+      (took 20021 ms)
+PASS live: manual: certificate made out to another name [Failed :: The security certificate of 127.0.0.1 is made out to a different name, so it might not be your mail server. Use the exact server name your provider gives (for your own domain this is often the hosting company's server name).] -> true
+PASS live: manual: nothing on that port [Failed :: Nothing answered on port 1993 of localhost. Check the port number.] -> true
+PASS live: manual: wrong password [BadPassword localhost (port 993, SSL/TLS) :: [AUTHENTICATIONFAILED] Authentication failed.] -> true
+PASS live: manual: outgoing server's own password wrong [SendFailed in=localhost (port 993, SSL/TLS) out=localhost (port 465, SSL/TLS) :: The server refused the username or password.] -> true
+PASS live: manual: outgoing server's own password right [Ok localhost (port 993, SSL/TLS) / localhost (port 465, SSL/TLS) users=null,other] -> true
+PASS live: manual: outgoing port wrong [SendFailed in=localhost (port 993, SSL/TLS) out=localhost (port 1465, SSL/TLS) :: Nothing answered on port 1465 of localhost. Check the port number.] -> true
+118 passed, 0 failed
+Shell cwd was reset to /home/user/sajeev
+```
+
+</details>
+<details><summary>🔧 TaskStop</summary>
+
+```
+{
+ "task_id": "bshirz3xn"
+}
+```
+
+Result:
+
+```
+{"message":"Successfully stopped task: bshirz3xn (S=/tmp/claude-0/s/835631861002/scratchpad; T=$S/setuptest; exec python3 -I $T/smtpd.py $S/dovecot/cert.pem $S/dovecot/key.pem 465,587 > $T/smtp.log 2>&1)","task_id":"bshirz3xn","task_type":"local_bash","command":"S=/tmp/claude-0/s/835631861002/scratchpad; T=$S/setuptest; exec python3 -I $T/smtpd.py $S/dovecot/cert.pem $S/dovecot/key.pem 465,587 > $T/smtp.log 2>&1"}
+```
+
+</details>
+<details><summary>🔧 Run the test SMTP server without sign-in support</summary>
+
+```bash
+S=/tmp/claude-0/s/835631861002/scratchpad; T=$S/setuptest; exec python3 -I $T/smtpd.py $S/dovecot/cert.pem $S/dovecot/key.pem 465,587 --noauth > $T/smtp-noauth.log 2>&1
+```
+
+Output:
+
+```
+Command running in background with ID: b8xud6tit. Output is being written to: /tmp/claude-0/-home-user-sajeev/f9980611-3be7-5afc-bf66-a85d6ba6f286/tasks/b8xud6tit.output. You will be notified when it completes. To check interim output, use Read on that file path.
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-10 03:15 UTC
+
+All 118 tests pass. One last check (an outgoing server that doesn't offer sign-in), then I'll commit and push.
+
+<details><summary>🔧 Run the no-sign-in outgoing server test</summary>
+
+```bash
+S=/tmp/claude-0/s/835631861002/scratchpad; T=$S/setuptest; cd $T; sleep 2; CP=$(cat cp.txt); timeout 300 java -Djavax.net.ssl.trustStore=$T/trust.jks -Djavax.net.ssl.trustStorePassword=testpass -Djavax.net.ssl.trustStoreType=JKS -cp ".:$CP" Live 2>&1 | grep -E "^(PASS|FAIL)|^OK|^FAILED"
+```
+
+Output:
+
+```
+PASS live: automatic: outgoing server without sign-in ? SendFailed, reading still works [SendFailed in=localhost (port 993, SSL/TLS) out=localhost (port 465, SSL/TLS) :: localhost doesn't let mail apps sign in to send mail on port 465. Check the outgoing server's name and port (usually 465 or 587).] -> true
+OK
+Shell cwd was reset to /home/user/sajeev
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-10 03:15 UTC
+
+Passes. Stopping the test servers I started:
+
+<details><summary>🔧 TaskStop</summary>
+
+```
+{
+ "task_id": "b8xud6tit"
+}
+```
+
+Result:
+
+```
+{"message":"Successfully stopped task: b8xud6tit (S=/tmp/claude-0/s/835631861002/scratchpad; T=$S/setuptest; exec python3 -I $T/smtpd.py $S/dovecot/cert.pem $S/dovecot/key.pem 465,587 --noauth > $T/smtp-noauth.log 2>&1)","task_id":"b8xud6tit","task_type":"local_bash","command":"S=/tmp/claude-0/s/835631861002/scratchpad; T=$S/setuptest; exec python3 -I $T/smtpd.py $S/dovecot/cert.pem $S/dovecot/key.pem 465,587 --noauth > $T/smtp-noauth.log 2>&1"}
+```
+
+</details>
+<details><summary>🔧 Stop the test IMAP server and confirm nothing is left</summary>
+
+```bash
+kill 3308 2>/dev/null; sleep 1; pgrep -a dovecot | head -2; pgrep -af "smtpd.py" | grep -v pgrep | head -2; echo "stopped"
+```
+
+Output:
+
+```
+3308 /usr/sbin/dovecot -c /tmp/claude-0/s/835631861002/scratchpad/setuptest/dovecot-std.conf
+stopped
+```
+
+</details>
+<details><summary>🔧 Stop the test IMAP server with its own stop command</summary>
+
+```bash
+doveadm -c /tmp/claude-0/s/835631861002/scratchpad/setuptest/dovecot-std.conf stop 2>&1 | head -2; for i in 1 2 3 4 5; do pgrep dovecot >/dev/null || break; sleep 1; done; pgrep -a dovecot | head -2 || true; echo "dovecot running: $(pgrep -c dovecot)"
+```
+
+Output:
+
+```
+Fatal: Dovecot is not running (read from /tmp/claude-0/s/835631861002/scratchpad/dovecot/run2/master.pid)
+dovecot running: 0
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-10 03:16 UTC
+
+Test servers are stopped. Reviewing the full diff before committing:
+
+<details><summary>🔧 Show the diff of the setup screen and sign-in logic</summary>
+
+```bash
+git diff --stat && git diff mail/app/src/main/java/com/sajeev/mail/AccountSetupActivity.kt mail/app/src/main/java/com/sajeev/mail/Setup.kt | head -150
+```
+
+Output:
+
+```
+ .../java/com/sajeev/mail/AccountSetupActivity.kt   |  14 +++
+ mail/app/src/main/java/com/sajeev/mail/Discover.kt | 100 +++++++++++++--------
+ mail/app/src/main/java/com/sajeev/mail/Setup.kt    |  41 ++++++---
+ 3 files changed, 110 insertions(+), 45 deletions(-)
+diff --git a/mail/app/src/main/java/com/sajeev/mail/AccountSetupActivity.kt b/mail/app/src/main/java/com/sajeev/mail/AccountSetupActivity.kt
+index 355d98e..229442c 100644
+--- a/mail/app/src/main/java/com/sajeev/mail/AccountSetupActivity.kt
++++ b/mail/app/src/main/java/com/sajeev/mail/AccountSetupActivity.kt
+@@ -13,6 +13,7 @@ import android.text.InputType
+ import android.text.TextWatcher
+ import android.view.Gravity
+ import android.view.View
++import android.view.WindowManager
+ import android.view.inputmethod.EditorInfo
+ import android.view.inputmethod.InputMethodManager
+ import android.widget.EditText
+@@ -81,6 +82,8 @@ class AccountSetupActivity : BaseActivity() {
+     private var filledFor = ""
+     /** Settings found (or saved) for the address: its provider name and app-password details carry over. */
+     private var found: Server? = null
++    /** Password boxes showing what's typed: while any does, the screen can't be captured (screenshots, recent apps). */
++    private var shownPasswords = 0
+ 
+     override fun onCreate(savedInstanceState: Bundle?) {
+         super.onCreate(savedInstanceState)
+@@ -227,6 +230,9 @@ class AccountSetupActivity : BaseActivity() {
+             setPadding(px(12), px(12), px(12), px(12)); background = ripple(true); contentDescription = "Show password"
+             setOnClickListener {
+                 shown = !shown
++                shownPasswords += if (shown) 1 else -1
++                if (shownPasswords > 0) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
++                else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                 val at = f.selectionEnd
+                 f.inputType = InputType.TYPE_CLASS_TEXT or
+                     if (shown) InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD else InputType.TYPE_TEXT_VARIATION_PASSWORD
+@@ -544,6 +550,14 @@ class AccountSetupActivity : BaseActivity() {
+                     (r.mx?.let { "\n\nMail for $d is handled by $it, which may help you find them." } ?: ""))
+             }
+             is Setup.Result.Unsupported -> showError(r.why)
++            is Setup.Result.Confirm -> popup(R.drawable.ic_dns, "Sign in with ${r.provider}?",
++                "Mail for $d seems to be handled by ${r.provider}. Mail will sign in at ${r.host} with your password.\n\n" +
++                    "Continue if ${r.provider} is your email provider. If you're not sure, set up the account with the server " +
++                    "settings from your provider instead.")
++                .secondary("Set up manually") { setManual(true, open = true) }
++                .primary("Continue") {
++                    start({ step, live -> Setup.signIn(r.plan, e, p, step, live, confirmed = true) }) { handle(it, e, p, sp) }
++                }.show()
+             Setup.Result.UseGoogle -> googleNote(false)
+             is Setup.Result.Failed -> {
+                 val s = r.server
+diff --git a/mail/app/src/main/java/com/sajeev/mail/Setup.kt b/mail/app/src/main/java/com/sajeev/mail/Setup.kt
+index 20a6b9b..d162d74 100644
+--- a/mail/app/src/main/java/com/sajeev/mail/Setup.kt
++++ b/mail/app/src/main/java/com/sajeev/mail/Setup.kt
+@@ -24,6 +24,12 @@ object Setup {
+          */
+         class NotFound(val guess: Server, val error: Throwable?, val where: Endpoint?, val mx: String?) : Result()
+         class Unsupported(val why: String) : Result()
++        /**
++         * The next server to try was found only through the domain's mail server records (MX), and belongs to
+… (90 more lines)
+```
+
+</details>
+<details><summary>🔧 Show the changed lines in discovery</summary>
+
+```bash
+git diff mail/app/src/main/java/com/sajeev/mail/Discover.kt | grep "^[-+]" | grep -v "^+++\|^---" | head -120
+```
+
+Output:
+
+```
+- * One way to reach a mail server: host, port, SSL/TLS ([ssl]) or STARTTLS, and the sign-in name (null: the email
+- * address). [sure]: it comes from the provider itself, Mozilla's list or a known host, not from a guess.
++ * One way to reach a mail server: host, port, SSL/TLS ([ssl]) or STARTTLS, the sign-in name (null: the email
++ * address), and where it was found ([source]).
+-data class Endpoint(val host: String, val port: Int, val ssl: Boolean, val user: String? = null, val sure: Boolean = false) {
++data class Endpoint(val host: String, val port: Int, val ssl: Boolean, val user: String? = null, val source: Source = Source.GUESS) {
++    enum class Source {
++        /** A provider Mail knows by the address (Yahoo, iCloud…). */
++        KNOWN,
++        /** The provider's own settings file, or Mozilla's list for the domain (both over checked HTTPS). */
++        CONFIG,
++        /**
++         * Only the domain's mail server records (MX) point there. DNS can be faked by a hostile network, so
++         * a server outside the domain found this way is used only once you've agreed ([Setup.Result.Confirm]).
++         */
++        MX,
++        /** RFC 6186 records naming a server inside the domain. */
++        SRV,
++        /** The usual names inside the domain. */
++        GUESS,
++    }
++    /** Not a guess. */
++    val sure get() = source != Source.GUESS
+-        val local = email.substringBeforeLast('@'); val domain = Providers.domain(email)
+-        fun fill(v: String) = v.replace("%EMAILADDRESS%", email).replace("%EMAILLOCALPART%", local).replace("%EMAILDOMAIN%", domain)
++        val local = email.substringBeforeLast('@'); val domain = Providers.domain(email); val ascii = Setup.asciiDomain(email)
++        fun fill(v: String, d: String = domain) = v.replace("%EMAILADDRESS%", email).replace("%EMAILLOCALPART%", local).replace("%EMAILDOMAIN%", d)
+-            val host = text(s, "hostname")?.let(::fill)?.lowercase()?.takeIf { Setup.validHost(it) } ?: return@mapNotNull null
++            // A server name only (no IP address: a settings file has no business pointing into your own network).
++            val host = text(s, "hostname")?.let { fill(it, ascii) }?.lowercase()?.trimEnd('.')?.takeIf { Setup.validName(it) } ?: return@mapNotNull null
+-            Endpoint(host, port, ssl, text(s, "username")?.let(::fill)?.takeIf { it.isNotBlank() && it != email }, sure = true)
++            Endpoint(host, port, ssl, text(s, "username")?.let(::fill)?.takeIf { it.isNotBlank() && it != email }, Endpoint.Source.CONFIG)
+-        out.filter { it.target.isNotEmpty() && it.target != "." }.sortedWith(compareBy<Record> { it.priority }.thenByDescending { it.weight })
++        out.filter { Setup.validName(it.target) }.sortedWith(compareBy<Record> { it.priority }.thenByDescending { it.weight })
++                    s.connect(server, 53)   // only answers from the server asked count
++        /** Who the mail server records say handles the mail ("Zoho Mail"), when servers came from them. */
++        val mxName: String? = null,
+-    private fun ep(s: Server, imap: Boolean) =
+-        if (imap) Endpoint(s.imapHost, s.imapPort, s.imapSsl, s.imapUser, true) else Endpoint(s.smtpHost, s.smtpPort, s.smtpSsl, s.smtpUser, true)
++    private fun ep(s: Server, imap: Boolean, source: Endpoint.Source) =
++        if (imap) Endpoint(s.imapHost, s.imapPort, s.imapSsl, s.imapUser, source) else Endpoint(s.smtpHost, s.smtpPort, s.smtpSsl, s.smtpUser, source)
+-    fun otherSmtpPort(e: Endpoint) = if (e.ssl) Endpoint(e.host, 587, false, e.user) else Endpoint(e.host, 465, true, e.user)
++    fun otherSmtpPort(e: Endpoint) = if (e.ssl) e.copy(port = 587, ssl = false) else e.copy(port = 465, ssl = true)
+-        // An international domain ("почта.рф") in the form DNS and servers use ("xn--80a1acny.xn--p1ai").
+-        val domain = Providers.domain(email).let { d -> runCatching { java.net.IDN.toASCII(d).lowercase() }.getOrDefault(d) }
++        val domain = Setup.asciiDomain(email)
+-            val smtp = ep(k, false)
+-            return Plan(k.name, listOf(ep(k, true)), listOf(smtp, otherSmtpPort(smtp)), info = k, google = k.gmail)
++            val smtp = ep(k, false, Endpoint.Source.KNOWN)
++            return Plan(k.name, listOf(ep(k, true, Endpoint.Source.KNOWN)), listOf(smtp, otherSmtpPort(smtp)), info = k, google = k.gmail)
++        if (!Setup.validName(domain)) return Plan(domain, emptyList(), emptyList())
+-        var name: String? = null; var info: Server? = null; var why: String? = null
+-        fun add(p: ConfigXml.Parsed?) {
++        var name: String? = null; var info: Server? = null; var why: String? = null; var mxName: String? = null
++        fun add(p: ConfigXml.Parsed?, source: Endpoint.Source = Endpoint.Source.CONFIG) {
+-            imap += p.imap; smtp += p.smtp
++            imap += p.imap.map { it.copy(source = source) }; smtp += p.smtp.map { it.copy(source = source) }
+-        // The domain's mail servers say the most about where the mailbox really is.
++        // The domain's mail servers say the most about where the mailbox really is. The best one (lowest
++        // priority number) that means something decides: a backup server mustn't override it.
+… (40 more lines)
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-10 03:16 UTC
+
+Diff looks right. Committing:
+
+<details><summary>🔧 Commit the security fixes</summary>
+
+```bash
+git add mail/app/src/main/java/com/sajeev/mail/AccountSetupActivity.kt mail/app/src/main/java/com/sajeev/mail/Discover.kt mail/app/src/main/java/com/sajeev/mail/Setup.kt && git commit -q -F - <<'EOF'
+Mail: close account-setup security holes found in review
+
+- SRV records are trusted only inside the address's own domain. Before,
+  a faked MX record also made SRV records for the MX's domain trusted,
+  so a hostile network could steer the password to its own server.
+- A server that only DNS (MX) points to, outside the domain, now needs
+  the user's OK before the password goes there ("Sign in with
+  <provider>?"). Outgoing servers found that way are skipped unless the
+  user agreed.
+- IONOS: the server name no longer copies text from the MX record
+  (mx.ionos.evil.com used to give imap.ionos.evil.com).
+- The main MX decides; a backup MX can no longer override it.
+- Server names from settings files and DNS must be real host names (no
+  IP addresses, no odd bytes). Malformed domains fetch nothing.
+  International domains use their DNS form in settings files.
+- Settings-file downloads have an overall 15 s limit. DNS over UDP
+  (Android 8-9) accepts answers only from the server it asked.
+- Cancel is checked before every password attempt.
+- Screenshots and the recent-apps preview are blocked while a password
+  is shown in clear.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8
+EOF
+git log --oneline -1
+```
+
+Output:
+
+```
+d938043 Mail: close account-setup security holes found in review
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-10 03:16 UTC
+
+Now the chat log (secrets redacted), then push:
+
+<details><summary>🔧 Regenerate redacted chat log, commit, and push</summary>
+
+```bash
+python3 /tmp/claude-0/s/835631861002/scratchpad/tools/chat2md.py /root/.claude/projects/-home-user-sajeev/f9980611-3be7-5afc-bf66-a85d6ba6f286.jsonl mail/CHAT.md && ! grep -rqF -f /tmp/claude-0/s/835631861002/scratchpad/tools/secrets.nonempty mail/CHAT.md mail/chat && ! grep -rqiE "[a-z0-9._%+-]+@gmail\.com" mail/CHAT.md mail/chat && echo "no secrets" && git add mail/CHAT.md mail/chat && git commit -q -m "Mail: update chat log (security review)
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && git log --oneline -2 && for i in 1 2 3 4; do git push -q -u origin ccr-0ad41868-k71xph && break; sleep $((2**i)); done; git status -sb | head -1
+```
+
 </details>
 
 ---
