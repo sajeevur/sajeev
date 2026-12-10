@@ -172,12 +172,11 @@ open class BaseActivity : Activity() {
         setOnClickListener { onClick() }
     }
 
-    /** The app's logo on a small white tile, for the top bar. */
+    /** The app's logo for the top bar, with no tile behind it: as it is on the dark bar, with a white front envelope on the blue one. */
     fun headerLogo() = android.widget.FrameLayout(this).apply {
-        background = round(Color.WHITE, 11); setPadding(px(4), px(4), px(4), px(4))
-        addView(android.widget.ImageView(context).apply { setImageResource(R.drawable.ic_logo) },
+        addView(android.widget.ImageView(context).apply { setImageResource(if (dark) R.drawable.ic_logo else R.drawable.ic_logo_on_blue) },
             android.widget.FrameLayout.LayoutParams(-1, -1))
-        header.addView(this, LinearLayout.LayoutParams(px(40), px(40)).apply { leftMargin = px(4); rightMargin = px(12) })
+        header.addView(this, LinearLayout.LayoutParams(px(36), px(36)).apply { leftMargin = px(6); rightMargin = px(14) })
     }
 
     fun headerTitle(title: String, sub: String?): Pair<TextView, TextView> {
