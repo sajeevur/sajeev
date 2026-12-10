@@ -3822,3 +3822,39 @@ Say **Build** for a signed APK.
 ### You · 2026-12-10 04:58 UTC
 
 How can add or refer this GitHub project to another person's chat
+
+---
+
+### Claude · 2026-12-10 04:58 UTC
+
+The project is public on GitHub, so anyone can open it with a link. The one thing to watch: all the Mail work is on the branch `ccr-0ad41868-k71xph`, not the default branch. Each option below points at that branch.
+
+**1. Send them the link.** It opens the Mail app's code on the right branch:
+`https://github.com/sajeevur/sajeev/tree/ccr-0ad41868-k71xph/mail`
+They can paste it into their own Claude chat and ask about the code.
+
+**2. In their own Claude Code session (claude.ai/code):** they connect their GitHub, then start a session with the repository `sajeevur/sajeev`. Because it's public, they don't need access from you to read it. They should tell Claude: "Work on branch `ccr-0ad41868-k71xph`, in the `mail` folder."
+
+**3. Give them the chat history too.** This whole chat is saved in the project, with passwords and your Gmail address removed:
+`https://github.com/sajeevur/sajeev/blob/ccr-0ad41868-k71xph/mail/CHAT.md`
+If they give it to their Claude along with the code, it gets the background: what was built, the decisions made and what's still open.
+
+**Two notes:**
+- **They can't push changes.** Changing the code on GitHub needs push access: add them as a collaborator on GitHub (repository **Settings → Collaborators**). Otherwise they can only read and copy it.
+- **They can't build an APK that installs over yours.** The signing key isn't on GitHub, on purpose. Their build would use a different key, so phones with your version installed won't accept it as an update. Only share that key with someone you fully trust.
+
+I didn't change any code this time; only the chat log on GitHub is updated.
+
+Say **Build** for a signed APK with the new header logo.
+
+---
+
+### You · 2026-12-10 04:58 UTC
+
+Build
+
+---
+
+### Claude · 2026-12-10 04:58 UTC
+
+Building version 1.49 now.

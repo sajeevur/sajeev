@@ -950,6 +950,97 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && for i in 1 2 3 4; do git push -q -u origin ccr-0ad41868-k71xph && break; sleep $((2**i)); done; git status -sb | head -1
 ```
 
+Output:
+
+```
+public default=ccr-cfacc2bb-dhm3j8
+396 messages, 657 steps, 5 detail parts
+## ccr-0ad41868-k71xph...origin/ccr-0ad41868-k71xph
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-10 04:58 UTC
+
+The project is public on GitHub, so anyone can open it with a link. The one thing to watch: all the Mail work is on the branch `ccr-0ad41868-k71xph`, not the default branch. Each option below points at that branch.
+
+**1. Send them the link.** It opens the Mail app's code on the right branch:
+`https://github.com/sajeevur/sajeev/tree/ccr-0ad41868-k71xph/mail`
+They can paste it into their own Claude chat and ask about the code.
+
+**2. In their own Claude Code session (claude.ai/code):** they connect their GitHub, then start a session with the repository `sajeevur/sajeev`. Because it's public, they don't need access from you to read it. They should tell Claude: "Work on branch `ccr-0ad41868-k71xph`, in the `mail` folder."
+
+**3. Give them the chat history too.** This whole chat is saved in the project, with passwords and your Gmail address removed:
+`https://github.com/sajeevur/sajeev/blob/ccr-0ad41868-k71xph/mail/CHAT.md`
+If they give it to their Claude along with the code, it gets the background: what was built, the decisions made and what's still open.
+
+**Two notes:**
+- **They can't push changes.** Changing the code on GitHub needs push access: add them as a collaborator on GitHub (repository **Settings → Collaborators**). Otherwise they can only read and copy it.
+- **They can't build an APK that installs over yours.** The signing key isn't on GitHub, on purpose. Their build would use a different key, so phones with your version installed won't accept it as an update. Only share that key with someone you fully trust.
+
+I didn't change any code this time; only the chat log on GitHub is updated.
+
+Say **Build** for a signed APK with the new header logo.
+
+
+---
+
+### You · 2026-12-10 04:58 UTC
+
+Build
+
+<details><summary>🔧 Get the latest GitHub build run number</summary>
+
+```bash
+gh api "repos/sajeevur/sajeev/actions/workflows/mail.yml/runs?per_page=2" --jq '.workflow_runs[] | "\(.run_number) \(.head_sha[0:7]) \(.status) \(.conclusion)"'
+```
+
+Output:
+
+```
+49 79d6bea in_progress null
+48 17f8326 completed success
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-10 04:58 UTC
+
+Building version 1.49 now.
+
+<details><summary>🔧 Build, sign and verify the release APK</summary>
+
+```bash
+cd /home/user/sajeev/mail && S=/tmp/claude-0/s/835631861002/scratchpad && cp $S/key/mail.keystore app/release.keystore && (MAIL_SIGNING_PASSWORD=$(cat $S/key/password.txt) GITHUB_RUN_NUMBER=49 timeout 580 gradle clean :app:assembleRelease -q --console=plain -Pkotlin.compiler.execution.strategy=in-process 2>&1 | grep -vE "JAVA_TOOL_OPTIONS|_JAVA_OPTIONS"; echo "build exit: ${PIPESTATUS[0]}"); rm -f app/release.keystore; A=app/build/outputs/apk/release/app-release.apk; $S/sdk/build-tools/34.0.0/apksigner verify --print-certs $A 2>&1 | grep -E "SHA-1|DOES NOT|ERROR"; $S/sdk/build-tools/34.0.0/aapt dump badging $A 2>/dev/null | grep -oE "versionName='[^']+'"; cp $A $S/out/Mail.apk; git -C /home/user/sajeev status --short | head -3
+```
+
+Output:
+
+```
+build exit: 0
+Signer #1 certificate SHA-1 digest: 65c33625fa4dd7e91cba5d398b13e1ca1e2d6300
+versionName='1.49'
+```
+
+</details>
+<details><summary>🔧 Sent you: Mail.apk</summary>
+
+Mail 1.49: the header logo no longer has the white tile. Same key, so it installs over 1.48.
+
+</details>
+<details><summary>🔧 Update the chat log, push and check the CI result</summary>
+
+```bash
+cd /home/user/sajeev && python3 /tmp/claude-0/s/835631861002/scratchpad/tools/chat2md.py /root/.claude/projects/-home-user-sajeev/f9980611-3be7-5afc-bf66-a85d6ba6f286.jsonl mail/CHAT.md && ! grep -rqF -f /tmp/claude-0/s/835631861002/scratchpad/tools/secrets.nonempty mail/CHAT.md mail/chat && ! grep -rqiE "[a-z0-9._%+-]+@gmail\.com" mail/CHAT.md mail/chat && git add mail/CHAT.md mail/chat && git commit -q -m "Mail: update chat log (build 1.49)
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && for i in 1 2 3 4; do git push -q -u origin ccr-0ad41868-k71xph && break; sleep $((2**i)); done; git status -sb | head -1; gh api "repos/sajeevur/sajeev/actions/workflows/mail.yml/runs?per_page=1" --jq '.workflow_runs[] | "\(.run_number) \(.conclusion)"'
+```
+
 </details>
 
 ---
