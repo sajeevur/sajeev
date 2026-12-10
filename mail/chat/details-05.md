@@ -1250,6 +1250,855 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && for i in 1 2 3 4; do git push -q -u origin ccr-0ad41868-k71xph && break; sleep $((2**i)); done; git status -sb | head -1
 ```
 
+Output:
+
+```
+mail/app/src/main/java/com/sajeev/mail/Ui.kt:324:                val was = Accounts.active(app); val known = id in Accounts.ids(app)
+mail/app/src/main/java/com/sajeev/mail/Ui.kt:332:                        if (was != id && was in Accounts.ids(app)) Accounts.use(app, was)
+401 messages, 666 steps, 5 detail parts
+## ccr-0ad41868-k71xph...origin/ccr-0ad41868-k71xph
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-10 05:04 UTC
+
+That was a real bug, and it's fixed and pushed to GitHub.
+
+**Cause:** the first account you add gets a blank internal ID. When it's the only account, the saved account list ends up empty, so the phone reads it back as no accounts. You stayed signed in, but Settings counted "0 accounts". It could also cause a worse problem: adding a second account could drop your first one from the list, so you couldn't switch back to it.
+
+**Fix:** whenever the first account's sign-in is still saved on the phone, the list now always includes it. This also repairs phones that already have the problem, so your phone will show your account again after the update without you doing anything.
+
+The app builds, but I haven't run the fix on a phone (no emulator here). After you update, Settings should read "Add another email account" where it now says "0 accounts". That's the wording it uses when you have exactly one account.
+
+Say **Build** for a signed APK.
+
+
+---
+
+### You · 2026-12-10 05:04 UTC
+
+No option in settings to set interval for  refresh mail or manual refresh!
+
+Settings should a complete new window.
+
+<details><summary>🔧 Survey the main screen's settings and refresh code</summary>
+
+```bash
+cd /home/user/sajeev/mail/app/src/main/java/com/sajeev/mail && wc -l *.kt | sort -n | tail -25; grep -n "fun settings\|private fun \|quiet = true\|postDelayed\|REFRESH\|interval\|onResume\|onPause" MainActivity.kt | head -80
+```
+
+Output:
+
+```
+    37 Drafts.kt
+    44 Contacts.kt
+    48 Crash.kt
+    69 Accounts.kt
+    77 Hand.kt
+    82 GoogleAuth.kt
+    97 Images.kt
+   112 Providers.kt
+   117 Account.kt
+   134 Loader.kt
+   135 Actions.kt
+   135 LoginActivity.kt
+   158 Popup.kt
+   197 Setup.kt
+   207 SenderActivity.kt
+   268 Mailbox.kt
+   302 RichEditor.kt
+   420 Discover.kt
+   487 Ui.kt
+   520 ReadActivity.kt
+   584 ComposeActivity.kt
+   586 AccountSetupActivity.kt
+   744 MainActivity.kt
+   947 Imap.kt
+  6507 total
+192:    override fun onResume() {
+193:        super.onResume()
+201:        main.removeCallbacks(autoTick); main.postDelayed(autoTick, 15_000)
+212:    private fun buildTabs() {
+224:    private fun openFolder(k: String) {
+242:    private fun neighbour(dx: Float): String? {
+248:    private fun cancelChildren(ev: android.view.MotionEvent) {
+307:    private fun chip(label: String, on: Boolean, onClick: () -> Unit) = text(label, 13.5f, if (on) Color.WHITE else cText, on).apply {
+312:    private fun buildChips() {
+341:    private fun setMode(domain: Boolean) {
+356:    private fun hasLocks(g: Group) = Mailbox.groupLocked(lockedSenders, g.key) ||
+360:    private fun refresh(keepPlace: Boolean = false) {
+424:    private fun placeFab() {
+430:    private fun selectedGroups() = shown.filter { it.key in selected }
+432:    private fun toggle(key: String) { if (!selected.remove(key)) selected += key; refresh() }
+440:    private fun autoSync() {
+446:        sync(quiet = true)
+451:        override fun run() { autoSync(); main.postDelayed(this, 15_000) }
+454:    override fun onPause() { super.onPause(); main.removeCallbacks(autoTick); Mailbox.onUpdated = null }
+457:    private fun showSyncError(err: String) {
+469:    private fun sync(force: Boolean = false, now: Boolean = false, quiet: Boolean = false) {
+517:    private fun settings() {
+572:    private fun signInAgain() {
+577:    private fun accounts() {
+590:    private fun signOut() {
+604:    private fun version(): String = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "?"
+606:    private fun about() {
+611:    private fun field(value: String, hint: String, multi: Boolean) = EditText(this).apply {
+620:    private fun editName() {
+627:    private fun editSignature() {
+635:    private fun lockedEmails() {
+655:    private fun lockedList() {
+667:    private fun blockedList() {
+713:        private fun makeRow(): View {
+```
+
+</details>
+<details><summary>🔧 Read the auto-refresh and settings code</summary>
+
+```bash
+sed -n 185,212p MainActivity.kt; sed -n 436,456p MainActivity.kt; sed -n 510,744p MainActivity.kt
+```
+
+Output:
+
+```
+        Thread { Mailbox.trimAttachments(this) }.start()
+        // Opening the app: a folder never loaded loads now; otherwise a silent refresh once you're idle.
+        autoSync()
+    }
+
+    private var firstResume = true
+
+    override fun onResume() {
+        super.onResume()
+        if (!::list.isInitialized) return
+        placeFab()
+        refresh()
+        // A folder fetched in the background (e.g. Sent after sending): show it straight away.
+        Mailbox.onUpdated = { f -> if (f == folder && !isDestroyed) { if (syncing) Unit else whenIdle { refresh(keepPlace = true) } } }
+        // Coming back to the app: fetch only if the last fetch was over 10 minutes ago.
+        firstResume = false
+        main.removeCallbacks(autoTick); main.postDelayed(autoTick, 15_000)
+    }
+
+    /** Back first clears a selection. */
+    @Deprecated("Activity API") override fun onBackPressed() {
+        if (::list.isInitialized && selected.isNotEmpty()) { selected.clear(); refresh(); return }
+        @Suppress("DEPRECATION") super.onBackPressed()
+    }
+
+    // ---- top controls ----
+
+    private fun buildTabs() {
+     * only while you're not using the screen (no touch or scroll for a few seconds). It runs silently in the
+     * background, and the list is updated once you're idle again, keeping your place. A folder that was never
+     * loaded loads at once (there is nothing to show yet). Pull-down and ⟳ always fetch, with the popup.
+     */
+    private fun autoSync() {
+        if (syncing || isFinishing || isDestroyed) return
+        val cache = Mailbox.cache(this, folder)
+        if (cache.updated == 0L && cache.mails.isEmpty()) { sync(); return }
+        if (System.currentTimeMillis() - cache.updated <= Mailbox.STALE_MS) return
+        if (idleFor() < IDLE_MS || scrolling) return
+        sync(quiet = true)
+    }
+
+    /** Checks every 15 seconds while the screen is open whether a silent refresh is due. */
+    private val autoTick = object : Runnable {
+        override fun run() { autoSync(); main.postDelayed(this, 15_000) }
+    }
+
+    override fun onPause() { super.onPause(); main.removeCallbacks(autoTick); Mailbox.onUpdated = null }
+
+    /** A failed refresh, as a modal. Hidden-folder problems get a button to Gmail's label settings. */
+            if (r.autoDeleted > 0) bits += "${plural(r.autoDeleted, "email")} from blocked senders moved to Trash"
+            if (bits.isNotEmpty()) toast(bits.joinToString(" · "))
+        }
+    }
+
+    // ---- settings ----
+
+    private fun settings() {
+        val lim = Mailbox.scanLimit(this)
+        val blocked = Mailbox.blocked(this)
+        popup(R.drawable.ic_settings, "Settings")
+… (224 more lines)
+```
+
+</details>
+<details><summary>🔧 Check function usages, timing constants and manifest</summary>
+
+```bash
+grep -n "accounts()\|signOut()\|about()\|settings()\|lockedEmails()\|blockedList()\|lockedList()\|editName()\|editSignature()\|version()\|signInAgain()" *.kt | grep -v "private fun"; grep -n "STALE_MS\|IDLE_MS" *.kt | head; grep -n "fun switchAccount" -A30 Ui.kt | head -45; grep -n "fun scanLimit\|fun setScanLimit\|fun imageMode\|IMAGE_MODES =" -A3 Mailbox.kt | head -20; cat ../../../../AndroidManifest.xml | grep -n "activity"
+```
+
+Output:
+
+```
+MainActivity.kt:67:        header.addView(headerIcon(R.drawable.ic_settings) { settings() })
+MainActivity.kt:70:            contentDescription = "Accounts"; setOnClickListener { accounts() }
+MainActivity.kt:500:                    .secondary("Close").primary("Sign in again") { signInAgain() }.show()
+MainActivity.kt:531:            .item("Blocked senders", R.drawable.ic_block, sub = if (blocked.isEmpty()) "None" else plural(blocked.size, "sender")) { blockedList() }
+MainActivity.kt:532:            .item("Locked emails", R.drawable.ic_lock, sub = Mailbox.locked(this).let { if (it.isEmpty()) "None" else plural(it.size, "email") }) { lockedEmails() }
+MainActivity.kt:533:            .item("Locked senders", R.drawable.ic_lock, sub = Mailbox.lockedSenders(this).let { if (it.isEmpty()) "None" else plural(it.size, "sender") }) { lockedList() }
+MainActivity.kt:534:            .item("Your name", R.drawable.ic_edit, sub = Account.name(this).ifBlank { "Not set" }) { editName() }
+MainActivity.kt:535:            .item("Signature", R.drawable.ic_text_size, sub = Account.signature(this).lines().firstOrNull()?.ifBlank { null } ?: "None") { editSignature() }
+MainActivity.kt:563:            .item("Accounts", R.drawable.ic_person_add, sub = Accounts.emails(this).size.let { if (it == 1) "Add another email account" else "$it accounts" }) { accounts() }
+MainActivity.kt:564:            .item("About", R.drawable.ic_info, sub = "Version ${version()}") { about() }
+MainActivity.kt:565:            .item("Sign out", R.drawable.ic_logout, color = cRed, sub = Account.email(this)) { signOut() }
+MainActivity.kt:607:        popup(R.drawable.ic_mail, "Mail", "Version ${version()}\n\nDeveloper: Sajeev Kumar\[your Gmail]")
+Mailbox.kt:200:    const val STALE_MS = 10 * 60_000L
+MainActivity.kt:435:     * Automatic refresh: only when this folder was last fetched over [Mailbox.STALE_MS] (10 minutes) ago, and
+MainActivity.kt:444:        if (System.currentTimeMillis() - cache.updated <= Mailbox.STALE_MS) return
+MainActivity.kt:445:        if (idleFor() < IDLE_MS || scrolling) return
+SenderActivity.kt:79:        if (Mailbox.scanLimit(this) > 0 && System.currentTimeMillis() - Mailbox.senderFetched(this, folder, key) > Mailbox.STALE_MS) {
+SenderActivity.kt:80:            whenIdle(IDLE_MS) { refreshSender(quiet = true) }
+Ui.kt:466:        const val IDLE_MS = 8_000L
+315:    fun switchAccount(id: String?, before: () -> Unit = {}, after: () -> Unit = {}, label: String = "Switching account") {
+316-        switching = true
+317-        val spin = Popup(this, null, label, null, cAccent, spinner = true).apply { cancelable = false }.show()
+318-        val app = applicationContext
+319-        Imap.disconnect()   // a long refresh of the old account stops at its next step
+320-        worker.execute {
+321-            runCatching { before() }
+322-            var failed: Throwable? = null
+323-            if (id != null) {
+324-                val was = Accounts.active(app); val known = id in Accounts.ids(app)
+325-                Accounts.use(app, id)
+326-                runCatching { after() }.onFailure { e ->
+327-                    // Saving the sign-in failed (the phone's key store refused to encrypt the password, say): back to
+328-                    // the account in use before, with no half-made account left behind.
+329-                    failed = e
+330-                    runCatching {
+331-                        if (!known) Accounts.remove(app, id)
+332-                        if (was != id && was in Accounts.ids(app)) Accounts.use(app, was)
+333-                    }
+334-                }
+335-            }
+336-            main.post {
+337-                switching = false
+338-                failed?.let { e ->
+339-                    if (isDestroyed) return@let
+340-                    spin.dismiss()
+341-                    showError("Couldn't save the account on this phone. Try again. If it keeps happening, restart the phone." +
+342-                        "\n\nDetails: ${e.javaClass.simpleName}${e.message?.let { ": " + it.take(200) } ?: ""}")
+343-                    return@post
+344-                }
+345-                val to = if (Account.signedIn(app)) MainActivity::class.java else LoginActivity::class.java
+207:    fun scanLimit(c: Context) = global(c).getInt("scan", 10000)
+208:    fun setScanLimit(c: Context, n: Int) { global(c).edit().putInt("scan", n).apply() }
+209-
+210-    /** Download images in emails automatically (default on). Off: images only after tapping "Show images". */
+211-    /** When images in emails load by themselves: 0 never (tap "Show images"), 1 on Wi-Fi only (default), 2 always. */
+212:    fun imageMode(c: Context): Int = global(c).let { s ->
+213-        if (s.contains("images")) s.getInt("images", 1) else if (!s.getBoolean("autoImages", true)) 0 else 1
+214-    }
+215-    fun setImageMode(c: Context, m: Int) { global(c).edit().putInt("images", m).apply() }
+216:    val IMAGE_MODES = listOf("Never" to "Tap \"Show images\" in an email", "On Wi-Fi only" to "Not on mobile data", "Always" to "Wi-Fi and mobile data")
+… (11 more lines)
+```
+
+</details>
+<details><summary>🔧 Read the manifest and screen-building helpers</summary>
+
+```bash
+cd /home/user/sajeev/mail/app/src/main && sed -n 26,36p AndroidManifest.xml; sed -n 1,40p java/com/sajeev/mail/SenderActivity.kt | grep -v "^import"; sed -n 40,175p java/com/sajeev/mail/Ui.kt | grep -n "fun \|val root\|lateinit"
+```
+
+Output:
+
+```
+        <activity android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation"
+            android:name=".LoginActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
+        <activity android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation"
+            android:name=".AccountSetupActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
+        <activity android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation"
+            android:name=".SenderActivity" android:exported="false" />
+        <activity android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation"
+            android:name=".ReadActivity" android:exported="false" />
+        <!-- Appears in other apps' Share menu, and handles mailto: links. -->
+        <activity android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation"
+            android:name=".ComposeActivity" android:exported="true" android:windowSoftInputMode="adjustResize"
+package com.sajeev.mail
+
+
+/** Every email from one sender (or domain), with actions for all of them or for single emails. */
+class SenderActivity : BaseActivity() {
+    private lateinit var folder: String
+    private lateinit var key: String
+    private var byDomain = false
+    private var group: Group? = null
+    private var mails = listOf<Mail>()
+
+    private lateinit var title: TextView
+    private lateinit var info: TextView
+    private lateinit var actions: LinearLayout
+    private val adapter = MailAdapter()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        folder = intent.getStringExtra("folder") ?: "inbox"
+        key = intent.getStringExtra("key") ?: ""
+        byDomain = intent.getBooleanExtra("byDomain", false)
+
+        header.addView(headerIcon(R.drawable.ic_back) { finish() })
+        title = headerTitle("", key).first
+        // Lock: protect every email from this sender / domain from deleting.
+        lockIcon = headerIcon(R.drawable.ic_lock_open) { group?.let { g -> lockGroup(key, g.label, byDomain) { load() } } }
+        header.addView(lockIcon)
+        // ⟳ shows the refreshing popup straight away.
+        header.addView(headerIcon(R.drawable.ic_refresh) {
+            loader.show("Refreshing", "Checking for new mail", delayMs = 0)
+11:    lateinit var header: LinearLayout
+12:    lateinit var root: LinearLayout
+14:    override fun onCreate(savedInstanceState: Bundle?) {
+38:    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+45:    fun idleFor() = System.currentTimeMillis() - lastTouch
+47:    fun touched() { lastTouch = System.currentTimeMillis() }
+50:    fun whenIdle(ms: Long = 1500, block: () -> Unit) {
+55:    fun px(dp: Int) = (dp * resources.displayMetrics.density + 0.5f).toInt()
+57:    fun text(s: CharSequence, size: Float = 15f, color: Int = cText, bold: Boolean = false, lines: Int = 0) =
+64:    fun round(color: Int, radiusDp: Int = 12, stroke: Int? = null, strokeDp: Float = 1f) = GradientDrawable().apply {
+70:    fun pill(label: String, bg: Int, fg: Int, onClick: () -> Unit) = text(label, 15f, fg, true, lines = 1).apply {
+79:    fun ripple(borderless: Boolean = false): android.graphics.drawable.Drawable? {
+86:    fun icon(res: Int, color: Int, sizeDp: Int = 24) = android.widget.ImageView(this).apply {
+92:    fun headerIcon(res: Int, onClick: () -> Unit) = icon(res, Color.WHITE).apply {
+106:    fun actionRow(acts: List<Act>): View {
+131:    fun headerButton(label: String, onClick: () -> Unit) = text(label, 20f, Color.WHITE).apply {
+```
+
+</details>
+<details><summary>🔧 Read popup item style and the base screen setup</summary>
+
+```bash
+grep -n "fun item" -A25 Popup.kt | head -40; sed -n 40,70p Ui.kt
+```
+
+Output:
+
+```
+70:    fun item(label: CharSequence, icon: Int? = null, color: Int = a.cText, sub: String? = null,
+71-             checked: Boolean = false, onClick: () -> Unit): Popup {
+72-        hasItems = true
+73-        val row = LinearLayout(a).apply {
+74-            gravity = Gravity.CENTER_VERTICAL; setPadding(a.px(12), a.px(12), a.px(12), a.px(12))
+75-            background = if (checked) a.round(a.cBlueSoft, 14) else a.ripple()
+76-            setOnClickListener { dismiss(); onClick() }
+77-        }
+78-        if (icon != null) row.addView(a.icon(icon, if (color == a.cText) a.cSub else color, 22),
+79-            LinearLayout.LayoutParams(a.px(22), a.px(22)).apply { rightMargin = a.px(16) })
+80-        val col = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+81-        col.addView(a.text(label, 16f, color, checked))
+82-        if (!sub.isNullOrEmpty()) col.addView(a.text(sub, 13.5f, a.cSub, lines = 2))
+83-        row.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
+84-        if (checked) row.addView(a.icon(R.drawable.ic_done, a.cAccent, 22))
+85-        items.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = a.px(2) })
+86-        return this
+87-    }
+88-
+89-    /** Any custom content (e.g. a text field). */
+90-    fun view(v: View): Popup {
+91-        if (v is android.widget.EditText) typing = true
+92-        items.addView(v, LinearLayout.LayoutParams(-1, -2).apply { topMargin = a.px(6) }); return this
+93-    }
+94-    private var typing = false
+95-
+    /** Top bar: blue in light mode, dark grey in dark mode (the whole screen stays dark). */
+    val cHeader get() = if (dark) Color.BLACK else 0xFF1A56DB.toInt()
+    val cRed = 0xFFD93025.toInt()
+    /** The lock's own gold colour (like 🔒), used for every lock icon. */
+    val cLock get() = if (dark) 0xFFFBBF24.toInt() else 0xFFE8A200.toInt()
+    val cLockSoft get() = if (dark) 0xFF3A2E0F.toInt() else 0xFFFFF4D6.toInt()
+    val cGreen = 0xFF1E8E3E.toInt()
+    val cBlueSoft get() = if (dark) 0xFF1F3354.toInt() else 0xFFE8F0FE.toInt()
+    val cRedSoft get() = if (dark) 0xFF3A1D1B.toInt() else 0xFFFCE8E6.toInt()
+
+    lateinit var header: LinearLayout
+    lateinit var root: LinearLayout
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        Crash.install(this)
+        actionBar?.hide()
+        @Suppress("DEPRECATION") run { window.statusBarColor = cHeader }
+        root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(cBg) }
+        header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setBackgroundColor(cHeader) }
+        root.addView(header)
+        // Keep content clear of the status / navigation bars (Android 15 draws edge-to-edge).
+        root.setOnApplyWindowInsetsListener { v, insets ->
+            val top: Int; val bottom: Int
+            if (Build.VERSION.SDK_INT >= 30) {
+                val b = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime()); top = b.top; bottom = b.bottom
+            } else {
+                @Suppress("DEPRECATION") run { top = insets.systemWindowInsetTop; bottom = insets.systemWindowInsetBottom }
+            }
+            v.setPadding(0, 0, 0, bottom)
+            header.setPadding(px(16), top + px(10), px(8), px(12))
+```
+
+</details>
+<details><summary>🔧 Locate helper functions and imports</summary>
+
+```bash
+cd /home/user/sajeev/mail/app/src/main/java/com/sajeev/mail && grep -n "fun plural\|fun n(\|fun fmtDate\|fun authenticate\|fun confirm\|fun popup\|fun toast\|val cCard\|fun lp(" *.kt; sed -n 1,30p MainActivity.kt | grep import; grep -n "private fun sync\|force" MainActivity.kt | head
+```
+
+Output:
+
+```
+Imap.kt:391:    private fun plural(n: Int) = if (n == 1) "1 new email" else "${"%,d".format(n)} new emails"
+Ui.kt:29:    val cCard get() = if (dark) Color.BLACK else Color.WHITE
+Ui.kt:194:    fun lp(w: Int = -1, h: Int = -2, weight: Float = 0f, l: Int = 0, t: Int = 0, r: Int = 0, b: Int = 0) =
+Ui.kt:197:    fun popup(icon: Int?, title: String, message: CharSequence? = null, tone: Int = cAccent) =
+Ui.kt:208:    fun confirm(title: String, msg: String, ok: String, action: () -> Unit) {
+Ui.kt:232:    fun toast(s: String) {
+Ui.kt:381:    fun authenticate(reason: String, fail: () -> Unit = {}, ok: () -> Unit) {
+Ui.kt:474:        fun fmtDate(t: Long): String {
+Ui.kt:484:        fun n(i: Int) = "%,d".format(i)
+Ui.kt:485:        fun plural(i: Int, word: String) = "${n(i)} $word${if (i == 1) "" else "s"}"
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
+import android.os.Bundle
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.*
+65:            if (syncing) { quietRun = false; loader.show("Refreshing", "Checking for new mail", delayMs = 0) } else sync(force = true, now = true)
+144:                if (syncing) { quietRun = false; loader.show("Refreshing", "Checking for new mail", delayMs = 0) } else sync(force = true, now = true)
+469:    private fun sync(force: Boolean = false, now: Boolean = false, quiet: Boolean = false) {
+492:            if (e is GoogleAuth.NeedsConsent) { askGoogle(e) { sync(force = true) }; return@bg }
+527:                    p.item(labels[i].first, sub = labels[i].second, checked = o == lim) { Mailbox.setScanLimit(this, o); sync(force = true) }
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-10 05:05 UTC
+
+Building a full-screen Settings page now, with a new "Check for new mail" option (Manual only, or every 5, 10, 15, 30 or 60 minutes).
+
+<details><summary>🔧 Move settings out of the main screen and add the refresh interval</summary>
+
+```bash
+python3 - <<'EOF'
+p='MainActivity.kt'; s=open(p).read()
+a=s.index("    // ---- settings ----"); b=s.index("    // ---- list rows ----")
+s=s[:a]+'''    // ---- accounts ----
+
+    /** The saved sign-in stopped working: Google's sign-in again, or the password screen with the saved servers. */
+    private fun signInAgain() {
+        if (Account.google(this)) startActivity(Intent(this, LoginActivity::class.java))
+        else startActivity(Intent(this, AccountSetupActivity::class.java).putExtra(AccountSetupActivity.MODE, AccountSetupActivity.AGAIN))
+    }
+
+    private fun accounts() = accountsPopup()
+
+'''+s[b:]
+s=s.replace("header.addView(headerIcon(R.drawable.ic_settings) { settings() })",
+ "header.addView(headerIcon(R.drawable.ic_settings) { startActivity(Intent(this, SettingsActivity::class.java)) })")
+# autoSync honours the chosen interval
+old="""        if (System.currentTimeMillis() - cache.updated <= Mailbox.STALE_MS) return"""
+new="""        val every = Mailbox.refreshMs(this)
+        if (every == 0L) return   // "Manual only": just ⟳ and pull-down
+        if (System.currentTimeMillis() - cache.updated <= every) return"""
+assert old in s; s=s.replace(old,new)
+s=s.replace("only when this folder was last fetched over [Mailbox.STALE_MS] (10 minutes) ago","only when this folder was last fetched longer ago than the interval chosen in Settings (10 minutes unless changed; never for \\\"Manual only\\\")")
+# scan-limit change in Settings: reload on return
+old="""        if (!::list.isInitialized) return
+        placeFab()
+        refresh()"""
+new="""        if (!::list.isInitialized) return
+        placeFab()
+        refresh()
+        // "Emails to scan" changed in Settings: load the folder again with the new limit.
+        Mailbox.scanLimit(this).let { if (scanSeen != -1 && it != scanSeen && !syncing) sync(force = true); scanSeen = it }"""
+assert old in s; s=s.replace(old,new)
+s=s.replace("    private var firstResume = true\n","    private var firstResume = true\n    private var scanSeen = -1\n",1)
+open(p,'w').write(s)
+
+p='SenderActivity.kt'; s=open(p).read()
+old="if (Mailbox.scanLimit(this) > 0 && System.currentTimeMillis() - Mailbox.senderFetched(this, folder, key) > Mailbox.STALE_MS) {"
+assert old in s
+s=s.replace(old,"if (Mailbox.scanLimit(this) > 0 && Mailbox.refreshMs(this) > 0 &&\n            System.currentTimeMillis() - Mailbox.senderFetched(this, folder, key) > maxOf(Mailbox.refreshMs(this), Mailbox.STALE_MS)) {")
+open(p,'w').write(s)
+
+p='Mailbox.kt'; s=open(p).read()
+old="    fun scanLimit(c: Context)"
+s=s.replace(old,'''    /** Minutes between automatic checks for new mail while the app is open; 0 = only ⟳ and pull-down. */
+    fun refreshMins(c: Context) = global(c).getInt("refresh", 10)
+    fun setRefreshMins(c: Context, m: Int) { global(c).edit().putInt("refresh", m).apply() }
+    fun refreshMs(c: Context) = refreshMins(c) * 60_000L
+    val REFRESH_OPTIONS = intArrayOf(0, 5, 10, 15, 30, 60)
+    fun refreshLabel(m: Int) = when (m) { 0 -> "Manual only"; 60 -> "Every hour"; else -> "Every $m minutes" }
+
+    fun scanLimit(c: Context)''',1)
+open(p,'w').write(s)
+EOF
+grep -n "^import\|lockedSenders\|STALE" MainActivity.kt | head -30
+```
+
+Output:
+
+```
+3:import android.content.Intent
+4:import android.graphics.Color
+5:import android.graphics.Typeface
+6:import android.graphics.drawable.ColorDrawable
+7:import android.graphics.drawable.GradientDrawable
+8:import android.os.Bundle
+9:import android.text.Editable
+10:import android.text.TextWatcher
+11:import android.view.Gravity
+12:import android.view.View
+13:import android.view.ViewGroup
+14:import android.widget.*
+355:    private var lockedSenders = emptySet<String>()
+359:    private fun hasLocks(g: Group) = Mailbox.groupLocked(lockedSenders, g.key) ||
+360:        (lockedSenders.isNotEmpty() || lockedIds.isNotEmpty()) && g.mails.any { it.msgId in lockedIds || Mailbox.isSenderLocked(lockedSenders, it.addr) }
+373:        lockedSenders = Mailbox.lockedSenders(this); lockedIds = Mailbox.locked(this)
+```
+
+</details>
+<details><summary>🔧 Wrote `/home/user/sajeev/mail/app/src/main/java/com/sajeev/mail/SettingsActivity.kt`</summary>
+
+```
+package com.sajeev.mail
+
+import android.content.Intent
+import android.os.Bundle
+import android.view.Gravity
+import android.view.View
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+
+/**
+ * Settings, on a screen of its own: grouped sections, each row showing its current value. Choices open as
+ * popups; the screen redraws after each change, and the list picks the changes up when you go back.
+ */
+class SettingsActivity : BaseActivity() {
+    private lateinit var body: LinearLayout
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        header.addView(headerIcon(R.drawable.ic_back) { finish() })
+        headerTitle("Settings", Account.email(this))
+        body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(px(14), px(4), px(14), px(28)) }
+        root.addView(ScrollView(this).apply { addView(body); isFillViewport = true }, lp(h = 0, weight = 1f))
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (!Account.signedIn(this)) { finish(); return }
+        build()
+    }
+
+    /** Draws every section with the current values. */
+    private fun build() {
+        body.removeAllViews()
+
+        section("Checking for mail")
+        card {
+            row(R.drawable.ic_refresh, "Check for new mail", Mailbox.refreshLabel(Mailbox.refreshMins(this@SettingsActivity)).let {
+                if (Mailbox.refreshMins(this@SettingsActivity) == 0) "$it · tap ⟳ or pull the list down" else "$it while Mail is open"
+            }) { pickRefresh() }
+            row(R.drawable.ic_list, "Emails to scan per folder", Mailbox.scanLimit(this@SettingsActivity).let { if (it == 0) "All emails" else "Newest ${n(it)}" }) { pickScan() }
+        }
+
+        section("Reading")
+        card {
+            row(R.drawable.ic_image, "Load images automatically", Mailbox.IMAGE_MODES[Mailbox.imageMode(this@SettingsActivity)].first) { pickImages() }
+            row(R.drawable.ic_swap, "Button side", Hand.mode(this@SettingsActivity).let { m ->
+                if (m == 0) "Automatic · ${Hand.learnedText(this@SettingsActivity)}" else Hand.MODES[m].first }) { pickHand() }
+        }
+
+        section("Writing")
+        card {
+            row(R.drawable.ic_edit, "Your name", Account.name(this@SettingsActivity).ifBlank { "Not set" }) { editName() }
+            row(R.drawable.ic_text_size, "Signature", Account.signature(this@SettingsActivity).lines().firstOrNull()?.ifBlank { null } ?: "None") { editSignature() }
+        }
+
+        section("Privacy")
+        card {
+            val c = this@SettingsActivity
+            row(R.drawable.ic_block, "Blocked senders", Mailbox.blocked(c).let { if (it.isEmpty()) "None" else plural(it.size, "sender") }) { blockedList() }
+            row(R.drawable.ic_lock, "Locked emails", Mailbox.locked(c).let { if (it.isEmpty()) "None" else plural(it.size, "email") }) { lockedEmails() }
+            row(R.drawable.ic_lock, "Locked senders", Mailbox.lockedSenders(c).let { if (it.isEmpty()) "None" else plural(it.size, "sender") }) { lockedList() }
+        }
+
+        section("Account")
+        card {
+            val c = this@SettingsActivity
+            // A password account's servers (port, SSL/TLS or STARTTLS, usernames) can be changed here.
+            if (!Account.google(c) && !Account.gmail(c)) Account.server(c).let { s ->
+                row(R.drawable.ic_dns, "Server settings", "${s.imapHost} · ${s.smtpHost}") {
+                    startActivity(Intent(c, AccountSetupActivity::class.java).putExtra(AccountSetupActivity.MODE, AccountSetupActivity.EDIT))
+                }
+            }
+            row(R.drawable.ic_person_add, "Accounts", Accounts.emails(c).size.let { if (it <= 1) "Add another email account" else "$it accounts" }) { accountsPopup() }
+            row(R.drawable.ic_logout, "Sign out", Account.email(c), cRed) { signOut() }
+        }
+
+        section("About")
+        card { row(R.drawable.ic_info, "Mail", "Version ${version()}") { about() } }
+    }
+
+    // ---- layout ----
+
+    private fun section(title: String) {
+        body.addView(text(title, 13.5f, cAccent, true).apply { setPadding(px(6), 0, 0, 0) }, lp(t = 20, b = 8))
+    }
+
+    private fun card(fill: LinearLayout.() -> Unit) {
+        val c = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; background = round(if (dark) 0xFF15171B.toInt() else cCard, 16, cLine)
+            setPadding(0, px(4), 0, px(4)); clipToOutline = true
+        }
+        c.fill()
+        body.addView(c, lp())
+    }
+
+    private fun LinearLayout.row(icon: Int, title: String, sub: String?, color: Int = cText, onClick: () -> Unit) {
+        if (childCount > 0) addView(View(context).apply { setBackgroundColor(cLine) }, lp(h = 1, l = 58))
+        val r = LinearLayout(context).apply {
+            gravity = Gravity.CENTER_VERTICAL; setPadding(px(18), px(14), px(16), px(14))
+            background = ripple(); isClickable = true; setOnClickListener { onClick() }
+        }
+        r.addView(icon(icon, if (color == cText) cSub else color, 22), LinearLayout.LayoutParams(px(22), px(22)).apply { rightMargin = px(18) })
+        val col = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        col.addView(text(title, 16f, color))
+        if (!sub.isNullOrEmpty()) col.addView(text(sub, 13.5f, cSub, lines = 2), lp(t = 2))
+        r.addView(col, lp(0, -2, 1f))
+        addView(r, lp())
+    }
+
+    // ---- choices ----
+
+    private fun pickRefresh() {
+        val cur = Mailbox.refreshMins(this)
+        val p = popup(R.drawable.ic_refresh, "Check for new mail",
+            "How often Mail looks for new emails while it's open. It waits until you stop scrolling, so the list never jumps. ⟳ and pulling the list down always check at once.")
+        for (m in Mailbox.REFRESH_OPTIONS) p.item(Mailbox.refreshLabel(m), sub = when (m) {
+            0 -> "Only when you tap ⟳ or pull the list down"
+            5 -> "Newest mail soonest; uses more battery and data"
+            10 -> "Recommended"
+            60 -> "Least battery and data"
+            else -> null
+        }, checked = m == cur) { Mailbox.setRefreshMins(this, m); build() }
+        p.secondary("Cancel").show()
+    }
+
+    private fun pickScan() {
+        val lim = Mailbox.scanLimit(this)
+        val opts = intArrayOf(2000, 10000, 50000, 0)
+        val labels = listOf("Newest 2,000" to "Fastest", "Newest 10,000" to "Recommended",
+            "Newest 50,000" to "Slower first load", "All emails" to "Slow the first time")
+        val p = popup(R.drawable.ic_list, "Emails to scan per folder", "More emails means a slower first load. Later refreshes stay quick.")
+        opts.forEachIndexed { i, o -> p.item(labels[i].first, sub = labels[i].second, checked = o == lim) { Mailbox.setScanLimit(this, o); build() } }
+        p.secondary("Cancel").show()
+    }
+
+    private fun pickImages() {
+        val cur = Mailbox.imageMode(this)
+        val p = popup(R.drawable.ic_image, "Load images automatically")
+        Mailbox.IMAGE_MODES.forEachIndexed { i, (label, sub) -> p.item(label, sub = sub, checked = i == cur) { Mailbox.setImageMode(this, i); build() } }
+        p.secondary("Cancel").show()
+    }
+
+    private fun pickHand() {
+        val cur = Hand.mode(this)
+        val p = popup(R.drawable.ic_swap, "Button side", "Every screen has its buttons in the same order. The main ones (Reply, Read…) sit on your hand's side; Delete is furthest from your thumb.")
+        Hand.MODES.forEachIndexed { i, (label, sub) ->
+            p.item(label, sub = if (i == 0) "$sub · ${Hand.learnedText(this)}" else sub, checked = i == cur) { Hand.setMode(this, i); build() }
+        }
+        p.secondary("Cancel").show()
+    }
+
+    private fun field(value: String, hint: String, multi: Boolean) = EditText(this).apply {
+        setText(value); this.hint = hint; textSize = 16f; setTextColor(cText); setHintTextColor(cSub)
+        background = round(cBg, 12, cLine); setPadding(px(14), px(12), px(14), px(12))
+        if (multi) { inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+            android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES; minLines = 3; maxLines = 8; gravity = Gravity.TOP }
+        else { setSingleLine(); inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_WORDS }
+        setSelection(text.length)
+    }
+
+    private fun editName() {
+        val f = field(Account.name(this), "Your name", false)
+        popup(R.drawable.ic_edit, "Your name", "Shown to people you email.").view(f)
+            .secondary("Cancel").primary("Save") { Account.setName(this, f.text.toString()); toast("Saved"); build() }.show()
+        f.requestFocus()
+    }
+
+    private fun editSignature() {
+        val f = field(Account.signature(this), "Best regards,\nYour name", true)
+        popup(R.drawable.ic_text_size, "Signature", "Added below new emails, replies and forwards.").view(f)
+            .secondary("Cancel").primary("Save") { Account.setSignature(this, f.text.toString()); toast("Saved"); build() }.show()
+        f.requestFocus()
+    }
+
+    /** Every locked email this phone knows about; tap one to open it (after fingerprint / screen lock). */
+    private fun lockedEmails() {
+        val ids = Mailbox.locked(this)
+        if (ids.isEmpty()) { toast("No locked emails. Open an email and use ⋮ → Lock."); return }
+        val found = LinkedHashMap<String, Pair<String, Mail>>()
+        for (f in Mailbox.folders(this).map { it.first }) for (m in Mailbox.cache(this, f).mails.values)
+            if (m.msgId in ids && m.msgId !in found) found[m.msgId] = f to m
+        val p = popup(R.drawable.ic_lock, "Locked emails")
+        for ((f, m) in found.values.sortedByDescending { it.second.date }) {
+            p.item(m.subject.ifBlank { "(no subject)" }, R.drawable.ic_lock, sub = "${m.name.ifBlank { m.addr }} · ${fmtDate(m.date)}") {
+                authenticate("Open a locked email") {
+                    startActivity(Intent(this, ReadActivity::class.java).putExtra("folder", f).putExtra("uid", m.uid))
+                }
+            }
+        }
+        val missing = ids.size - found.size
+        if (missing > 0) p.view(text("${plural(missing, "more locked email")} not in the emails loaded on this phone.", 13.5f, cSub)
+            .apply { gravity = Gravity.CENTER; setPadding(px(8), px(8), px(8), 0) })
+        p.secondary("Close").show()
+    }
+
+    private fun lockedList() {
+        val b = Mailbox.lockedSenders(this).sorted()
+        if (b.isEmpty()) { toast("No locked senders. Open a sender and tap the lock at the top."); return }
+        val p = popup(R.drawable.ic_lock, "Locked senders", "Tap one to unlock it.")
+        for (k in b) p.item(if ('@' in k) k else "Everyone at $k", R.drawable.ic_lock) {
+            confirm("Unlock $k?", "Their emails can be deleted again.", "Unlock") {
+                authenticate("Unlock $k") { Mailbox.setSenderLocked(this, k, false); toast("Unlocked $k"); build() }
+            }
+        }
+        p.secondary("Close").show()
+    }
+
+    private fun blockedList() {
+        val b = Mailbox.blocked(this).sorted()
+        if (b.isEmpty()) { toast("No blocked senders. Select a sender and tap Block."); return }
+        val p = popup(R.drawable.ic_block, "Blocked senders", "Tap one to unblock it.", cRed)
+        for (k in b) p.item(if ('@' in k) k else "Everyone at $k", R.drawable.ic_block) {
+            confirm("Unblock $k?", "New emails from them will stay in your Inbox again.", "Unblock") {
+                Mailbox.unblock(this, k); toast("Unblocked $k"); build()
+            }
+        }
+        p.secondary("Close").show()
+    }
+
+    private fun signOut() {
+        val addr = Account.email(this) ?: ""
+        val others = Accounts.emails(this).size > 1
+        confirm("Sign out of $addr?", "Removes this account's sign-in, cached emails and its blocked and locked lists from this phone." +
+            if (others) " Your other accounts stay." else "", "Sign out") {
+            val app = applicationContext; val id = Accounts.active(this)
+            // Afterwards: the next account if there is one, else the sign-in screen.
+            switchAccount(null, before = {
+                Account.clear(app); Mailbox.clearAll(app)
+                Accounts.remove(app, id)?.let { Accounts.use(app, it) }
+            })
+        }
+    }
+
+    private fun version(): String = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "?"
+
+    private fun about() {
+        popup(R.drawable.ic_mail, "Mail", "Version ${version()}\n\nDeveloper: Sajeev Kumar\[your Gmail]")
+            .primary("Close").show()
+    }
+}
+
+/** Every account on this phone: tap one to switch to it, or add another. */
+fun BaseActivity.accountsPopup() {
+    val me = Accounts.active(this)
+    val list = Accounts.emails(this)
+    val p = popup(R.drawable.ic_mail, "Accounts", if (list.size <= 1) "Add another email account and switch between them here." else "Tap one to switch to it.")
+    for ((id, addr) in list) p.item(addr, R.drawable.ic_mail, sub = if (id == me) "Using now" else null, checked = id == me) {
+        if (id != me) switchAccount(id)
+    }
+    p.item("Add another account", R.drawable.ic_person_add, color = cAccent) {
+        startActivity(Intent(this, LoginActivity::class.java).putExtra(LoginActivity.ADD, true))
+    }
+    p.secondary("Close").show()
+}
+```
+
+</details>
+<details><summary>🔧 Register the Settings screen and compile</summary>
+
+```bash
+cd /home/user/sajeev/mail/app/src/main && python3 - <<'EOF'
+p='java/com/sajeev/mail/SettingsActivity.kt'; s=open(p).read()
+s=s.replace("private fun LinearLayout.row(icon: Int,","private fun LinearLayout.row(res: Int,").replace("r.addView(icon(icon, if","r.addView(icon(res, if")
+open(p,'w').write(s)
+p='AndroidManifest.xml'; s=open(p).read()
+old='''            android:name=".SenderActivity" android:exported="false" />'''
+assert old in s
+s=s.replace(old, old+'''
+        <activity android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation"
+            android:name=".SettingsActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />''')
+open(p,'w').write(s)
+EOF
+cd /home/user/sajeev/mail && timeout 580 gradle :app:assembleRelease -q --console=plain -Pkotlin.compiler.execution.strategy=in-process 2>&1 | grep -vE "JAVA_TOOL_OPTIONS|_JAVA_OPTIONS"; echo "build exit: ${PIPESTATUS[0]}"
+```
+
+Output:
+
+```
+build exit: 0
+```
+
+</details>
+<details><summary>🔧 Check how account switch restarts screens</summary>
+
+```bash
+cd /home/user/sajeev && sed -n 345,352p mail/app/src/main/java/com/sajeev/mail/Ui.kt; git status --short
+```
+
+Output:
+
+```
+                val to = if (Account.signedIn(app)) MainActivity::class.java else LoginActivity::class.java
+                startActivity(android.content.Intent(app, to).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK))
+                finish()
+            }
+        }
+    }
+
+    /** Round badge with the first letter of an address, in its own colour. */
+ M mail/app/src/main/AndroidManifest.xml
+ M mail/app/src/main/java/com/sajeev/mail/Mailbox.kt
+ M mail/app/src/main/java/com/sajeev/mail/MainActivity.kt
+ M mail/app/src/main/java/com/sajeev/mail/SenderActivity.kt
+?? mail/app/src/main/java/com/sajeev/mail/SettingsActivity.kt
+```
+
+</details>
+<details><summary>🔧 Commit, update the chat log and push</summary>
+
+```bash
+git add mail/app/src && git commit -q -m "Mail: Settings on its own screen, with a refresh interval
+
+- Settings opens as a full screen (back arrow at the top) instead of a
+  popup, in sections: Checking for mail, Reading, Writing, Privacy,
+  Account and About. Each row shows its current value.
+- New \"Check for new mail\" setting: Manual only, or every 5, 10
+  (default, as before), 15, 30 or 60 minutes while Mail is open.
+  Manual only means just the refresh button and pulling the list down.
+  A sender's screen also stops fetching by itself on Manual only.
+- Changing \"Emails to scan per folder\" reloads the list on return.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && python3 /tmp/claude-0/s/835631861002/scratchpad/tools/chat2md.py /root/.claude/projects/-home-user-sajeev/f9980611-3be7-5afc-bf66-a85d6ba6f286.jsonl mail/CHAT.md && ! grep -rqF -f /tmp/claude-0/s/835631861002/scratchpad/tools/secrets.nonempty mail/CHAT.md mail/chat && ! grep -rqiE "[a-z0-9._%+-]+@gmail\.com" mail/CHAT.md mail/chat && git add mail/CHAT.md mail/chat && git commit -q -m "Mail: update chat log (settings screen)
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && for i in 1 2 3 4; do git push -q -u origin ccr-0ad41868-k71xph && break; sleep $((2**i)); done; git status -sb | head -1
+```
+
 </details>
 
 ---

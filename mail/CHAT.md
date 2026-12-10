@@ -3877,3 +3877,31 @@ The GitHub build of the same code was still running when I last checked.
 
 [screenshot]
 0 accounts!!!!
+
+---
+
+### Claude · 2026-12-10 05:04 UTC
+
+That was a real bug, and it's fixed and pushed to GitHub.
+
+**Cause:** the first account you add gets a blank internal ID. When it's the only account, the saved account list ends up empty, so the phone reads it back as no accounts. You stayed signed in, but Settings counted "0 accounts". It could also cause a worse problem: adding a second account could drop your first one from the list, so you couldn't switch back to it.
+
+**Fix:** whenever the first account's sign-in is still saved on the phone, the list now always includes it. This also repairs phones that already have the problem, so your phone will show your account again after the update without you doing anything.
+
+The app builds, but I haven't run the fix on a phone (no emulator here). After you update, Settings should read "Add another email account" where it now says "0 accounts". That's the wording it uses when you have exactly one account.
+
+Say **Build** for a signed APK.
+
+---
+
+### You · 2026-12-10 05:04 UTC
+
+No option in settings to set interval for  refresh mail or manual refresh!
+
+Settings should a complete new window.
+
+---
+
+### Claude · 2026-12-10 05:05 UTC
+
+Building a full-screen Settings page now, with a new "Check for new mail" option (Manual only, or every 5, 10, 15, 30 or 60 minutes).
