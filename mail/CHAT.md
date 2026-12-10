@@ -2,7 +2,7 @@
 
 The conversation that built this app, oldest first. Updated with every push. Passwords and the email address are replaced with [REDACTED] / [your Gmail]; screenshots are noted as [screenshot].
 
-**Detailed log** with every step of the work in between (commands, outputs, files): [part 1](chat/details-01.md) · [part 2](chat/details-02.md) · [part 3](chat/details-03.md) · [part 4](chat/details-04.md)
+**Detailed log** with every step of the work in between (commands, outputs, files): [part 1](chat/details-01.md) · [part 2](chat/details-02.md) · [part 3](chat/details-03.md) · [part 4](chat/details-04.md) · [part 5](chat/details-05.md)
 
 ---
 
@@ -3639,3 +3639,69 @@ Both suites pass (35 + 95). Reviewing the full diff before committing:
 ### Claude · 2026-12-10 03:33 UTC
 
 Everything builds and both suites pass. Committing and pushing:
+
+---
+
+### Claude · 2026-12-10 03:35 UTC
+
+I reviewed how the whole app handles errors and fixed eight problems. The changes are pushed to GitHub, and the GitHub build of the code commit is still running.
+
+**Problems found**
+- **Adding an account could fail without a message.** If the phone wouldn't encrypt the password for storage, the screen went back and no account appeared.
+- **Raw technical text.** Some errors showed server or Java messages such as `A3 NO [OVERQUOTA] …` or `SendFailedException: Invalid Addresses`.
+- **No retry.** If the connection dropped partway, for example when moving from Wi-Fi to mobile data, the action failed straight away.
+- **Bulk actions could leave the list wrong.** If deleting 2,000 emails stopped halfway, the ones already deleted still showed.
+- **The saved mail copy on the phone could break things.** A failed save there made a successful action look failed. A very large one could crash Mail every time it started.
+- **Wrong kind of popup.** Some errors appeared as a short note that closes by itself instead of an error popup.
+- **Unclear sign-in error.** If the phone could no longer read a saved password, which can happen after a system update, Mail only said "Not signed in".
+- **No crash details.** If Mail crashed, there was nothing to look at afterwards.
+
+**What changed**
+- **Plain messages:** errors now say what happened and what to do. Examples:
+  - "Not sent: the email is too big for Gmail. Remove some attachments and try again."
+  - "Not sent. Gmail refused this address: …"
+  - "Your Gmail mailbox is full."
+  - Others cover the sending limit, no internet, a full phone and an email deleted on another device.
+  - Anything unexpected shows "Something went wrong. Try again." plus one short line of detail.
+- **Retry:** a dropped connection is retried once automatically.
+- **Bulk actions:** if one stops partway, the list is updated and the message says how far it got, for example "Stopped after 1,000 of 2,500 emails."
+- **Account save:** if saving a new account fails, Mail shows an error and leaves no half-made account. An unreadable password now takes you to sign in again.
+- **Saved mail copy:** it's read and written in small pieces, so big mailboxes fit in memory. A problem with it never makes an action fail, and a damaged copy starts fresh instead of crashing Mail.
+- **Reading an email:**
+  - An email that has been deleted elsewhere says so and leaves the list.
+  - "Show images" tells you when nothing could load.
+  - A failed save to Downloads no longer leaves an empty file.
+- **After a crash:** at the next start Mail shows "Mail closed unexpectedly" with a **Copy details** button. Email addresses are removed from the details. Paste them here and I can find the cause.
+
+**Tests**
+- 35 checks of the new error messages pass. They cover server refusals, sending failures, dropped connections and a full phone, among others.
+- The 95 account-setup checks still pass, and the app builds.
+- **Not tested:** the automatic retry, the saved mail copy and the screens themselves, because there's no Android emulator here. Two things worth trying on the phone:
+  - turn on airplane mode during a refresh;
+  - delete an email on another device, then open it on the phone.
+
+Say **Build** for a signed APK.
+
+---
+
+### You · 2026-12-10 03:36 UTC
+
+Build.
+
+---
+
+### Claude · 2026-12-10 03:37 UTC
+
+Pushing is already done. Now I'll check the latest GitHub build and the signing files, then build the signed APK.
+
+---
+
+### Claude · 2026-12-10 03:37 UTC
+
+The GitHub build passed (run 47), so this APK will be version 1.47. Building it now; this takes a few minutes.
+
+---
+
+### Claude · 2026-12-10 03:38 UTC
+
+Updating the chat log on GitHub:

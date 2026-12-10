@@ -1,8 +1,8 @@
-# Mail app — detailed log, part 2 of 4
+# Mail app — detailed log, part 2 of 5
 
 Every message and every step of the work (commands and their output, files written, files sent), oldest first. Click a 🔧 line to open it. Long outputs are shortened; passwords and the email address are redacted. [Back to the chat](../CHAT.md)
 
-[Part 1](details-01.md) · **Part 2** · [Part 3](details-03.md) · [Part 4](details-04.md)
+[Part 1](details-01.md) · **Part 2** · [Part 3](details-03.md) · [Part 4](details-04.md) · [Part 5](details-05.md)
 
 ---
 
@@ -8336,4 +8336,4 @@ Everything is pushed and the chat log on GitHub is updated.
 
 ---
 
-[Part 1](details-01.md) · **Part 2** · [Part 3](details-03.md) · [Part 4](details-04.md)
+[Part 1](details-01.md) · **Part 2** · [Part 3](details-03.md) · [Part 4](details-04.md) · [Part 5](details-05.md)

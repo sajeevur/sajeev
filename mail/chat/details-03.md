@@ -1,8 +1,8 @@
-# Mail app — detailed log, part 3 of 4
+# Mail app — detailed log, part 3 of 5
 
 Every message and every step of the work (commands and their output, files written, files sent), oldest first. Click a 🔧 line to open it. Long outputs are shortened; passwords and the email address are redacted. [Back to the chat](../CHAT.md)
 
-[Part 1](details-01.md) · [Part 2](details-02.md) · **Part 3** · [Part 4](details-04.md)
+[Part 1](details-01.md) · [Part 2](details-02.md) · **Part 3** · [Part 4](details-04.md) · [Part 5](details-05.md)
 
 ---
 
@@ -8980,4 +8980,4 @@ Say **Build** for a signed APK.
 
 ---
 
-[Part 1](details-01.md) · [Part 2](details-02.md) · **Part 3** · [Part 4](details-04.md)
+[Part 1](details-01.md) · [Part 2](details-02.md) · **Part 3** · [Part 4](details-04.md) · [Part 5](details-05.md)

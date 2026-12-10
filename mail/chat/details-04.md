@@ -1,8 +1,8 @@
-# Mail app — detailed log, part 4 of 4
+# Mail app — detailed log, part 4 of 5
 
 Every message and every step of the work (commands and their output, files written, files sent), oldest first. Click a 🔧 line to open it. Long outputs are shortened; passwords and the email address are redacted. [Back to the chat](../CHAT.md)
 
-[Part 1](details-01.md) · [Part 2](details-02.md) · [Part 3](details-03.md) · **Part 4**
+[Part 1](details-01.md) · [Part 2](details-02.md) · [Part 3](details-03.md) · **Part 4** · [Part 5](details-05.md)
 
 ---
 
@@ -10000,8 +10000,137 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && git log --oneline -3
 ```
 
+Output:
+
+```
+379 messages, 625 steps, 4 detail parts
+redaction OK
+ M mail/CHAT.md
+ M mail/chat/details-04.md
+42d8004 Mail: update chat log (error handling)
+10a42e7 Mail: clearer errors, retry on dropped connections, crash details
+b5d282f Mail: update chat log (security review)
+```
+
+</details>
+<details><summary>🔧 Push the branch to GitHub with retries</summary>
+
+```bash
+for i in 1 2 3 4; do git push -q -u origin ccr-0ad41868-k71xph && break; sleep $((2**i)); done; git status -sb | head -1 && git log --oneline origin/ccr-0ad41868-k71xph -1
+```
+
+Output:
+
+```
+## ccr-0ad41868-k71xph...origin/ccr-0ad41868-k71xph
+42d8004 Mail: update chat log (error handling)
+```
+
+</details>
+<details><summary>🔧 Check the latest GitHub build runs for the app</summary>
+
+```bash
+gh api "repos/sajeevur/sajeev/actions/workflows/mail.yml/runs?per_page=2" --jq '.workflow_runs[] | "\(.run_number) \(.head_sha[0:7]) \(.status) \(.conclusion)"'
+```
+
+Output:
+
+```
+47 42d8004 in_progress null
+46 b5d282f completed success
+```
+
+</details>
+<details><summary>🔧 Check how the partial-failure message formats numbers</summary>
+
+```bash
+cd /home/user/sajeev/mail/app/src/main/java/com/sajeev/mail && grep -n "Stopped after" Imap.kt && grep -n "is Partial" Imap.kt | head
+```
+
+Output:
+
+```
+875:            e is Partial -> "Stopped after ${"%,d".format(e.done)} of ${"%,d".format(e.total)} emails. " +
+875:            e is Partial -> "Stopped after ${"%,d".format(e.done)} of ${"%,d".format(e.total)} emails. " +
+```
+
+</details>
+<details><summary>🔧 Look up the exact wording of the not-sent messages</summary>
+
+```bash
+grep -n "fun notSent" -A 30 Imap.kt | grep -n '"' | head -20
+```
+
+Output:
+
+```
+3:914-        // "552-5.2.3 Your message exceeded…" → "Your message exceeded…"
+4:915-        val said = chain.mapNotNull { it.message?.trim() }.firstOrNull { Regex("^\\d{3}[ -]").containsMatchIn(it) }
+5:916-            ?.replace(Regex("^\\d{3}[ -](\\d\\.\\d{1,3}\\.\\d{1,3}\\s+)?"), "")?.replace(Regex("\\s+"), " ")?.take(300)
+7:918-            said != null && Regex("(?i)size|too (big|large)|exceed.*(limit|size)").containsMatchIn(said) && refused.isEmpty() ->
+8:919-                "Not sent: the email is too big for $provider. Remove some attachments and try again."
+9:920-            said != null && Regex("(?i)quota|sending limit|rate limit|too many").containsMatchIn(said) && refused.isEmpty() ->
+10:921-                "Not sent: $provider's sending limit has been reached for now. Try again later."
+11:922-            refused.isNotEmpty() -> "Not sent. $provider refused ${if (refused.size == 1) "this address" else "these addresses"}: " +
+12:923-                refused.joinToString(", ") + ". Check ${if (refused.size == 1) "it" else "them"} and try again." +
+13:924-                (said?.let { "\n\nThe server said: \"$it\"" } ?: "")
+14:925-            said != null -> "Not sent. $provider said: \"$said\""
+15:926-            else -> "Not sent. $provider didn't accept the email. Try again."
+23:934-        val words = raw.replace(Regex("^\\S+\\s+(NO|BAD)\\s+", RegexOption.IGNORE_CASE), "").replace(Regex("\\[[A-Z-]+]\\s*"), "").trim()
+25:936-            Regex("(?i)bandwidth|throttl|too many (requests|commands)").containsMatchIn(raw) ->
+26:937-                "$provider is limiting how fast Mail can work right now. Wait a few minutes, then try again."
+27:938-            Regex("(?i)OVERQUOTA|quota exceeded|mailbox is full|over quota").containsMatchIn(raw) ->
+28:939-                "Your $provider mailbox is full. Delete some emails and empty Trash to make room, then try again."
+29:940-            Regex("(?i)too many (simultaneous )?connections").containsMatchIn(raw) ->
+30:941-                "Too many apps are connected to this $provider account at once. Close another mail app or wait a minute, then try again."
+31:942-            Regex("UNAVAILABLE|(?i)temporar|try again later").containsMatchIn(raw) -> "$provider had a temporary problem. Try again in a minute."
+```
+
 </details>
 
 ---
 
-[Part 1](details-01.md) · [Part 2](details-02.md) · [Part 3](details-03.md) · **Part 4**
+### Claude · 2026-12-10 03:35 UTC
+
+I reviewed how the whole app handles errors and fixed eight problems. The changes are pushed to GitHub, and the GitHub build of the code commit is still running.
+
+**Problems found**
+- **Adding an account could fail without a message.** If the phone wouldn't encrypt the password for storage, the screen went back and no account appeared.
+- **Raw technical text.** Some errors showed server or Java messages such as `A3 NO [OVERQUOTA] …` or `SendFailedException: Invalid Addresses`.
+- **No retry.** If the connection dropped partway, for example when moving from Wi-Fi to mobile data, the action failed straight away.
+- **Bulk actions could leave the list wrong.** If deleting 2,000 emails stopped halfway, the ones already deleted still showed.
+- **The saved mail copy on the phone could break things.** A failed save there made a successful action look failed. A very large one could crash Mail every time it started.
+- **Wrong kind of popup.** Some errors appeared as a short note that closes by itself instead of an error popup.
+- **Unclear sign-in error.** If the phone could no longer read a saved password, which can happen after a system update, Mail only said "Not signed in".
+- **No crash details.** If Mail crashed, there was nothing to look at afterwards.
+
+**What changed**
+- **Plain messages:** errors now say what happened and what to do. Examples:
+  - "Not sent: the email is too big for Gmail. Remove some attachments and try again."
+  - "Not sent. Gmail refused this address: …"
+  - "Your Gmail mailbox is full."
+  - Others cover the sending limit, no internet, a full phone and an email deleted on another device.
+  - Anything unexpected shows "Something went wrong. Try again." plus one short line of detail.
+- **Retry:** a dropped connection is retried once automatically.
+- **Bulk actions:** if one stops partway, the list is updated and the message says how far it got, for example "Stopped after 1,000 of 2,500 emails."
+- **Account save:** if saving a new account fails, Mail shows an error and leaves no half-made account. An unreadable password now takes you to sign in again.
+- **Saved mail copy:** it's read and written in small pieces, so big mailboxes fit in memory. A problem with it never makes an action fail, and a damaged copy starts fresh instead of crashing Mail.
+- **Reading an email:**
+  - An email that has been deleted elsewhere says so and leaves the list.
+  - "Show images" tells you when nothing could load.
+  - A failed save to Downloads no longer leaves an empty file.
+- **After a crash:** at the next start Mail shows "Mail closed unexpectedly" with a **Copy details** button. Email addresses are removed from the details. Paste them here and I can find the cause.
+
+**Tests**
+- 35 checks of the new error messages pass. They cover server refusals, sending failures, dropped connections and a full phone, among others.
+- The 95 account-setup checks still pass, and the app builds.
+- **Not tested:** the automatic retry, the saved mail copy and the screens themselves, because there's no Android emulator here. Two things worth trying on the phone:
+  - turn on airplane mode during a refresh;
+  - delete an email on another device, then open it on the phone.
+
+Say **Build** for a signed APK.
+
+
+---
+
+[Part 1](details-01.md) · [Part 2](details-02.md) · [Part 3](details-03.md) · **Part 4** · [Part 5](details-05.md)
