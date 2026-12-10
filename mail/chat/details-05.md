@@ -2553,6 +2553,435 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && for i in 1 2 3 4; do git push -q -u origin ccr-0ad41868-k71xph && break; sleep $((2**i)); done; git status -sb | head -1
 ```
 
+Output:
+
+```
+410 messages, 687 steps, 5 detail parts
+## ccr-0ad41868-k71xph...origin/ccr-0ad41868-k71xph
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-10 05:12 UTC
+
+Mail 1.52 is attached above. It's signed with the same key, so it installs over 1.49 and keeps your accounts. The GitHub build of the same code passed, and the chat log on GitHub is updated.
+
+**New since 1.49:**
+- **Settings** opens as a full screen, in sections, with the new **Check for new mail** option: Manual only, or every 5, 10, 15, 30 or 60 minutes.
+- **The "0 accounts" bug is fixed.** Settings should now say "Add another email account" for your one account.
+- **Battery:**
+  - the loading animation stops when Mail is in the background;
+  - the connection to the mail server closes a minute after you leave the app;
+  - checks that find nothing new no longer rewrite the saved mail.
+
+None of this could be run on a phone here, so please check it on yours. After a day of normal use, look at **Settings → Battery → Mail** on the phone. If the background figure is still high, send me the number.
+
+
+---
+
+### You · 2026-12-10 05:14 UTC
+
+Add background sync with new mail notifications
+
+<details><summary>🔧 Check mail fields, dependencies and manifest</summary>
+
+```bash
+cd /home/user/sajeev/mail/app && grep -n "data class Mail" -A6 src/main/java/com/sajeev/mail/*.kt; grep -n "compileSdk\|dependencies" -A6 build.gradle* | head -30; cat src/main/AndroidManifest.xml | head -20; grep -n "fun global\|fun remove(\|fun folders" src/main/java/com/sajeev/mail/Mailbox.kt; ls src/main/res/drawable | grep -i "mail\|notif"
+```
+
+Output:
+
+```
+src/main/java/com/sajeev/mail/Mailbox.kt:7:data class Mail(
+src/main/java/com/sajeev/mail/Mailbox.kt-8-    val uid: Long, val addr: String, val name: String, val subject: String, val date: Long,
+src/main/java/com/sajeev/mail/Mailbox.kt-9-    val seen: Boolean, val unsub: String, val oneClick: Boolean,
+src/main/java/com/sajeev/mail/Mailbox.kt-10-    /** Message-ID header: the same in every folder, so a lock follows the email (blank for old cache entries). */
+src/main/java/com/sajeev/mail/Mailbox.kt-11-    val msgId: String = "",
+src/main/java/com/sajeev/mail/Mailbox.kt-12-)
+src/main/java/com/sajeev/mail/Mailbox.kt-13-
+7:    compileSdk = 35
+8-    defaultConfig {
+9-        applicationId = "com.sajeev.mail"
+10-        minSdk = 26
+11-        targetSdk = 35
+12-        versionCode = 100 + (System.getenv("GITHUB_RUN_NUMBER") ?: "0").toInt()
+13-        versionName = "1." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")
+--
+40:dependencies {
+41-    // JavaMail for Android: IMAP (read / move / delete) and SMTP (mailto unsubscribe).
+42-    implementation("com.sun.mail:android-mail:1.6.7")
+43-    implementation("com.sun.mail:android-activation:1.6.7")
+44-    // Google sign-in (account picker + "Allow" screen) for Gmail access without a password.
+45-    implementation("com.google.android.gms:play-services-auth:21.3.0")
+46-    // Pull down to refresh.
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- To tell Wi-Fi from mobile data (images load by themselves only on Wi-Fi). -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Fingerprint / face check before opening, unlocking or deleting locked emails. -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+
+    <application
+        android:label="Mail"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
+        android:theme="@style/MailTheme"
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:usesCleartextTraffic="false">
+
+        <activity android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation"
+            android:name=".MainActivity" android:exported="true" android:launchMode="singleTop">
+26:    fun folders(c: Context) = if (Account.gmail(c)) FOLDERS else FOLDERS.filter { it.first != "all" }
+121:    @Synchronized fun remove(c: Context, key: String, uids: Collection<Long>) {
+196:    private fun global(c: Context) = c.getSharedPreferences("settings", Context.MODE_PRIVATE)
+ic_mail.xml
+```
+
+</details>
+
+---
+
+### Claude · 2026-12-10 05:15 UTC
+
+Adding background checking with new-mail notifications. It uses Android's built-in job scheduler, so no new library is needed.
+
+<details><summary>🔧 Wrote `/home/user/sajeev/mail/app/src/main/java/com/sajeev/mail/SyncJob.kt`</summary>
+
+```
+package com.sajeev.mail
+
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.job.JobInfo
+import android.app.job.JobParameters
+import android.app.job.JobScheduler
+import android.app.job.JobService
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+
+/**
+ * Checks the Inbox for new mail while Mail is closed, every so often (Settings → Check in the background), and
+ * shows a notification for new unread emails. Android's job scheduler runs it only when there's a network and
+ * spreads the runs out to save battery; it keeps going after a restart of the phone.
+ *
+ * Only the account in use is checked. Nothing runs while Mail is on the screen (it refreshes by itself then), and
+ * the work queues behind any mail work the app is doing, so the two never use the connection at once.
+ */
+class SyncJob : JobService() {
+    override fun onStartJob(params: JobParameters): Boolean {
+        val app = applicationContext
+        BaseActivity.worker.execute {
+            runCatching { check(app) }
+            if (!BaseActivity.onScreen()) Imap.disconnect()   // nothing left open in the background
+            jobFinished(params, false)
+        }
+        return true
+    }
+
+    override fun onStopJob(params: JobParameters): Boolean = true   // stopped early (network gone): try again later
+
+    companion object {
+        private const val JOB_ID = 4711
+        private const val CHANNEL = "new_mail"
+
+        /** Starts, changes or stops the background check to match the setting. Call after sign-in and on changes. */
+        fun schedule(c: Context) {
+            val js = c.getSystemService(JobScheduler::class.java) ?: return
+            val mins = Mailbox.backgroundMins(c)
+            if (mins == 0 || !Account.signedIn(c)) { js.cancel(JOB_ID); return }
+            val ms = mins * 60_000L
+            // Already scheduled the same way: leave it (rescheduling would restart the wait).
+            js.getPendingJob(JOB_ID)?.let { if (it.intervalMillis == ms) return }
+            val job = JobInfo.Builder(JOB_ID, ComponentName(c, SyncJob::class.java))
+                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                .setPeriodic(ms, ms / 3)
+                .setPersisted(true)
+                .build()
+            runCatching { js.schedule(job) }
+        }
+
+        /** Android 13+ asks before an app may show notifications. */
+        fun allowed(c: Context) = Build.VERSION.SDK_INT < 33 ||
+            c.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
+        private fun check(c: Context) {
+            if (BaseActivity.onScreen() || BaseActivity.switching || !Account.signedIn(c) || Mailbox.backgroundMins(c) == 0) return
+            val before = Mailbox.cache(c, "inbox")
+            if (before.mails.isEmpty()) return   // never loaded: it loads (without a pile of notifications) when you open Mail
+            val known = before.mails.keys.max()
+            Imap.sync(c, "inbox") { }
+            val fresh = Mailbox.cache(c, "inbox").mails.values.filter { it.uid > known && !it.seen }.sortedByDescending { it.date }
+            if (fresh.isNotEmpty()) notify(c, fresh)
+            Mailbox.onUpdated?.let { f -> BaseActivity.main.post { f("inbox") } }
+        }
+
+        private fun notify(c: Context, fresh: List<Mail>) {
+            if (!allowed(c)) return
+            val nm = c.getSystemService(NotificationManager::class.java) ?: return
+            nm.createNotificationChannel(NotificationChannel(CHANNEL, "New mail", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                description = "New emails in your Inbox"
+            })
+            val account = Account.email(c) ?: ""
+            val home = Intent(c, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            val b = Notification.Builder(c, CHANNEL)
+                .setSmallIcon(R.drawable.ic_mail)
+                .setColor(0xFF1A56DB.toInt())
+                .setAutoCancel(true)
+                .setCategory(Notification.CATEGORY_EMAIL)
+                .setSubText(account)
+                .setWhen(fresh.first().date).setShowWhen(true)
+                .setNumber(fresh.size)
+            if (fresh.size == 1) {
+                val m = fresh.first()
+                // Opens the email, with the list behind it for Back.
+                val read = Intent(c, ReadActivity::class.java).putExtra("folder", "inbox").putExtra("uid", m.uid)
+                b.setContentTitle(m.name.ifBlank { m.addr })
+                    .setContentText(m.subject.ifBlank { "(no subject)" })
+                    .setContentIntent(PendingIntent.getActivities(c, 1, arrayOf(home, read), flags))
+            } else {
+                val style = Notification.InboxStyle()
+                fresh.take(6).forEach { style.addLine("${it.name.ifBlank { it.addr }}: ${it.subject.ifBlank { "(no subject)" }}") }
+                if (fresh.size > 6) style.setSummaryText("+${fresh.size - 6} more")
+                b.setContentTitle("${"%,d".format(fresh.size)} new emails")
+                    .setContentText(fresh.take(3).joinToString(", ") { it.name.ifBlank { it.addr } })
+                    .setStyle(style)
+                    .setContentIntent(PendingIntent.getActivity(c, 0, home, flags))
+            }
+            runCatching { nm.notify(Accounts.active(c).ifEmpty { "first" }, 1, b.build()) }
+        }
+
+        /** Mail is open: the notifications have done their job. */
+        fun clear(c: Context) {
+            runCatching { c.getSystemService(NotificationManager::class.java)?.cancel(Accounts.active(c).ifEmpty { "first" }, 1) }
+        }
+    }
+}
+```
+
+</details>
+<details><summary>🔧 Wire up the background check, settings row, permission and manifest; compile</summary>
+
+```bash
+cd /home/user/sajeev/mail/app/src/main && python3 - <<'EOF'
+p='java/com/sajeev/mail/SyncJob.kt'; s=open(p).read()
+old="""            val known = before.mails.keys.max()
+            Imap.sync(c, "inbox") { }
+            val fresh = Mailbox.cache(c, "inbox").mails.values.filter { it.uid > known && !it.seen }.sortedByDescending { it.date }
+            if (fresh.isNotEmpty()) notify(c, fresh)"""
+new="""            val known = before.mails.keys.max()
+            Imap.sync(c, "inbox") { }
+            val now = Mailbox.cache(c, "inbox").mails.values
+            // Only when something arrived since the last check; the notification then lists every unread email
+            // that came in since you last had Mail open, so an earlier one isn't dropped by a later check.
+            if (now.none { it.uid > known }) return
+            val since = seenUpTo(c) ?: known
+            val fresh = now.filter { it.uid > since && !it.seen }.sortedByDescending { it.date }
+            if (fresh.isNotEmpty()) notify(c, fresh)"""
+assert old in s; s=s.replace(old,new)
+old="""        /** Mail is open: the notifications have done their job. */
+        fun clear(c: Context) {
+            runCatching { c.getSystemService(NotificationManager::class.java)?.cancel(Accounts.active(c).ifEmpty { "first" }, 1) }
+        }"""
+new="""        private fun prefs(c: Context) = c.getSharedPreferences("sync", Context.MODE_PRIVATE)
+        private fun seenUpTo(c: Context): Long? = prefs(c).getLong("seen" + Accounts.sfx(c), -1).takeIf { it >= 0 }
+
+        /** Mail is open on the list: the notification has done its job, and what's there now counts as seen. */
+        fun clear(c: Context) {
+            runCatching { c.getSystemService(NotificationManager::class.java)?.cancel(Accounts.active(c).ifEmpty { "first" }, 1) }
+            Mailbox.cache(c, "inbox").mails.keys.maxOrNull()?.let { prefs(c).edit().putLong("seen" + Accounts.sfx(c), it).apply() }
+        }"""
+assert old in s; s=s.replace(old,new)
+open(p,'w').write(s)
+
+p='java/com/sajeev/mail/Mailbox.kt'; s=open(p).read()
+s=s.replace("""    fun scanLimit(c: Context)""",'''    /** Minutes between checks for new mail while Mail is closed (with a notification); 0 = off. */
+    fun backgroundMins(c: Context) = global(c).getInt("background", 30)
+    fun setBackgroundMins(c: Context, m: Int) { global(c).edit().putInt("background", m).apply() }
+    val BACKGROUND_OPTIONS = intArrayOf(0, 15, 30, 60, 120)
+    fun backgroundLabel(m: Int) = when (m) { 0 -> "Off"; 60 -> "Every hour"; 120 -> "Every 2 hours"; else -> "Every $m minutes" }
+
+    fun scanLimit(c: Context)''',1)
+open(p,'w').write(s)
+
+p='java/com/sajeev/mail/Ui.kt'; s=open(p).read()
+old="""        private var visible = 0"""
+assert old in s
+s=s.replace(old,"""        @Volatile private var visible = 0
+        /** Some Mail screen is showing. */
+        fun onScreen() = visible > 0""")
+open(p,'w').write(s)
+
+p='AndroidManifest.xml'; s=open(p).read()
+s=s.replace("""    <uses-permission android:name="android.permission.USE_BIOMETRIC" />""","""    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- New mail notifications (Android 13+ asks first), and keeping the background check after a restart. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />""")
+s=s.replace("""        <activity android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation"
+            android:name=".SettingsActivity\"""","""        <service android:name=".SyncJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="false" />
+        <activity android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation"
+            android:name=".SettingsActivity\"""")
+assert ".SyncJob" in s
+open(p,'w').write(s)
+
+p='java/com/sajeev/mail/MainActivity.kt'; s=open(p).read()
+old="""        if (!::list.isInitialized) return
+        placeFab()"""
+new="""        if (!::list.isInitialized) return
+        // Background check: running as set, its notification cleared, and (once) Android's permission asked for.
+        SyncJob.clear(this); SyncJob.schedule(this); askNotifications(once = true)
+        placeFab()"""
+assert old in s; s=s.replace(old,new)
+open(p,'w').write(s)
+
+# BaseActivity: permission request helper
+p='java/com/sajeev/mail/Ui.kt'; s=open(p).read()
+old="""    override fun onPause() { super.onPause(); Hand.save(this) }"""
+s=s.replace(old,"""    /**
+     * Asks Android (13 and later) to allow new-mail notifications, if the background check is on. [once]: only the
+     * first time (on opening Mail); from Settings it asks again, or points to Android's settings if refused for good.
+     */
+    fun askNotifications(once: Boolean) {
+        if (SyncJob.allowed(this) || Mailbox.backgroundMins(this) == 0 || Build.VERSION.SDK_INT < 33) return
+        val p = getSharedPreferences("sync", MODE_PRIVATE)
+        if (once && p.getBoolean("asked", false)) return
+        if (!once && p.getBoolean("asked", false) && !shouldShowRequestPermissionRationale(android.Manifest.permission.POST_NOTIFICATIONS)) {
+            popup(R.drawable.ic_info, "Notifications are off", "Android is set not to show Mail's notifications. Turn them on in Android's settings to hear about new mail.")
+                .secondary("Not now").primary("Open settings") {
+                    runCatching { startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName)) }
+                }.show()
+            return
+        }
+        p.edit().putBoolean("asked", true).apply()
+        requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 77)
+    }
+
+"""+old)
+open(p,'w').write(s)
+
+p='java/com/sajeev/mail/SettingsActivity.kt'; s=open(p).read()
+old="""            row(R.drawable.ic_list, "Emails to scan per folder\""""
+new="""            row(R.drawable.ic_mail, "Check in the background", Mailbox.backgroundMins(this@SettingsActivity).let { m ->
+                when {
+                    m == 0 -> "Off · no new mail notifications"
+                    !SyncJob.allowed(this@SettingsActivity) -> "${Mailbox.backgroundLabel(m)} · notifications are off in Android"
+                    else -> "${Mailbox.backgroundLabel(m)} · notifies you of new mail"
+                }
+            }) { pickBackground() }
+            row(R.drawable.ic_list, "Emails to scan per folder\""""
+assert old in s; s=s.replace(old,new)
+old="""    private fun pickScan() {"""
+new="""    private fun pickBackground() {
+        val cur = Mailbox.backgroundMins(this)
+        val p = popup(R.drawable.ic_mail, "Check in the background",
+            "While Mail is closed, it checks your Inbox and shows a notification for new emails. Android may run it a little later than set, to save battery.")
+        for (m in Mailbox.BACKGROUND_OPTIONS) p.item(Mailbox.backgroundLabel(m), sub = when (m) {
+            0 -> "No checks or notifications while Mail is closed"
+            15 -> "Quickest notifications; uses the most battery"
+            30 -> "Recommended"
+            120 -> "Least battery"
+            else -> null
+        }, checked = m == cur) {
+            Mailbox.setBackgroundMins(this, m); SyncJob.schedule(this); build()
+            if (m > 0) askNotifications(once = false)
+        }
+        p.secondary("Cancel").show()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        build()
+    }
+
+    private fun pickScan() {"""
+assert old in s; s=s.replace(old,new)
+open(p,'w').write(s)
+EOF
+grep -n "^import android.os.Build" java/com/sajeev/mail/Ui.kt; cd /home/user/sajeev/mail && timeout 580 gradle :app:assembleRelease -q --console=plain -Pkotlin.compiler.execution.strategy=in-process 2>&1 | grep -vE "JAVA_TOOL_OPTIONS|_JAVA_OPTIONS"; echo "build exit: ${PIPESTATUS[0]}"
+```
+
+Output:
+
+```
+8:import android.os.Build
+build exit: 0
+```
+
+</details>
+<details><summary>🔧 Hide locked emails' subjects and lock-screen details; compile</summary>
+
+```bash
+cd /home/user/sajeev/mail/app/src/main/java/com/sajeev/mail && python3 - <<'EOF'
+p='SyncJob.kt'; s=open(p).read()
+old="""            val account = Account.email(c) ?: \"\""""
+new="""            val account = Account.email(c) ?: ""
+            // Locked emails and senders: their subject stays hidden (it would show on the lock screen).
+            val locked = Mailbox.locked(c); val lockedSenders = Mailbox.lockedSenders(c)
+            fun subject(m: Mail) = if (m.msgId in locked || Mailbox.isSenderLocked(lockedSenders, m.addr)) "🔒 Locked email"
+                else m.subject.ifBlank { "(no subject)" }"""
+assert old in s; s=s.replace(old,new)
+s=s.replace(""".setContentText(m.subject.ifBlank { "(no subject)" })""",""".setContentText(subject(m))""")
+s=s.replace("""style.addLine("${it.name.ifBlank { it.addr }}: ${it.subject.ifBlank { "(no subject)" }}")""","""style.addLine("${it.name.ifBlank { it.addr }}: ${subject(it)}")""")
+old="""            runCatching { nm.notify("""
+new="""            // On a locked phone screen: just how many, no names or subjects.
+            b.setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(Notification.Builder(c, CHANNEL)
+                .setSmallIcon(R.drawable.ic_mail).setColor(0xFF1A56DB.toInt())
+                .setContentTitle("Mail").setContentText(if (fresh.size == 1) "1 new email" else "${"%,d".format(fresh.size)} new emails").build())
+            runCatching { nm.notify("""
+assert old in s; s=s.replace(old,new)
+open(p,'w').write(s)
+EOF
+grep -c "subject(" SyncJob.kt; cd /home/user/sajeev/mail && timeout 580 gradle :app:assembleRelease -q --console=plain -Pkotlin.compiler.execution.strategy=in-process 2>&1 | grep -vE "JAVA_TOOL_OPTIONS|_JAVA_OPTIONS"; echo "build exit: ${PIPESTATUS[0]}"
+```
+
+Output:
+
+```
+3
+build exit: 0
+```
+
+</details>
+<details><summary>🔧 Commit, update the chat log and push</summary>
+
+```bash
+cd /home/user/sajeev && git add mail/app/src && git commit -q -m "Mail: check for new mail in the background, with notifications
+
+- While Mail is closed, Android's job scheduler runs a check of the
+  Inbox every 30 minutes (Settings → Check in the background: Off, 15,
+  30, 60 or 120 minutes), only with a network, and again after a
+  restart of the phone.
+- New unread emails show a notification: one email opens it (Back goes
+  to the list); several are listed, and tapping opens Mail. The
+  notification keeps every email that came in since Mail was last
+  open, and goes away when you open Mail.
+- Privacy: on a locked phone screen it only says how many new emails.
+  Locked emails and senders never show their subject.
+- Android 13 and later: Mail asks once for permission to notify, and
+  Settings shows when notifications are turned off, with a way there.
+- Only the account in use is checked. Nothing runs while Mail is on
+  screen, the check waits for any mail work in progress, and the
+  connection is closed afterwards.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && python3 /tmp/claude-0/s/835631861002/scratchpad/tools/chat2md.py /root/.claude/projects/-home-user-sajeev/f9980611-3be7-5afc-bf66-a85d6ba6f286.jsonl mail/CHAT.md && ! grep -rqF -f /tmp/claude-0/s/835631861002/scratchpad/tools/secrets.nonempty mail/CHAT.md mail/chat && ! grep -rqiE "[a-z0-9._%+-]+@gmail\.com" mail/CHAT.md mail/chat && git add mail/CHAT.md mail/chat && git commit -q -m "Mail: update chat log (background sync)
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01REpkGousJH4VTv6Yd6b8C8" && for i in 1 2 3 4; do git push -q -u origin ccr-0ad41868-k71xph && break; sleep $((2**i)); done; git status -sb | head -1
+```
+
 </details>
 
 ---

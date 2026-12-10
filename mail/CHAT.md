@@ -3978,3 +3978,31 @@ Build
 ### Claude · 2026-12-10 05:11 UTC
 
 Building version 1.52 now.
+
+---
+
+### Claude · 2026-12-10 05:12 UTC
+
+Mail 1.52 is attached above. It's signed with the same key, so it installs over 1.49 and keeps your accounts. The GitHub build of the same code passed, and the chat log on GitHub is updated.
+
+**New since 1.49:**
+- **Settings** opens as a full screen, in sections, with the new **Check for new mail** option: Manual only, or every 5, 10, 15, 30 or 60 minutes.
+- **The "0 accounts" bug is fixed.** Settings should now say "Add another email account" for your one account.
+- **Battery:**
+  - the loading animation stops when Mail is in the background;
+  - the connection to the mail server closes a minute after you leave the app;
+  - checks that find nothing new no longer rewrite the saved mail.
+
+None of this could be run on a phone here, so please check it on yours. After a day of normal use, look at **Settings → Battery → Mail** on the phone. If the background figure is still high, send me the number.
+
+---
+
+### You · 2026-12-10 05:14 UTC
+
+Add background sync with new mail notifications
+
+---
+
+### Claude · 2026-12-10 05:15 UTC
+
+Adding background checking with new-mail notifications. It uses Android's built-in job scheduler, so no new library is needed.
