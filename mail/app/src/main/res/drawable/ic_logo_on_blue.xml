@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The logo for the blue top bar (light theme): the front envelope is white with a blue fold, so it
+     stands out on blue without a tile behind it. Otherwise the same as ic_logo. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="64dp" android:height="64dp"
+    android:viewportWidth="68" android:viewportHeight="68">
+    <group android:translateX="-20" android:translateY="-21">
+        <group android:rotation="-10" android:pivotX="54" android:pivotY="54">
+                <path android:fillColor="#FFF59E0B" android:pathData="M33,30h36a7,7 0 0 1 7,7v20a7,7 0 0 1 -7,7h-36a7,7 0 0 1 -7,-7v-20a7,7 0 0 1 7,-7z" />
+            </group>
+            <group android:rotation="6" android:pivotX="54" android:pivotY="54">
+                <path android:fillColor="#FF10B981" android:pathData="M37,38h36a7,7 0 0 1 7,7v20a7,7 0 0 1 -7,7h-36a7,7 0 0 1 -7,-7v-20a7,7 0 0 1 7,-7z" />
+            </group>
+            <path android:fillColor="#FFFFFFFF" android:pathData="M36,46h38a7,7 0 0 1 7,7v22a7,7 0 0 1 -7,7h-38a7,7 0 0 1 -7,-7v-22a7,7 0 0 1 7,-7z" />
+            <path android:strokeColor="#FF1A56DB" android:strokeWidth="4" android:strokeLineJoin="round" android:strokeLineCap="round"
+                android:pathData="M31,50L55,66L79,50" />
+    </group>
+</vector>

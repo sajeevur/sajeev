@@ -9,13 +9,24 @@ android {
         applicationId = "com.sajeev.firewall"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 100 + (System.getenv("GITHUB_RUN_NUMBER") ?: "0").toInt()
+        versionName = "3." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")
+    }
+    // Fixed key (from GitHub secrets) so every CI build updates the previous install in place.
+    val ks = file("release.keystore")
+    val ksPass = System.getenv("SIGNING_PASSWORD")
+    signingConfigs {
+        create("fixed") {
+            storeFile = ks
+            storePassword = ksPass
+            keyAlias = "firewall"
+            keyPassword = ksPass
+        }
     }
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (ks.exists() && ksPass != null) "fixed" else "debug")
         }
     }
     compileOptions {

@@ -1,7 +1,10 @@
 name: Build APK
 on:
   push:
+    paths-ignore: ['chess/**', 'launcher/**', 'leo-rides/**', 'mail/**', '.github/workflows/launcher.yml', '.github/workflows/chess.yml', '.github/workflows/leo-rides.yml', '.github/workflows/mail.yml']
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -11,8 +14,30 @@ jobs:
         with: { distribution: temurin, java-version: '17' }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.10.2' }
+      - name: Download IP-to-country database (DB-IP Lite, CC BY 4.0)
+        continue-on-error: true
+        run: |
+          for m in $(date +%Y-%m) $(date -d '-1 month' +%Y-%m); do
+            curl -fsSL -o dbip.csv.gz "https://download.db-ip.com/free/dbip-country-lite-$m.csv.gz" && break
+          done
+          mkdir -p app/src/main/assets
+          python3 scripts/build_geoip.py dbip.csv.gz app/src/main/assets/geoip.bin
+          ls -la app/src/main/assets
+      - name: Restore signing key
+        env: { SIGNING_KEYSTORE: '${{ secrets.SIGNING_KEYSTORE }}' }
+        run: |
+          if [ -n "$SIGNING_KEYSTORE" ]; then echo "$SIGNING_KEYSTORE" | base64 -d > app/release.keystore
+          else echo "::warning::SIGNING_KEYSTORE secret not set; using a throwaway key (updates won't install over old builds)"; fi
       - run: gradle :app:assembleRelease
+        env: { SIGNING_PASSWORD: '${{ secrets.SIGNING_PASSWORD }}' }
+      - run: |
+          cp app/build/outputs/apk/release/*.apk Firewall.apk
       - uses: actions/upload-artifact@v4
+        with: { name: firewall-apk, path: Firewall.apk }
+      - name: Publish release (direct download link)
+        uses: softprops/action-gh-release@v2
         with:
-          name: firewall-apk
-          path: app/build/outputs/apk/release/*.apk
+          tag_name: latest
+          name: Firewall (latest build)
+          make_latest: true
+          files: Firewall.apk

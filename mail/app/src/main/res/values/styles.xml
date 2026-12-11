@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Short slide-and-fade between screens. -->
+    <style name="MailAnim" parent="@android:style/Animation.Activity">
+        <item name="android:activityOpenEnterAnimation">@anim/open_in</item>
+        <item name="android:activityOpenExitAnimation">@anim/open_out</item>
+        <item name="android:activityCloseEnterAnimation">@anim/close_in</item>
+        <item name="android:activityCloseExitAnimation">@anim/close_out</item>
+    </style>
+    <style name="MailTheme" parent="@android:style/Theme.DeviceDefault.DayNight">
+        <item name="android:windowAnimationStyle">@style/MailAnim</item>
+    </style>
+</resources>
