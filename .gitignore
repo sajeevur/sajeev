@@ -3,3 +3,4 @@ app/release.keystore
 local.properties
 .gradle/
 build/
+launcher/release.keystore

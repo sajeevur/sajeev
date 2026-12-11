@@ -1,6 +1,6 @@
 plugins {
-    id("com.android.application")
-    id("org.jetbrains.kotlin.android")
+    id("com.android.application") version "8.7.3"
+    id("org.jetbrains.kotlin.android") version "2.0.21"
 }
 android {
     namespace = "com.sajeev.launcher"
@@ -13,7 +13,7 @@ android {
         versionName = "1." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")
     }
     // Same fixed key as Firewall (from GitHub secrets) so each CI build updates the previous install.
-    val ks = rootProject.file("app/release.keystore")
+    val ks = file("release.keystore")
     val ksPass = System.getenv("SIGNING_PASSWORD")
     signingConfigs {
         create("fixed") {
@@ -40,7 +40,7 @@ android {
         unitTests.isIncludeAndroidResources = true
         unitTests.all {
             it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2/")
-            it.systemProperty("iconsOut", rootProject.file("launcher/build/icon-test").absolutePath)
+            it.systemProperty("iconsOut", file("build/icon-test").absolutePath)
         }
     }
 }

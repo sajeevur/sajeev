@@ -8,7 +8,7 @@ A simple per-app firewall for Android (tested target: Motorola Edge 70 Fusion, A
 - Restarts after reboot; supports Android's **Always-on VPN**.
 
 ## Get the APK
-Every push runs GitHub Actions → open the **Actions** tab → latest "Build APK" run → download `firewall-apk`.
+Every push runs GitHub Actions → open the **Actions** tab → latest "Build Launcher APK" run → download `firewall-apk`.
 Unzip, copy the `.apk` to the phone, open it and allow "Install unknown apps".
 
 ## Use
@@ -27,7 +27,7 @@ Country flags use offline IP geolocation by [DB-IP](https://db-ip.com) (CC BY 4.
 
 # Launcher
 
-A fast, private home screen (same repo, `launcher/` module). Built for the Motorola Edge 70 Fusion; works on any Android 12+ phone.
+A fast, private home screen (same repo, separate `launcher/` project). Built for the Motorola Edge 70 Fusion; works on any Android 12+ phone.
 No ads, no tracking, **no internet permission**, about 350 KB.
 
 **Look & feel**
@@ -55,7 +55,7 @@ No ads, no tracking, **no internet permission**, about 350 KB.
 - Uses your phone's fingerprint/PIN. If the phone has no screen lock, you set a Launcher PIN instead.
 
 ## Install
-1. Actions tab → latest "Build APK" run → download `launcher-apk` (or the **Launcher (latest build)** release → `Launcher.apk`).
+1. Actions tab → latest "Build Launcher APK" run → download `launcher-apk` (or the **Launcher (latest build)** release → `Launcher.apk`).
 2. Open the APK on the phone and allow "Install unknown apps".
 3. Press Home → choose **Launcher** → **Always**, or Android Settings → Apps → Default apps → Home app → **Launcher**. The launcher has no app-drawer icon; open its settings from a home-screen long-press, the gear in the drawer, or the gear next to Launcher in Default apps → Home app.
 4. Optional (for app lock everywhere, double-tap lock and swipe-down): Settings → Accessibility → Launcher → On.
