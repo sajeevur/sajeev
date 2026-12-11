@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg">#FF0E0F13</color>
+    <string name="a11y_desc">Lets Launcher lock the screen when you double-tap the home screen, open the notification shade, and ask for your fingerprint or PIN when a locked app is opened from anywhere (recents, notifications, links). It only reads which app is in front. Nothing is stored or sent.</string>
+</resources>
