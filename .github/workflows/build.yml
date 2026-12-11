@@ -1,7 +1,7 @@
 name: Build APK
 on:
   push:
-    paths-ignore: ['leo-rides/**', '.github/workflows/leo-rides.yml']
+    paths-ignore: ['chess/**', 'leo-rides/**', 'mail/**', '.github/workflows/chess.yml', '.github/workflows/leo-rides.yml', '.github/workflows/mail.yml']
   workflow_dispatch:
 permissions:
   contents: write
