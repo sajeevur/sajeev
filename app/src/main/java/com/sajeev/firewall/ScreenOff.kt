@@ -33,7 +33,20 @@ object ScreenOff {
     fun active(c: Context) = p(c).getBoolean("screenoff_active", false)
     private fun startedByUs(c: Context) = p(c).getBoolean("screenoff_started", false)
     private fun set(c: Context, active: Boolean, started: Boolean) =
-        p(c).edit().putBoolean("screenoff_active", active).putBoolean("screenoff_started", started).commit()
+        p(c).edit().putBoolean("screenoff_active", active).putBoolean("screenoff_started", started)
+            .putInt("screenoff_boot", bootCount(c)).commit()
+
+    /** Android's boot counter; changes on every reboot (-1 if unavailable). */
+    private fun bootCount(c: Context) = try {
+        android.provider.Settings.Global.getInt(c.contentResolver, android.provider.Settings.Global.BOOT_COUNT, -1)
+    } catch (_: Exception) { -1 }
+
+    /** After a reboot, drop a cut left over from before it. A cut from the current boot is kept. */
+    fun clearAfterReboot(c: Context) {
+        if (!active(c)) return
+        val then = p(c).getInt("screenoff_boot", -1); val now = bootCount(c)
+        if (then == -1 || now == -1 || then != now) onScreenOn(c)
+    }
 
     /** Start or stop the watcher service to match the setting. */
     fun sync(c: Context) {
@@ -50,8 +63,7 @@ object ScreenOff {
 
     fun onScreenOff(c: Context) {
         val m = minutes(c); if (m <= 0) return
-        c.getSystemService(AlarmManager::class.java).setAndAllowWhileIdle(
-            AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + m * 60_000L, alarm(c))
+        Alarms.set(c, AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + m * 60_000L, alarm(c))
     }
 
     /** Timer finished: cut internet if the screen is still off and hotspot is off. */
@@ -119,7 +131,7 @@ class ScreenWatch : Service() {
             .setSmallIcon(R.drawable.ic_launcher_monochrome)
             .setContentTitle("Screen-off internet cut is on")
             .setContentText("Internet is blocked ${ScreenOff.minutes(this)} min after the screen turns off")
-            .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
+            .setContentIntent(PendingIntent.getActivity(this, 70, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
             .build()
         if (Build.VERSION.SDK_INT >= 34) startForeground(7, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         else startForeground(7, n)

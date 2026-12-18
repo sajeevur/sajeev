@@ -76,7 +76,8 @@ object ActivityLog {
         val ctx = appCtx ?: return
         val copy = snapshot()
         Thread {
-            try {
+            // clear() and the delayed save can run at once; two writers on one .tmp file would corrupt it.
+            synchronized(fileLock) { try {
                 val tmp = java.io.File(ctx.filesDir, "$FILE.tmp")
                 tmp.bufferedWriter().use { w ->
                     copy.forEach { e ->
@@ -84,9 +85,10 @@ object ActivityLog {
                     }
                 }
                 tmp.renameTo(java.io.File(ctx.filesDir, FILE))
-            } catch (_: Exception) { }
+            } catch (_: Exception) { } }
         }.start()
     }
+    private val fileLock = Any()
     private var total = 0
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var pending = false
@@ -113,6 +115,9 @@ object ActivityLog {
                 queueSave(); return
             }
             lastSeen[key] = now
+            // Only the last 10 s matter for folding retries; without pruning this map grows for
+            // as long as the process lives (one entry per app × host × port ever seen).
+            if (lastSeen.size > 2000) lastSeen.values.removeAll { it <= now - 10_000 }
         }
         val pm = ctx.packageManager
         val pkg = if (uid >= 0) pm.getPackagesForUid(uid)?.firstOrNull() else null

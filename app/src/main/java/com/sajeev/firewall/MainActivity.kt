@@ -365,7 +365,14 @@ class MainActivity : Activity() {
         if (authInProgress) return
         val needLock = Security.lockEnabled(this) && Security.deviceSecure(this) &&
             (!unlocked || System.currentTimeMillis() - leftAt > 30_000)
+        applyRecentsPrivacy()
         if (!needLock) { rootView.visibility = View.VISIBLE; return }
+        if (unlocked) {
+            // Re-locking after the user left: dialogs (Settings, Allow app…, Restore…) are separate
+            // windows that hiding rootView doesn't cover, so they would stay usable without unlocking.
+            // Recreating the activity closes them; the new instance then asks to unlock.
+            unlocked = false; rootView.visibility = View.INVISIBLE; recreate(); return
+        }
         unlocked = false
         rootView.visibility = View.INVISIBLE
         authInProgress = true
@@ -377,6 +384,12 @@ class MainActivity : Activity() {
     override fun onStop() {
         super.onStop()
         if (unlocked && !authInProgress) leftAt = System.currentTimeMillis()
+    }
+
+    /** With app lock on, keep the app's contents (rules, blocked activity) out of the Recents preview. */
+    private fun applyRecentsPrivacy() {
+        if (Build.VERSION.SDK_INT >= 33)
+            setRecentsScreenshotEnabled(!(Security.lockEnabled(this) && Security.deviceSecure(this)))
     }
 
     // ---------- schedules ----------
@@ -533,6 +546,16 @@ class MainActivity : Activity() {
         box.addView(text("Block apps at set times: ${if (schedCount == 0) "none yet" else "$schedCount schedule(s)"} ›", 14f, cAccent, true).apply {
             setPadding(0, px(8), 0, px(4)); setOnClickListener { schedulesDialog() }
         })
+        if (Build.VERSION.SDK_INT >= 31 &&
+            !getSystemService(android.app.AlarmManager::class.java).canScheduleExactAlarms()) {
+            box.addView(text("Allow \"Alarms & reminders\" so schedules and timed allows switch on time ›", 13.5f, cAccent, true).apply {
+                setPadding(0, px(6), 0, px(4))
+                setOnClickListener {
+                    try { startActivity(Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                        android.net.Uri.parse("package:$packageName"))) } catch (_: Exception) { }
+                }
+            })
+        }
         // Battery optimisation
         card("Battery")
         box.addView(text(if (Extras.batteryFree(this)) "Battery: Unrestricted ✓" else "Battery: Optimised — tap to set Unrestricted ›",
@@ -645,9 +668,9 @@ class MainActivity : Activity() {
         dlgRef[0] = dlg
 
         lockSw.setOnCheckedChangeListener { sw, on ->
-            if (on) { Security.setLockEnabled(this, true); return@setOnCheckedChangeListener }
+            if (on) { Security.setLockEnabled(this, true); applyRecentsPrivacy(); return@setOnCheckedChangeListener }
             Security.authenticate(this, "Turn off app lock",
-                onOk = { Security.setLockEnabled(this, false) },
+                onOk = { Security.setLockEnabled(this, false); applyRecentsPrivacy() },
                 onFail = { sw.isChecked = true })
         }
         adminSw.setOnCheckedChangeListener { sw, on ->

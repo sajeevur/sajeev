@@ -51,7 +51,7 @@ object Extras {
         val am = c.getSystemService(AlarmManager::class.java)
         val next = tempMap(c).values.filter { it > System.currentTimeMillis() }.minOrNull()
         if (next == null) am.cancel(tempAlarm(c))
-        else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next + 1000, tempAlarm(c))
+        else Alarms.set(c, AlarmManager.RTC_WAKEUP, next + 1000, tempAlarm(c))
     }
 
     // ---- block when screen is off ----
@@ -69,6 +69,23 @@ object Extras {
     @android.annotation.SuppressLint("BatteryLife")
     fun batteryIntent(c: Context): Intent =
         Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + c.packageName))
+}
+
+/**
+ * Alarms that change what is blocked must fire on time: an inexact alarm can be deferred by
+ * many minutes while the phone is idle, leaving a schedule unapplied or a temporary allow running on.
+ * Exact alarms need no permission before Android 12; from 12 on they need "Alarms & reminders".
+ */
+object Alarms {
+    fun set(c: Context, type: Int, at: Long, pi: PendingIntent) {
+        val am = c.getSystemService(AlarmManager::class.java)
+        val exact = android.os.Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()
+        try {
+            if (exact) am.setExactAndAllowWhileIdle(type, at, pi) else am.setAndAllowWhileIdle(type, at, pi)
+        } catch (_: SecurityException) {
+            am.setAndAllowWhileIdle(type, at, pi)
+        }
+    }
 }
 
 class TempAllowAlarm : BroadcastReceiver() {
