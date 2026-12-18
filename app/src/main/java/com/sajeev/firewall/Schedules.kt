@@ -83,7 +83,7 @@ object Schedules {
             }.timeInMillis
             if (t > now + 1000 && t < next) next = t
         }
-        if (next != Long.MAX_VALUE) am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, alarm(c))
+        if (next != Long.MAX_VALUE) Alarms.set(c, AlarmManager.RTC_WAKEUP, next, alarm(c))
     }
 }
 

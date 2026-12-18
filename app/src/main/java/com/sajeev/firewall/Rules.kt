@@ -39,6 +39,15 @@ object Rules {
         p(c).edit().putStringSet("allow_ips", s).apply()
     }
 
+    /** True only for a literal IPv4/IPv6 address (never a hostname, which would need a DNS lookup). */
+    fun isIpLiteral(s: String): Boolean {
+        if (s.isEmpty() || s.length > 45) return false
+        val v4 = Regex("""^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$""")
+        if (v4.matches(s)) return true
+        return s.contains(':') && s.all { it.isDigit() || it in 'a'..'f' || it in 'A'..'F' || it == ':' || it == '.' } &&
+            try { java.net.InetAddress.getByName(s) is java.net.Inet6Address } catch (_: Exception) { false }
+    }
+
     fun isAllowed(c: Context, wifi: Boolean, pkg: String) =
         (pkg in listed(c, wifi)) == strict(c)
 

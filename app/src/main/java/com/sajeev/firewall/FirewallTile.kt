@@ -13,17 +13,27 @@ class FirewallTile : TileService() {
 
     override fun onClick() {
         if (Rules.isEnabled(this)) {
-            Rules.setEnabled(this, false); FirewallService.stop(this)
+            // With app lock on, turning the firewall OFF must go through the lock: open the app
+            // (Android asks to unlock the phone first; the app then asks for its own lock).
+            if (Security.lockEnabled(this) && Security.deviceSecure(this)) { openApp(); return }
+            if (isLocked) { unlockAndRun { turnOff() }; return }
+            turnOff()
         } else if (VpnService.prepare(this) == null) {
             Rules.setEnabled(this, true); FirewallService.start(this)
         } else {
             // VPN permission not granted yet: open the app so the user can accept it.
-            val i = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            if (Build.VERSION.SDK_INT >= 34)
-                startActivityAndCollapse(PendingIntent.getActivity(this, 0, i, PendingIntent.FLAG_IMMUTABLE))
-            else @Suppress("DEPRECATION") startActivityAndCollapse(i)
+            openApp()
         }
         refresh()
+    }
+
+    private fun turnOff() { Rules.setEnabled(this, false); FirewallService.stop(this); refresh() }
+
+    private fun openApp() {
+        val i = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (Build.VERSION.SDK_INT >= 34)
+            startActivityAndCollapse(PendingIntent.getActivity(this, 71, i, PendingIntent.FLAG_IMMUTABLE))
+        else @Suppress("DEPRECATION") startActivityAndCollapse(i)
     }
 
     private fun refresh() {
