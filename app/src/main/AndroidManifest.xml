@@ -50,6 +50,10 @@
                 android:value="Briefly shown while the on-device firewall VPN starts at boot, until Android binds the VPN" />
         </service>
 
+        <service android:name=".Guard" android:exported="false" />
+        <service android:name=".GuardJob" android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
         <receiver android:name=".AdminReceiver"
             android:exported="true"
             android:permission="android.permission.BIND_DEVICE_ADMIN">

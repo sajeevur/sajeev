@@ -10,11 +10,16 @@ import android.net.NetworkRequest
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import android.util.Log
 import java.io.FileInputStream
-import java.io.FileOutputStream
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * No-root firewall. Blocked apps are routed into a local VPN tunnel whose
@@ -23,58 +28,62 @@ import java.net.InetSocketAddress
  */
 class FirewallService : VpnService() {
 
-    private var tun: ParcelFileDescriptor? = null
+    @Volatile private var tun: ParcelFileDescriptor? = null
+    @Volatile private var upAt = 0L
+    @Volatile private var closed = false
     private var drainThread: Thread? = null
-    private var onWifi: Boolean? = null
     private lateinit var cm: ConnectivityManager
 
-    // Watch only real (non-VPN) networks; our own tunnel must not count.
-    private val netCallback = object : ConnectivityManager.NetworkCallback() {
-        override fun onAvailable(n: Network) = check()
-        override fun onLost(n: Network) = check()
-        override fun onCapabilitiesChanged(n: Network, caps: NetworkCapabilities) = check()
-        override fun onLinkPropertiesChanged(n: Network, lp: android.net.LinkProperties) = refreshPrivateDns()
-        private fun check() {
-            val wifi = currentIsWifi()
-            if (wifi != onWifi && tun != null) { onWifi = wifi; rebuild() }
-            refreshPrivateDns()
+    private val worker = Executors.newSingleThreadExecutor()
+    private val background = Executors.newSingleThreadScheduledExecutor()
+    private val checkQueued = AtomicBoolean(false)
+
+    private fun post(task: () -> Unit) = try {
+        worker.execute { try { task() } catch (e: Exception) { Log.e(TAG, "task failed", e) } }
+    } catch (_: RejectedExecutionException) { }
+
+    private fun later(seconds: Long, task: () -> Unit): ScheduledFuture<*>? = try {
+        background.schedule({ try { task() } catch (e: Exception) { Log.e(TAG, "task failed", e) } }, seconds, TimeUnit.SECONDS)
+    } catch (_: RejectedExecutionException) { null }
+
+    private fun queueCheck() {
+        if (checkQueued.compareAndSet(false, true)) post {
+            checkQueued.set(false)
+            if (tun != null && desired() != applied) rebuild()
         }
     }
 
-    @Volatile private var dotHost: String? = null
-    @Volatile private var dotIps: Set<String> = emptySet()
-    private val resolver = java.util.concurrent.Executors.newSingleThreadExecutor()
-
-    private fun refreshPrivateDns() = try { resolver.execute {
-        val net = underlying()
-        val host = net?.let { cm.getLinkProperties(it)?.privateDnsServerName }?.lowercase()?.trimEnd('.')
-        val ips = if (net == null || host == null) emptySet() else try {
-            net.getAllByName(host).mapNotNull { it.hostAddress }.toSet()
-        } catch (_: Exception) { if (host == dotHost) dotIps else emptySet() }
-        val changed = host != dotHost || ips != dotIps
-        dotHost = host; dotIps = ips
-        if (changed && tun != null) rebuild()
-    } } catch (_: java.util.concurrent.RejectedExecutionException) { }
+    // Watch only real (non-VPN) networks; our own tunnel must not count.
+    private inner class NetWatch : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(n: Network) = queueCheck()
+        override fun onLost(n: Network) = queueCheck()
+        override fun onCapabilitiesChanged(n: Network, caps: NetworkCapabilities) = queueCheck()
+    }
+    private val netCallback = NetWatch()
+    private val defaultCallback = NetWatch()
 
     @Suppress("DEPRECATION")
-    private fun underlying(): Network? = cm.allNetworks.filter { n ->
-        cm.getNetworkCapabilities(n)?.let {
+    private fun underlying(): Network? {
+        fun real(n: Network) = cm.getNetworkCapabilities(n)?.let {
             !it.hasTransport(NetworkCapabilities.TRANSPORT_VPN) && it.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
         } == true
-    }.let { ns -> ns.firstOrNull { cm.getLinkProperties(it)?.privateDnsServerName != null } ?: ns.firstOrNull() }
+        return cm.activeNetwork?.takeIf { real(it) } ?: cm.allNetworks.firstOrNull { real(it) }
+    }
 
     override fun onCreate() {
         super.onCreate()
         cm = getSystemService(ConnectivityManager::class.java)
+        live = this
         GeoIp.init(this)
         val req = NetworkRequest.Builder()
             .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
             .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
             .build()
         cm.registerNetworkCallback(req, netCallback)
+        cm.registerDefaultNetworkCallback(defaultCallback)
         val f = android.content.IntentFilter(Intent.ACTION_PACKAGE_ADDED).apply { addDataScheme("package") }
-        if (Build.VERSION.SDK_INT >= 33) registerReceiver(NewApps.watcher, f, RECEIVER_EXPORTED)
-        else registerReceiver(NewApps.watcher, f)
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(pkgRx, f, RECEIVER_EXPORTED)
+        else registerReceiver(pkgRx, f)
         registerReceiver(screenRx, android.content.IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_SCREEN_OFF)
         })
@@ -83,47 +92,57 @@ class FirewallService : VpnService() {
     // Re-check the rules when the screen turns on/off: "block when screen off" apps, and schedules or
     // temporary allows whose alarm Android may have deferred while the phone was idle.
     private val screenRx = object : android.content.BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) = queueCheck()
+    }
+
+    private val pkgRx = object : android.content.BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
-            if (tun != null && !ScreenOff.active(c) && desired() != applied) rebuild()
+            NewApps.watcher.onReceive(c, i)
+            queueCheck()
+            post { applied?.let { watchLeaks(it) } }
         }
     }
 
     /** What the tunnel should look like right now; rebuilt only when this changes. */
     private data class Config(val wifi: Boolean, val strict: Boolean, val cut: Boolean,
-                              val listed: Set<String>, val ips: Set<String>, val sched: Boolean)
+                              val listed: Map<String, Int>, val ips: Set<String>, val sched: Boolean)
     @Volatile private var applied: Config? = null
+    private var lastListed = emptyMap<String, Int>()
+    private var repeatEntry = false
 
     private fun desired(): Config {
         val wifi = currentIsWifi()
         val strict = Rules.strict(this)
+        val ips = if (Build.VERSION.SDK_INT >= 33) Rules.allowedIps(this) else emptySet()
+        if (ScreenOff.active(this)) return Config(wifi, strict, true, emptyMap(), ips, false)
         // Apps blocked by an active schedule: removed from the allow-list (strict) or added to the block-list.
         val sched = Schedules.blockedNow(this)
         val base = Rules.listed(this, wifi)
         // Apps set to "block when screen off", while the screen is off.
         val dark = if (Extras.screenIsOn(this)) emptySet() else Extras.screenOnly(this)
         val temp = Extras.tempAllowed(this)
-        val listed = (if (strict) base - sched - dark + temp else base + sched + dark - temp).filter { installed(it) }.toSet()
-        return Config(wifi, strict, ScreenOff.active(this), listed,
-            if (Build.VERSION.SDK_INT >= 33) Rules.allowedIps(this) + dotIps else emptySet(), sched.isNotEmpty())
+        val listed = (if (strict) base - sched - dark + temp else base + sched + dark - temp).mapNotNull { p -> uidOf(p)?.let { p to it } }.toMap()
+        return Config(wifi, strict, false, listed, ips, sched.isNotEmpty())
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         // Started with startForegroundService (e.g. at boot): Android requires startForeground promptly.
         val fg = intent?.getBooleanExtra(EXTRA_FG, false) == true
         if (fg) goForeground()
-        // Remember whether Android has us set as Always-on VPN (only knowable from inside the service).
-        if (Build.VERSION.SDK_INT >= 29) getSharedPreferences(Rules.PREFS, MODE_PRIVATE).edit()
-            .putBoolean("always_on", isAlwaysOn).putBoolean("always_on_known", true).apply()
+        if (intent?.action == SERVICE_INTERFACE) Rules.setEnabled(this, true)
         try { android.service.quicksettings.TileService.requestListeningState(this,
             android.content.ComponentName(this, FirewallTile::class.java)) } catch (_: Exception) { }
         if (intent?.action == ACTION_STOP) {
-            Rules.setStatus(this, "Off"); stopTunnel(); dropForeground(); stopSelf(); return START_NOT_STICKY
+            Guard.off(this)
+            post { shutTunnel(); Rules.setStatus(this, "Off"); dropForeground(); stopSelf(startId) }
+            return START_NOT_STICKY
         }
-        rebuild()
-        refreshPrivateDns()
-        // Once the VPN is up Android binds to this service as a foreground service, so the
-        // temporary notification is no longer needed.
-        if (fg) dropForeground()
+        post {
+            if (tun == null || desired() != applied) rebuild()
+            // Once the VPN is up Android binds to this service as a foreground service, so the
+            // temporary notification is no longer needed.
+            if (fg) dropForeground()
+        }
         return START_STICKY
     }
 
@@ -148,11 +167,12 @@ class FirewallService : VpnService() {
 
     @Synchronized
     private fun rebuild() {
+        if (closed) return
         val cfg = desired()
-        val wifi = cfg.wifi.also { onWifi = it }
+        val wifi = cfg.wifi
         val strict = cfg.strict
         val sched = cfg.sched
-        val listed = cfg.listed
+        val listed = cfg.listed.keys
 
         val b = Builder()
             .setSession("Firewall")
@@ -188,27 +208,39 @@ class FirewallService : VpnService() {
             if (listed.count { add(it, true) } == 0) b.addAllowedApplication(packageName)
         }
 
+        // Android keeps the old UIDs when the package list is unchanged, which misses a reinstalled app.
+        // Repeating one entry makes the list differ, so the UIDs are worked out again.
+        val moved = cfg.listed != lastListed && listed == lastListed.keys
+        val repeat = repeatEntry != moved
+        if (repeat) {
+            if (cut || strict) b.addDisallowedApplication(packageName) else listed.firstOrNull()?.let { add(it, true) }
+        }
+
         val newTun = try { b.establish() } catch (e: Exception) {
             Log.e(TAG, "establish failed", e); null
         }
         if (newTun == null) {
-            Rules.setStatus(this, "Error: VPN permission missing. Turn the firewall off and on.")
-            stopSelf(); return
+            applied = null
+            if (tun != null) Rules.setStatus(this, "Error: the latest change could not be applied")
+            else { Rules.setStatus(this, "Error: Android refused to start the firewall VPN"); stopSelf() }
+            return
         }
 
+        val first = tun == null
         stopTunnel()
         tun = newTun
         applied = cfg
+        lastListed = cfg.listed; repeatEntry = repeat
+        upAt = SystemClock.elapsedRealtime()
         synchronized(flows) { flows.clear() }
         drainThread = Thread {
             val buf = ByteArray(32767)
             try {
-                val out = FileOutputStream(newTun.fileDescriptor)
                 FileInputStream(newTun.fileDescriptor).use { inp ->
                     while (!Thread.interrupted()) {
                         val n = inp.read(buf)
                         if (n < 0) break
-                        try { inspect(buf, n, out) } catch (_: Exception) { }
+                        try { inspect(buf, n) } catch (_: Exception) { }
                     }
                 }
             } catch (_: Exception) { }
@@ -216,10 +248,22 @@ class FirewallService : VpnService() {
 
         val what = (if (sched) "schedule on · " else "") + if (strict) "strict · ${listed.size} app(s) allowed" else "${listed.size} app(s) blocked"
         Rules.setStatus(this, if (cut) "Screen off · all internet blocked" else "${if (wifi) "Wi-Fi" else "Mobile data"} · $what")
+        onChange?.invoke()
+        if (first && Rules.isEnabled(this)) Guard.on(this)
+        watchLeaks(cfg)
+    }
+
+    private var leakTask: ScheduledFuture<*>? = null
+
+    private fun watchLeaks(cfg: Config) {
+        leakTask?.cancel(false)
+        val blocked = LeakCheck.blockedUids(this, cfg.strict || cfg.cut, cfg.listed.keys)
+        LeakCheck.keep(blocked)
+        leakTask = later(60) { LeakCheck.track(this, blocked) }
     }
 
     /** Work out which app sent a dropped packet and where it was going. */
-    private fun inspect(b: ByteArray, len: Int, out: FileOutputStream) {
+    private fun inspect(b: ByteArray, len: Int) {
         if (len < 20) return
         val ver = (b[0].toInt() shr 4) and 0xF
         val proto: Int; val src: InetAddress; val dst: InetAddress; val off: Int
@@ -238,8 +282,6 @@ class FirewallService : VpnService() {
         if (proto == 6 && (len < off + 14 || (b[off + 13].toInt() and 0x02) == 0)) return // TCP SYN only
         val sport = ((b[off].toInt() and 0xFF) shl 8) or (b[off + 1].toInt() and 0xFF)
         val dport = ((b[off + 2].toInt() and 0xFF) shl 8) or (b[off + 3].toInt() and 0xFF)
-
-        if (proto == 17 && dport == 53) dotHost?.let { if (answerPrivateDns(b, len, ver, off, it, out)) return }
 
         // A blocked app streaming over UDP (e.g. QUIC) sends a packet after packet on one flow.
         // Count the flow, not each packet, so we don't do an owner lookup (a system call) per packet.
@@ -267,73 +309,6 @@ class FirewallService : VpnService() {
         override fun removeEldestEntry(e: MutableMap.MutableEntry<String, Long>?) = size > 512
     }
 
-    private fun answerPrivateDns(b: ByteArray, len: Int, ver: Int, off: Int, host: String, out: FileOutputStream): Boolean {
-        val d = off + 8
-        if (len < d + 12) return false
-        var i = d + 12
-        val sb = StringBuilder()
-        while (true) {
-            if (i >= len) return false
-            val l = b[i].toInt() and 0xFF
-            if (l == 0) { i++; break }
-            if (l > 63 || i + 1 + l > len) return false
-            if (sb.isNotEmpty()) sb.append('.')
-            sb.append(String(b, i + 1, l, Charsets.US_ASCII)); i += 1 + l
-        }
-        if (i + 4 > len) return false
-        val name = sb.toString().lowercase()
-        if (name != host && !name.endsWith(".$host")) return false
-        val ips = dotIps
-        if (name == host && ips.isEmpty()) return false
-        val qtype = ((b[i].toInt() and 0xFF) shl 8) or (b[i + 1].toInt() and 0xFF)
-        val qEnd = i + 4
-        val answers = if (name != host) emptyList() else ips.mapNotNull { runCatching { InetAddress.getByName(it) }.getOrNull() }
-            .filter { (qtype == 1 && it.address.size == 4) || (qtype == 28 && it.address.size == 16) }.take(16)
-
-        val dns = java.io.ByteArrayOutputStream()
-        dns.write(b, d, 2)
-        dns.write(byteArrayOf(0x81.toByte(), 0x80.toByte(), 0, 1, 0, answers.size.toByte(), 0, 0, 0, 0))
-        dns.write(b, d + 12, qEnd - d - 12)
-        for (a in answers) {
-            dns.write(byteArrayOf(0xC0.toByte(), 0x0C, 0, qtype.toByte(), 0, 1, 0, 0, 0x01, 0x2C, 0, a.address.size.toByte()))
-            dns.write(a.address)
-        }
-        val payload = dns.toByteArray()
-        val udpLen = 8 + payload.size
-        val u = if (ver == 4) 20 else 40
-        val p = ByteArray(u + udpLen)
-        if (ver == 4) {
-            p[0] = 0x45; put16(p, 2, p.size); p[8] = 64; p[9] = 17
-            System.arraycopy(b, 16, p, 12, 4); System.arraycopy(b, 12, p, 16, 4)
-            put16(p, 10, fold(sum(p, 0, 20, 0)))
-        } else {
-            p[0] = 0x60; put16(p, 4, udpLen); p[6] = 17; p[7] = 64
-            System.arraycopy(b, 24, p, 8, 16); System.arraycopy(b, 8, p, 24, 16)
-        }
-        System.arraycopy(b, off + 2, p, u, 2); System.arraycopy(b, off, p, u + 2, 2)
-        put16(p, u + 4, udpLen)
-        System.arraycopy(payload, 0, p, u + 8, payload.size)
-        val pseudo = if (ver == 4) sum(p, 12, 8, 17L + udpLen) else sum(p, 8, 32, 17L + udpLen)
-        put16(p, u + 6, fold(sum(p, u, udpLen, pseudo)).let { if (it == 0) 0xFFFF else it })
-        out.write(p)
-        return true
-    }
-
-    private fun put16(p: ByteArray, at: Int, v: Int) { p[at] = (v shr 8).toByte(); p[at + 1] = v.toByte() }
-
-    private fun sum(p: ByteArray, from: Int, n: Int, init: Long): Long {
-        var s = init; var i = from
-        while (i + 1 < from + n) { s += ((p[i].toInt() and 0xFF) shl 8) or (p[i + 1].toInt() and 0xFF); i += 2 }
-        if (i < from + n) s += (p[i].toInt() and 0xFF) shl 8
-        return s
-    }
-
-    private fun fold(s0: Long): Int {
-        var s = s0
-        while (s shr 16 != 0L) s = (s and 0xFFFF) + (s shr 16)
-        return s.inv().toInt() and 0xFFFF
-    }
-
     private fun dnsName(b: ByteArray, start: Int, len: Int): String? {
         var i = start + 12
         val sb = StringBuilder()
@@ -348,38 +323,41 @@ class FirewallService : VpnService() {
         return null
     }
 
-    /** True if a real Wi-Fi (or Ethernet) network is connected; VPNs ignored. */
-    @Suppress("DEPRECATION")
-    private fun currentIsWifi(): Boolean = cm.allNetworks.any { n ->
-        val c = cm.getNetworkCapabilities(n) ?: return@any false
-        !c.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
-            c.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-            (c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
-                c.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))
-    }
+    /** True if the network carrying traffic right now is Wi-Fi (or Ethernet); VPNs ignored. */
+    private fun currentIsWifi(): Boolean = underlying()?.let { cm.getNetworkCapabilities(it) }?.let {
+        it.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || it.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+    } == true
 
-    private fun installed(pkg: String) = try {
-        packageManager.getApplicationInfo(pkg, 0); true
-    } catch (_: PackageManager.NameNotFoundException) { false }
+    private fun uidOf(pkg: String): Int? = try {
+        packageManager.getApplicationInfo(pkg, 0).uid
+    } catch (_: PackageManager.NameNotFoundException) { null }
 
+    @Synchronized
     private fun stopTunnel() {
         drainThread?.interrupt(); drainThread = null
         try { tun?.close() } catch (_: Exception) { }
         tun = null; applied = null
     }
 
+    private fun shutTunnel() { stopTunnel(); LeakCheck.keep(emptySet()); onChange?.invoke() }
+
     override fun onRevoke() {
         Rules.setEnabled(this, false)
         Rules.setStatus(this, "Off (another VPN took over)")
-        stopTunnel(); stopSelf()
+        Guard.off(this)
+        closed = true
+        shutTunnel(); stopSelf()
     }
 
     override fun onDestroy() {
+        closed = true
+        worker.shutdownNow(); background.shutdownNow()
         try { cm.unregisterNetworkCallback(netCallback) } catch (_: Exception) { }
-        try { unregisterReceiver(NewApps.watcher) } catch (_: Exception) { }
+        try { cm.unregisterNetworkCallback(defaultCallback) } catch (_: Exception) { }
+        try { unregisterReceiver(pkgRx) } catch (_: Exception) { }
         try { unregisterReceiver(screenRx) } catch (_: Exception) { }
-        resolver.shutdownNow()
-        stopTunnel(); super.onDestroy()
+        if (live === this) live = null
+        shutTunnel(); super.onDestroy()
     }
 
     companion object {
@@ -387,6 +365,16 @@ class FirewallService : VpnService() {
         private const val ACTION_STOP = "stop"
         private const val EXTRA_FG = "fg"
         private const val FG_ID = 3
+
+        @Volatile private var live: FirewallService? = null
+        @Volatile var onChange: (() -> Unit)? = null
+
+        val running get() = live?.tun != null
+        /** Milliseconds since the VPN was last (re)established. */
+        val upFor get() = live?.let { SystemClock.elapsedRealtime() - it.upAt } ?: 0L
+        /** Null when it can't be known: before Android 10, or while the service isn't running. */
+        fun alwaysOn(): Boolean? = if (Build.VERSION.SDK_INT >= 29) try { live?.isAlwaysOn } catch (_: Exception) { null } else null
+        fun lockdown(): Boolean = Build.VERSION.SDK_INT >= 29 && try { live?.isLockdownEnabled == true } catch (_: Exception) { false }
 
         /**
          * Start or re-apply rules. While the VPN is up Android binds to this service as a foreground

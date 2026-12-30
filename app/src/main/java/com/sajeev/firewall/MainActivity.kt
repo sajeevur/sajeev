@@ -39,6 +39,8 @@ class MainActivity : Activity() {
     private val cAccent = 0xFF1A56DB.toInt()
     private val cGreen = 0xFF1E8E3E.toInt()
     private val cRed = 0xFFD93025.toInt()
+    private val cAmber get() = if (dark) 0xFFFFB74D.toInt() else 0xFF9A5B00.toInt()
+    private val cAmberSoft get() = if (dark) 0xFF33270F.toInt() else 0xFFFFF4E0.toInt()
     private val cGreenSoft get() = if (dark) 0xFF17331F.toInt() else 0xFFE6F4EA.toInt()
     private val cBlueSoft get() = if (dark) 0xFF16233F.toInt() else 0xFFE8F0FE.toInt()
     private val cBlueLine get() = if (dark) 0xFF2B3F66.toInt() else 0xFFC6D7FB.toInt()
@@ -115,7 +117,7 @@ class MainActivity : Activity() {
     private lateinit var logAdapter: BaseAdapter
 
     private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, k ->
-        if (k == "status" || k == "enabled") runOnUiThread { refreshHeader() }
+        if (k == "status" || k == "enabled") runOnUiThread { refreshHeader(); checkHealth() }
     }
 
     private fun px(v: Int) = (v * resources.displayMetrics.density).toInt()
@@ -189,6 +191,18 @@ class MainActivity : Activity() {
 
         val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(px(14), px(14), px(14), 0) }
         root.addView(body, lp(MATCH, 0, 1f))
+
+        banner = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL; visibility = View.GONE
+            setPadding(px(16), px(10), px(14), px(10)); setOnClickListener { issuesDialog() }
+        }
+        val bannerText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        bannerTitle = text("", 15f, cRed, true)
+        bannerSub = text("", 12.5f, cText).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END }
+        bannerText.addView(bannerTitle); bannerText.addView(bannerSub)
+        banner.addView(bannerText, lp(0, WRAP, 1f))
+        banner.addView(text("›", 22f, cRed, true).apply { setPadding(px(10), 0, 0, 0) })
+        body.addView(banner, lp(MATCH, WRAP).apply { bottomMargin = px(10) })
 
         // ---- summary card ----
         statusCard = LinearLayout(this).apply {
@@ -353,6 +367,9 @@ class MainActivity : Activity() {
     }
 
     private lateinit var header: LinearLayout
+    private lateinit var banner: LinearLayout
+    private lateinit var bannerTitle: TextView
+    private lateinit var bannerSub: TextView
     private lateinit var rootView: View
 
     // ---------- app lock ----------
@@ -390,6 +407,74 @@ class MainActivity : Activity() {
     private fun applyRecentsPrivacy() {
         if (Build.VERSION.SDK_INT >= 33)
             setRecentsScreenshotEnabled(!(Security.lockEnabled(this) && Security.deviceSecure(this)))
+    }
+
+    // ---------- health banner ----------
+    private var issues = listOf<Health.Issue>()
+    private var resumed = false
+    private val healthPool = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private val healthBusy = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val healthTick = object : Runnable {
+        override fun run() { checkHealth(); rootView.postDelayed(this, 10_000) }
+    }
+
+    private fun checkHealth() {
+        if (!resumed || !healthBusy.compareAndSet(false, true)) return
+        healthPool.execute {
+            val found = try { Health.check(this) } catch (_: Exception) { issues }
+            healthBusy.set(false)
+            runOnUiThread { showIssues(found) }
+        }
+    }
+
+    private fun showIssues(found: List<Health.Issue>) {
+        issues = found
+        val top = found.firstOrNull()
+        banner.visibility = if (top == null) View.GONE else View.VISIBLE
+        if (top == null) return
+        val color = if (top.urgent) cRed else cAmber
+        banner.background = round(if (top.urgent) cRedSoft else cAmberSoft, 14, color)
+        bannerTitle.setTextColor(color)
+        bannerTitle.text = "⚠ " + top.title
+        bannerSub.text = if (found.size == 1) top.detail
+            else "Also: " + found.drop(1).joinToString(", ") { it.title }
+    }
+
+    private fun fixIssue(i: Health.Issue) {
+        if (i.fix == null) {
+            if (i.id == "off") toggleFirewall() else FirewallService.start(this)
+            return
+        }
+        try { startActivity(i.fix) } catch (_: Exception) {
+            try { startActivity(Intent(android.provider.Settings.ACTION_SETTINGS)) } catch (_: Exception) { }
+        }
+    }
+
+    private fun issuesDialog() {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(px(22), px(8), px(22), px(8)) }
+        val dlg = AlertDialog.Builder(this).setTitle(if (issues.size == 1) "1 issue" else "${issues.size} issues")
+            .setView(ScrollView(this).apply { addView(box) }).setPositiveButton("Close", null).create()
+        issues.forEach { i ->
+            val color = if (i.urgent) cRed else cAmber
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; background = round(if (i.urgent) cRedSoft else cAmberSoft, 12)
+                setPadding(px(14), px(10), px(14), px(10)); setOnClickListener { dlg.dismiss(); fixIssue(i) }
+            }
+            row.addView(text(i.title + "  ›", 15f, color, true))
+            row.addView(text(i.detail, 13f, cText).apply { setPadding(0, px(3), 0, 0) })
+            if (i.canHide) row.addView(text("Don't show again", 13f, cSub, true).apply {
+                setPadding(0, px(8), px(12), px(4))
+                setOnClickListener { Health.hide(this@MainActivity, i.id); dlg.dismiss(); checkHealth() }
+            })
+            box.addView(row, lp(MATCH, WRAP).apply { bottomMargin = px(8) })
+        }
+        dlg.show()
+    }
+
+    override fun onDestroy() {
+        getSharedPreferences(Rules.PREFS, MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(prefListener)
+        healthPool.shutdown()
+        super.onDestroy()
     }
 
     // ---------- schedules ----------
@@ -567,11 +652,10 @@ class MainActivity : Activity() {
         box.addView(text("Stops Android from killing the firewall to save battery.", 12.5f, cSub))
         // Always-on VPN (only the user can turn it on, in Android settings)
         card("Always-on VPN")
-        val ap = getSharedPreferences(Rules.PREFS, MODE_PRIVATE)
-        val aoState = when {
-            Build.VERSION.SDK_INT < 29 || !ap.getBoolean("always_on_known", false) -> "Unknown (turn the firewall on to check)"
-            ap.getBoolean("always_on", false) -> "On ✓"
-            else -> "Off"
+        val aoState = when (FirewallService.alwaysOn()) {
+            null -> "Unknown (turn the firewall on to check)"
+            true -> "On ✓"
+            false -> "Off"
         }
         box.addView(text("Always-on VPN: $aoState — Open VPN settings ›", 14f, cAccent, true).apply {
             setPadding(0, px(8), 0, px(4))
@@ -1409,7 +1493,15 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        if (Rules.isEnabled(this) && VpnService.prepare(this) != null) Rules.setEnabled(this, false)
+        if (Rules.isEnabled(this) && VpnService.prepare(this) != null) {
+            Rules.setEnabled(this, false); Rules.setStatus(this, "Off (VPN permission was removed)")
+        }
+        FirewallService.onChange = { runOnUiThread { refreshHeader(); checkHealth() } }
+        val down = Rules.isEnabled(this) && !FirewallService.running
+        if (down) FirewallService.start(this)
+        resumed = true
+        rootView.removeCallbacks(healthTick)
+        rootView.postDelayed(healthTick, if (down) 2500 else 0)
         ActivityLog.init(this)
         if (ScreenOff.minutes(this) > 0) try { ScreenOff.sync(this) } catch (_: Exception) { }
         try { Schedules.apply(this, restart = false); DailySummary.schedule(this) } catch (_: Exception) { }
@@ -1427,13 +1519,18 @@ class MainActivity : Activity() {
         refreshLog()
     }
 
-    override fun onPause() { ActivityLog.listener = null; super.onPause() }
+    override fun onPause() {
+        ActivityLog.listener = null; FirewallService.onChange = null
+        resumed = false; rootView.removeCallbacks(healthTick)
+        super.onPause()
+    }
 
     private fun refreshHeader() {
         val on = Rules.isEnabled(this)
-        val hc = if (on) cGreen else 0xFFE35D5B.toInt()
+        val up = on && FirewallService.running
+        val hc = if (up) cGreen else 0xFFE35D5B.toInt()
         header.setBackgroundColor(hc); window.statusBarColor = hc
-        headerState.text = if (on) "Protected" else "Off · tap the power button"
+        headerState.text = if (up) "Protected" else if (on) "Not protected" else "Off · tap the power button"
         statusTitle.text = if (on) "Summary" else "Firewall is off"
         statusSub.text = if (on) Rules.status(this) else "Nothing is being blocked right now"
         updateStats()

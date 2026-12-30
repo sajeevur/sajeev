@@ -26,8 +26,7 @@ object DataUsage {
 
     fun settingsIntent() = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
 
-    /** package → usage between start and end. Shared-UID apps are attributed to their first package. */
-    fun query(c: Context, start: Long, end: Long): Map<String, Usage> {
+    fun byUid(c: Context, start: Long, end: Long): Map<Int, Usage> {
         if (!hasAccess(c)) return emptyMap()
         val nsm = c.getSystemService(NetworkStatsManager::class.java)
         val byUid = HashMap<Int, Usage>()
@@ -44,9 +43,14 @@ object DataUsage {
                 st.close()
             } catch (_: Exception) { }
         }
+        return byUid
+    }
+
+    /** package → usage between start and end. Shared-UID apps are attributed to their first package. */
+    fun query(c: Context, start: Long, end: Long): Map<String, Usage> {
         val pm = c.packageManager
         val out = HashMap<String, Usage>()
-        byUid.forEach { (uid, u) ->
+        byUid(c, start, end).forEach { (uid, u) ->
             val pkg = when (uid) {
                 Process.SYSTEM_UID -> "android"
                 -4 -> "(removed apps)"
