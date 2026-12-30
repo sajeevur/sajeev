@@ -1020,7 +1020,7 @@ class MainActivity : Activity() {
         return t
     }
 
-    /** Trace-route alternative: Firewall has no internet permission, so open the browser instead. */
+    /** Trace-route alternative: open the browser. */
     private fun lookupOnline(ip: String) {
         val opts = listOf(
             "Owner & network (bgp.he.net)" to "https://bgp.he.net/ip/$ip",

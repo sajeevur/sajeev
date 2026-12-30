@@ -3,7 +3,7 @@
 A simple per-app firewall for Android (tested target: Motorola Edge 70 Fusion, Android 14/15).
 
 - Block any app's internet separately on **Wi-Fi** and **mobile data**.
-- No root, no ads, no internet permission: it never sends your data anywhere.
+- No root, no ads, no tracking: it never sends your data anywhere. Firewall itself goes online for two things only: trace route, when you run it, and passing on Android's own test of your Private DNS server.
 - Blocked apps are routed into a local VPN tunnel where their traffic is dropped; other apps are untouched.
 - Restarts after reboot; supports Android's **Always-on VPN**.
 
