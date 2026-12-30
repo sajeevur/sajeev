@@ -54,8 +54,8 @@ object Health {
             "“Block connections without VPN” is on, which also cuts off the apps you allowed. " +
                 "Tap, then ⚙ next to Firewall, and turn it off.", vpn, true)
         if (FirewallService.alwaysOn() == false) out += Issue("always_on", "Always-on VPN is off",
-            "Whenever Firewall restarts (update, reboot, crash), every app can connect until it is back. " +
-                "Tap, then ⚙ next to Firewall, and turn on Always-on VPN. Leave “Block connections without VPN” off.", vpn, true)
+            "After a reboot, apps can connect before Firewall starts. Always-on VPN makes Android start Firewall first. " +
+                "Tap, then ⚙ next to Firewall, and turn it on. Leave “Block connections without VPN” off.", vpn, true)
 
         val am = c.getSystemService(ActivityManager::class.java)
         if (Build.VERSION.SDK_INT >= 28 && am.isBackgroundRestricted) out += Issue("background", "Background use is restricted",
