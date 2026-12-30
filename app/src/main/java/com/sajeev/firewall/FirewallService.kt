@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.util.Log
 import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.net.InetAddress
 import java.net.InetSocketAddress
 
@@ -32,11 +33,35 @@ class FirewallService : VpnService() {
         override fun onAvailable(n: Network) = check()
         override fun onLost(n: Network) = check()
         override fun onCapabilitiesChanged(n: Network, caps: NetworkCapabilities) = check()
+        override fun onLinkPropertiesChanged(n: Network, lp: android.net.LinkProperties) = refreshPrivateDns()
         private fun check() {
             val wifi = currentIsWifi()
             if (wifi != onWifi && tun != null) { onWifi = wifi; rebuild() }
+            refreshPrivateDns()
         }
     }
+
+    @Volatile private var dotHost: String? = null
+    @Volatile private var dotIps: Set<String> = emptySet()
+    private val resolver = java.util.concurrent.Executors.newSingleThreadExecutor()
+
+    private fun refreshPrivateDns() = try { resolver.execute {
+        val net = underlying()
+        val host = net?.let { cm.getLinkProperties(it)?.privateDnsServerName }?.lowercase()?.trimEnd('.')
+        val ips = if (net == null || host == null) emptySet() else try {
+            net.getAllByName(host).mapNotNull { it.hostAddress }.toSet()
+        } catch (_: Exception) { if (host == dotHost) dotIps else emptySet() }
+        val changed = host != dotHost || ips != dotIps
+        dotHost = host; dotIps = ips
+        if (changed && tun != null) rebuild()
+    } } catch (_: java.util.concurrent.RejectedExecutionException) { }
+
+    @Suppress("DEPRECATION")
+    private fun underlying(): Network? = cm.allNetworks.filter { n ->
+        cm.getNetworkCapabilities(n)?.let {
+            !it.hasTransport(NetworkCapabilities.TRANSPORT_VPN) && it.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        } == true
+    }.let { ns -> ns.firstOrNull { cm.getLinkProperties(it)?.privateDnsServerName != null } ?: ns.firstOrNull() }
 
     override fun onCreate() {
         super.onCreate()
@@ -79,7 +104,7 @@ class FirewallService : VpnService() {
         val temp = Extras.tempAllowed(this)
         val listed = (if (strict) base - sched - dark + temp else base + sched + dark - temp).filter { installed(it) }.toSet()
         return Config(wifi, strict, ScreenOff.active(this), listed,
-            if (Build.VERSION.SDK_INT >= 33) Rules.allowedIps(this) else emptySet(), sched.isNotEmpty())
+            if (Build.VERSION.SDK_INT >= 33) Rules.allowedIps(this) + dotIps else emptySet(), sched.isNotEmpty())
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -95,6 +120,7 @@ class FirewallService : VpnService() {
             Rules.setStatus(this, "Off"); stopTunnel(); dropForeground(); stopSelf(); return START_NOT_STICKY
         }
         rebuild()
+        refreshPrivateDns()
         // Once the VPN is up Android binds to this service as a foreground service, so the
         // temporary notification is no longer needed.
         if (fg) dropForeground()
@@ -177,11 +203,12 @@ class FirewallService : VpnService() {
         drainThread = Thread {
             val buf = ByteArray(32767)
             try {
+                val out = FileOutputStream(newTun.fileDescriptor)
                 FileInputStream(newTun.fileDescriptor).use { inp ->
                     while (!Thread.interrupted()) {
                         val n = inp.read(buf)
                         if (n < 0) break
-                        try { inspect(buf, n) } catch (_: Exception) { }
+                        try { inspect(buf, n, out) } catch (_: Exception) { }
                     }
                 }
             } catch (_: Exception) { }
@@ -192,7 +219,7 @@ class FirewallService : VpnService() {
     }
 
     /** Work out which app sent a dropped packet and where it was going. */
-    private fun inspect(b: ByteArray, len: Int) {
+    private fun inspect(b: ByteArray, len: Int, out: FileOutputStream) {
         if (len < 20) return
         val ver = (b[0].toInt() shr 4) and 0xF
         val proto: Int; val src: InetAddress; val dst: InetAddress; val off: Int
@@ -211,6 +238,8 @@ class FirewallService : VpnService() {
         if (proto == 6 && (len < off + 14 || (b[off + 13].toInt() and 0x02) == 0)) return // TCP SYN only
         val sport = ((b[off].toInt() and 0xFF) shl 8) or (b[off + 1].toInt() and 0xFF)
         val dport = ((b[off + 2].toInt() and 0xFF) shl 8) or (b[off + 3].toInt() and 0xFF)
+
+        if (proto == 17 && dport == 53) dotHost?.let { if (answerPrivateDns(b, len, ver, off, it, out)) return }
 
         // A blocked app streaming over UDP (e.g. QUIC) sends a packet after packet on one flow.
         // Count the flow, not each packet, so we don't do an owner lookup (a system call) per packet.
@@ -236,6 +265,73 @@ class FirewallService : VpnService() {
     /** Recently seen UDP flows; oldest dropped past 512. Guarded by its own lock. */
     private val flows = object : LinkedHashMap<String, Long>(64, 0.75f, true) {
         override fun removeEldestEntry(e: MutableMap.MutableEntry<String, Long>?) = size > 512
+    }
+
+    private fun answerPrivateDns(b: ByteArray, len: Int, ver: Int, off: Int, host: String, out: FileOutputStream): Boolean {
+        val d = off + 8
+        if (len < d + 12) return false
+        var i = d + 12
+        val sb = StringBuilder()
+        while (true) {
+            if (i >= len) return false
+            val l = b[i].toInt() and 0xFF
+            if (l == 0) { i++; break }
+            if (l > 63 || i + 1 + l > len) return false
+            if (sb.isNotEmpty()) sb.append('.')
+            sb.append(String(b, i + 1, l, Charsets.US_ASCII)); i += 1 + l
+        }
+        if (i + 4 > len) return false
+        val name = sb.toString().lowercase()
+        if (name != host && !name.endsWith(".$host")) return false
+        val ips = dotIps
+        if (name == host && ips.isEmpty()) return false
+        val qtype = ((b[i].toInt() and 0xFF) shl 8) or (b[i + 1].toInt() and 0xFF)
+        val qEnd = i + 4
+        val answers = if (name != host) emptyList() else ips.mapNotNull { runCatching { InetAddress.getByName(it) }.getOrNull() }
+            .filter { (qtype == 1 && it.address.size == 4) || (qtype == 28 && it.address.size == 16) }.take(16)
+
+        val dns = java.io.ByteArrayOutputStream()
+        dns.write(b, d, 2)
+        dns.write(byteArrayOf(0x81.toByte(), 0x80.toByte(), 0, 1, 0, answers.size.toByte(), 0, 0, 0, 0))
+        dns.write(b, d + 12, qEnd - d - 12)
+        for (a in answers) {
+            dns.write(byteArrayOf(0xC0.toByte(), 0x0C, 0, qtype.toByte(), 0, 1, 0, 0, 0x01, 0x2C, 0, a.address.size.toByte()))
+            dns.write(a.address)
+        }
+        val payload = dns.toByteArray()
+        val udpLen = 8 + payload.size
+        val u = if (ver == 4) 20 else 40
+        val p = ByteArray(u + udpLen)
+        if (ver == 4) {
+            p[0] = 0x45; put16(p, 2, p.size); p[8] = 64; p[9] = 17
+            System.arraycopy(b, 16, p, 12, 4); System.arraycopy(b, 12, p, 16, 4)
+            put16(p, 10, fold(sum(p, 0, 20, 0)))
+        } else {
+            p[0] = 0x60; put16(p, 4, udpLen); p[6] = 17; p[7] = 64
+            System.arraycopy(b, 24, p, 8, 16); System.arraycopy(b, 8, p, 24, 16)
+        }
+        System.arraycopy(b, off + 2, p, u, 2); System.arraycopy(b, off, p, u + 2, 2)
+        put16(p, u + 4, udpLen)
+        System.arraycopy(payload, 0, p, u + 8, payload.size)
+        val pseudo = if (ver == 4) sum(p, 12, 8, 17L + udpLen) else sum(p, 8, 32, 17L + udpLen)
+        put16(p, u + 6, fold(sum(p, u, udpLen, pseudo)).let { if (it == 0) 0xFFFF else it })
+        out.write(p)
+        return true
+    }
+
+    private fun put16(p: ByteArray, at: Int, v: Int) { p[at] = (v shr 8).toByte(); p[at + 1] = v.toByte() }
+
+    private fun sum(p: ByteArray, from: Int, n: Int, init: Long): Long {
+        var s = init; var i = from
+        while (i + 1 < from + n) { s += ((p[i].toInt() and 0xFF) shl 8) or (p[i + 1].toInt() and 0xFF); i += 2 }
+        if (i < from + n) s += (p[i].toInt() and 0xFF) shl 8
+        return s
+    }
+
+    private fun fold(s0: Long): Int {
+        var s = s0
+        while (s shr 16 != 0L) s = (s and 0xFFFF) + (s shr 16)
+        return s.inv().toInt() and 0xFFFF
     }
 
     private fun dnsName(b: ByteArray, start: Int, len: Int): String? {
@@ -282,6 +378,7 @@ class FirewallService : VpnService() {
         try { cm.unregisterNetworkCallback(netCallback) } catch (_: Exception) { }
         try { unregisterReceiver(NewApps.watcher) } catch (_: Exception) { }
         try { unregisterReceiver(screenRx) } catch (_: Exception) { }
+        resolver.shutdownNow()
         stopTunnel(); super.onDestroy()
     }
 
