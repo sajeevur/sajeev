@@ -15,6 +15,8 @@ object DataUsage {
         val wifi get() = wifiRx + wifiTx
         val mobile get() = mobRx + mobTx
         val total get() = wifi + mobile
+        val rx get() = wifiRx + mobRx
+        val tx get() = wifiTx + mobTx
     }
 
     fun hasAccess(c: Context): Boolean {

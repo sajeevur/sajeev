@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
+import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
@@ -13,8 +14,11 @@ import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.util.Log
 import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.io.IOException
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.Socket
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ScheduledFuture
@@ -49,15 +53,18 @@ class FirewallService : VpnService() {
     private fun queueCheck() {
         if (checkQueued.compareAndSet(false, true)) post {
             checkQueued.set(false)
-            if (tun != null && desired() != applied) rebuild()
+            val t = tun ?: return@post
+            if (desired() != applied) rebuild()
+            else if (privateDnsHost() != dnsCheck?.host) { passPrivateDnsCheck(t); watchPrivateDns(RETRY_S) }
         }
     }
 
     // Watch only real (non-VPN) networks; our own tunnel must not count.
     private inner class NetWatch : ConnectivityManager.NetworkCallback() {
-        override fun onAvailable(n: Network) = queueCheck()
+        override fun onAvailable(n: Network) { queueCheck(); watchPrivateDns(RETRY_S) }
         override fun onLost(n: Network) = queueCheck()
         override fun onCapabilitiesChanged(n: Network, caps: NetworkCapabilities) = queueCheck()
+        override fun onLinkPropertiesChanged(n: Network, lp: LinkProperties) = queueCheck()
     }
     private val netCallback = NetWatch()
     private val defaultCallback = NetWatch()
@@ -68,6 +75,59 @@ class FirewallService : VpnService() {
             !it.hasTransport(NetworkCapabilities.TRANSPORT_VPN) && it.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
         } == true
         return cm.activeNetwork?.takeIf { real(it) } ?: cm.allNetworks.firstOrNull { real(it) }
+    }
+
+    @Volatile private var dnsCheck: PrivateDnsCheck? = null
+    private var dnsWatch: ScheduledFuture<*>? = null
+
+    private fun privateDnsHost(): String? = if (Build.VERSION.SDK_INT < 29) null
+        else underlying()?.let { cm.getLinkProperties(it)?.privateDnsServerName }?.lowercase()?.trimEnd('.')
+
+    private fun passPrivateDnsCheck(t: ParcelFileDescriptor) {
+        dnsCheck?.close()
+        val out = FileOutputStream(t.fileDescriptor)
+        dnsCheck = privateDnsHost()?.let { PrivateDnsCheck(it, ::isApp, ::dialPrivateDns) { p -> out.write(p) } }
+    }
+
+    /** Asks Android to test again while it still reports the VPN as having no internet. */
+    @Synchronized
+    private fun watchPrivateDns(seconds: Long) {
+        dnsWatch?.cancel(false)
+        dnsWatch = later(seconds) {
+            val failing = if (dnsCheck == null) emptyList() else failingVpns()
+            val testing = SystemClock.elapsedRealtime() - upAt < SETTLE_S * 1000
+            if (!testing && failing.isNotEmpty()) {
+                dnsCheck?.windowMs = PrivateDnsCheck.SLOW_WINDOW_MS
+                failing.forEach { cm.reportNetworkConnectivity(it, true) }
+            }
+            watchPrivateDns(if (failing.isEmpty()) IDLE_S else if (testing) SETTLE_S else minOf(seconds * 3, IDLE_S))
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun failingVpns(): List<Network> {
+        fun ok(n: Network) = cm.getNetworkCapabilities(n)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+        if (underlying()?.let { ok(it) } != true) return emptyList()
+        return cm.allNetworks.filter { cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true && !ok(it) }
+    }
+
+    private fun isApp(proto: Int, port: Int, dst: String, dstPort: Int): Boolean = try {
+        cm.getConnectionOwnerUid(proto, InetSocketAddress(PrivateDnsCheck.PHONE, port), InetSocketAddress(dst, dstPort)) >=
+            android.os.Process.FIRST_APPLICATION_UID
+    } catch (_: Exception) { true }
+
+    private fun dialPrivateDns(host: String): Socket {
+        val net = underlying() ?: throw IOException("no network")
+        var error: Exception = IOException("no address for $host")
+        for (ip in net.getAllByName(host).take(4)) {
+            val s = net.socketFactory.createSocket()
+            try {
+                protect(s)
+                s.connect(InetSocketAddress(ip, PrivateDnsCheck.PORT), 4000)
+                return s
+            } catch (e: Exception) { s.close(); error = e }
+        }
+        throw error
     }
 
     override fun onCreate() {
@@ -177,11 +237,11 @@ class FirewallService : VpnService() {
         val b = Builder()
             .setSession("Firewall")
             .setBlocking(true)
-            .addAddress("10.111.222.1", 32)
+            .addAddress(PrivateDnsCheck.PHONE, 32)
             .addAddress("fd00:1:fd00:1::1", 128)
             .addRoute("0.0.0.0", 0)
             .addRoute("::", 0)
-            .addDnsServer("10.111.222.2")
+            .addDnsServer(PrivateDnsCheck.RESOLVER)
         if (Build.VERSION.SDK_INT >= 33) {
             // Allowed IPs bypass the tunnel for every app. Only literal addresses are accepted:
             // a hostname here would trigger a DNS lookup.
@@ -233,6 +293,7 @@ class FirewallService : VpnService() {
         lastListed = cfg.listed; repeatEntry = repeat
         upAt = SystemClock.elapsedRealtime()
         synchronized(flows) { flows.clear() }
+        passPrivateDnsCheck(newTun)
         drainThread = Thread {
             val buf = ByteArray(32767)
             try {
@@ -251,6 +312,7 @@ class FirewallService : VpnService() {
         onChange?.invoke()
         if (first && Rules.isEnabled(this)) Guard.on(this)
         watchLeaks(cfg)
+        watchPrivateDns(40)
     }
 
     private var leakTask: ScheduledFuture<*>? = null
@@ -278,6 +340,7 @@ class FirewallService : VpnService() {
             src = InetAddress.getByAddress(b.copyOfRange(8, 24))
             dst = InetAddress.getByAddress(b.copyOfRange(24, 40))
         } else return
+        if (ver == 4 && dnsCheck?.handle(b, len, proto, off) == true) return
         if ((proto != 6 && proto != 17) || len < off + 4) return
         if (proto == 6 && (len < off + 14 || (b[off + 13].toInt() and 0x02) == 0)) return // TCP SYN only
         val sport = ((b[off].toInt() and 0xFF) shl 8) or (b[off + 1].toInt() and 0xFF)
@@ -335,6 +398,7 @@ class FirewallService : VpnService() {
     @Synchronized
     private fun stopTunnel() {
         drainThread?.interrupt(); drainThread = null
+        dnsCheck?.close(); dnsCheck = null
         try { tun?.close() } catch (_: Exception) { }
         tun = null; applied = null
     }
@@ -365,6 +429,9 @@ class FirewallService : VpnService() {
         private const val ACTION_STOP = "stop"
         private const val EXTRA_FG = "fg"
         private const val FG_ID = 3
+        private const val RETRY_S = 4L
+        private const val SETTLE_S = 15L
+        private const val IDLE_S = 900L
 
         @Volatile private var live: FirewallService? = null
         @Volatile var onChange: (() -> Unit)? = null

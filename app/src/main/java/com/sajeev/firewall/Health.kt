@@ -19,7 +19,7 @@ object Health {
     data class Issue(val id: String, val title: String, val detail: String, val fix: Intent?,
                      val urgent: Boolean = false, val canHide: Boolean = false)
 
-    private const val SETTLE_MS = 45_000L
+    private const val SETTLE_MS = 90_000L
 
     private fun ui(c: Context) = c.getSharedPreferences("ui", Context.MODE_PRIVATE)
     private fun hidden(c: Context) = ui(c).getStringSet("hidden_issues", emptySet())!!
@@ -86,7 +86,7 @@ object Health {
         return out.filter { !it.canHide || it.id !in skip }.sortedByDescending { it.urgent }
     }
 
-    /** Android tests the chosen Private DNS server inside the tunnel too, where nothing gets out. */
+    /** Android tests the chosen Private DNS server inside the tunnel too; [PrivateDnsCheck] lets that test through. */
     @Suppress("DEPRECATION")
     private fun privateDns(c: Context): Issue? {
         if (Build.VERSION.SDK_INT < 28 || !FirewallService.running || FirewallService.upFor < SETTLE_MS) return null
@@ -100,9 +100,9 @@ object Health {
         return when {
             real.none(::ok) -> Issue("dns_net", "Private DNS isn't connecting",
                 "This network can't reach $host, so apps you allowed may have no internet. Tap, then Private DNS, and choose Automatic.", settings, true)
-            vpns.isNotEmpty() && vpns.none(::ok) -> Issue("dns_vpn", "“No internet” warning is harmless",
-                "Android also tests $host for blocked apps, which fails because they are blocked. Apps you allowed still use it. " +
-                    "To stop the warning, tap, then Private DNS, and choose Automatic; allowed apps then stop using $host.", settings, canHide = true)
+            vpns.isNotEmpty() && vpns.none(::ok) -> Issue("dns_vpn", "Android may show “no internet”",
+                "Its own test of $host through Firewall hasn't passed yet. Apps you allowed aren't affected, and Firewall keeps retrying. " +
+                    "If this stays, tap, then Private DNS, and choose Automatic.", settings, canHide = true)
             else -> null
         }
     }

@@ -8,7 +8,8 @@ import android.os.SystemClock
 object LeakCheck {
     private const val MIN_BYTES = 100 * 1024L
     private const val HOUR = 3600_000L
-    private val base = HashMap<Int, Long>()
+    private class Start(val rx: Long, val tx: Long, val spent: Long)
+    private val base = HashMap<Int, Start>()
     private var from = 0L
 
     // Android refreshes its counters only when at least 15 s have passed since anyone's previous read,
@@ -37,7 +38,7 @@ object LeakCheck {
         val now = System.currentTimeMillis()
         if (base.isEmpty()) from = now - 24 * HOUR
         val used = DataUsage.byUid(c, from, now + HOUR)
-        blocked.forEach { base.getOrPut(it) { used[it]?.total ?: 0L } }
+        blocked.forEach { base.getOrPut(it) { Start(used[it]?.rx ?: 0L, used[it]?.tx ?: 0L, PrivateDnsCheck.spent.get()) } }
     }
 
     /** App name → bytes counted for it while it was blocked, largest first. */
@@ -50,7 +51,8 @@ object LeakCheck {
         val used = DataUsage.byUid(c, from, System.currentTimeMillis() + HOUR)
         val pm = c.packageManager
         found = base.mapNotNull { (uid, before) ->
-            val grown = (used[uid]?.total ?: 0L) - before
+            val u = used[uid] ?: return@mapNotNull null
+            val grown = u.rx - before.rx + maxOf(0, u.tx - before.tx - (PrivateDnsCheck.spent.get() - before.spent))
             val pkg = if (grown < MIN_BYTES) null else pm.getPackagesForUid(uid)?.firstOrNull()
             pkg?.let { p -> (try { pm.getApplicationLabel(pm.getApplicationInfo(p, 0)).toString() } catch (_: Exception) { p }) to grown }
         }.sortedByDescending { it.second }

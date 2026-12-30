@@ -201,7 +201,8 @@ class MainActivity : Activity() {
         bannerSub = text("", 12.5f, cText).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END }
         bannerText.addView(bannerTitle); bannerText.addView(bannerSub)
         banner.addView(bannerText, lp(0, WRAP, 1f))
-        banner.addView(text("›", 22f, cRed, true).apply { setPadding(px(10), 0, 0, 0) })
+        bannerArrow = text("›", 22f, cRed, true).apply { setPadding(px(10), 0, 0, 0) }
+        banner.addView(bannerArrow)
         body.addView(banner, lp(MATCH, WRAP).apply { bottomMargin = px(10) })
 
         // ---- summary card ----
@@ -370,6 +371,7 @@ class MainActivity : Activity() {
     private lateinit var banner: LinearLayout
     private lateinit var bannerTitle: TextView
     private lateinit var bannerSub: TextView
+    private lateinit var bannerArrow: TextView
     private lateinit var rootView: View
 
     // ---------- app lock ----------
@@ -434,7 +436,7 @@ class MainActivity : Activity() {
         if (top == null) return
         val color = if (top.urgent) cRed else cAmber
         banner.background = round(if (top.urgent) cRedSoft else cAmberSoft, 14, color)
-        bannerTitle.setTextColor(color)
+        bannerTitle.setTextColor(color); bannerArrow.setTextColor(color)
         bannerTitle.text = "⚠ " + top.title
         bannerSub.text = if (found.size == 1) top.detail
             else "Also: " + found.drop(1).joinToString(", ") { it.title }
