@@ -659,15 +659,14 @@ class MainActivity : Activity() {
             true -> "On ✓"
             false -> "Off"
         }
-        box.addView(text("Always-on VPN: $aoState — Open VPN settings ›", 14f, cAccent, true).apply {
+        val ldState = if (FirewallService.alwaysOn() == null) "Unknown" else if (FirewallService.lockdown()) "On ✓" else "Off"
+        box.addView(text("Always-on VPN: $aoState\nBlock connections without VPN: $ldState\nOpen VPN settings ›", 14f, cAccent, true).apply {
             setPadding(0, px(8), 0, px(4))
-            setOnClickListener {
-                try { startActivity(Intent(android.provider.Settings.ACTION_VPN_SETTINGS)) }
-                catch (_: Exception) { startActivity(Intent(android.provider.Settings.ACTION_SETTINGS)) }
-            }
+            setOnClickListener { openVpnSettings() }
         })
-        box.addView(text("Keeps Firewall running after reboots or if Android stops it. In VPN settings tap ⚙ next to " +
-            "Firewall → turn on Always-on VPN. Leave \"Block connections without VPN\" off.", 12.5f, cSub))
+        box.addView(text("In VPN settings tap ⚙ next to Firewall and turn both on. Then blocked apps can't connect even while " +
+            "Firewall starts, updates or changes rules. Apps you allowed then go through Firewall: this uses a little more battery, " +
+            "and a few bank or video apps may refuse it. If one does, turn \"Block connections without VPN\" off.", 12.5f, cSub))
         // Screen-off internet cut
         card("Screen off")
         val soLabel = { m: Int -> if (m == 0) "Off" else "After $m min" }
@@ -1570,10 +1569,20 @@ class MainActivity : Activity() {
 
     private fun restartIfOn() { if (Rules.isEnabled(this)) FirewallService.start(this) }
 
+    private fun openVpnSettings() = try { startActivity(Intent(android.provider.Settings.ACTION_VPN_SETTINGS)) }
+        catch (_: Exception) { startActivity(Intent(android.provider.Settings.ACTION_SETTINGS)) }
+
+    private fun turnOff() { Rules.setEnabled(this, false); FirewallService.stop(this); refreshHeader() }
+
     private fun toggleFirewall() {
-        if (Rules.isEnabled(this)) {
-            Rules.setEnabled(this, false); FirewallService.stop(this); refreshHeader()
-        } else {
+        if (Rules.isEnabled(this) && FirewallService.lockdown()) {
+            AlertDialog.Builder(this).setTitle("Every app will go offline")
+                .setMessage("Android's “Block connections without VPN” is on, so no app has internet while Firewall is off. " +
+                    "To use the internet without Firewall, turn that switch off first.")
+                .setPositiveButton("VPN settings") { _, _ -> openVpnSettings() }
+                .setNegativeButton("Cancel", null).setNeutralButton("Turn off anyway") { _, _ -> turnOff() }.show()
+        } else if (Rules.isEnabled(this)) turnOff()
+        else {
             val ask = VpnService.prepare(this)  // Android's VPN permission dialog (first time only)
             if (ask != null) startActivityForResult(ask, REQ_VPN) else onActivityResult(REQ_VPN, RESULT_OK, null)
         }

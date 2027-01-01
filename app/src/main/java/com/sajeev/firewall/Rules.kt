@@ -19,6 +19,9 @@ object Rules {
     fun status(c: Context) = p(c).getString("status", "Off")!!
     fun setStatus(c: Context, s: String) = p(c).edit().putString("status", s).apply()
 
+    fun lockdown(c: Context) = p(c).getBoolean("lockdown", false)
+    fun setLockdown(c: Context, on: Boolean) = p(c).edit().putBoolean("lockdown", on).apply()
+
     private fun key(c: Context, wifi: Boolean) =
         (if (strict(c)) "allow_" else "") + (if (wifi) "wifi" else "mobile")
 

@@ -32,6 +32,9 @@ object Health {
         val out = mutableListOf<Issue>()
 
         if (!Rules.isEnabled(c)) {
+            if (Rules.lockdown(c)) out += Issue("offline", "Every app may be offline",
+                "Firewall is off, but “Block connections without VPN” was still on. Turn Firewall on again, " +
+                    "or tap, then ⚙ next to Firewall, and turn that switch off.", vpn, true, true)
             val why = Rules.status(c)
             if (why.startsWith("Off (")) out += Issue("off", "Firewall was turned off",
                 why.removePrefix("Off (").removeSuffix(")").replaceFirstChar { it.uppercase() } + ". Nothing is being blocked. Tap to turn it on again.", null, true)
@@ -50,12 +53,18 @@ object Health {
                     "such as Play services, used on its behalf.", Intent(Settings.ACTION_DATA_USAGE_SETTINGS), true)
         }
 
-        if (FirewallService.lockdown()) out += Issue("lockdown", "Allowed apps have no internet",
-            "“Block connections without VPN” is on, which also cuts off the apps you allowed. " +
-                "Tap, then ⚙ next to Firewall, and turn it off.", vpn, true)
+        if (!FirewallService.lockdown()) Downtime.recent(c).takeIf { it.isNotEmpty() }?.let { l ->
+            out += Issue("gap${l.first().to}", "Firewall was stopped for ${Downtime.length(l.maxBy { it.to - it.from })}",
+                l.take(3).joinToString("\n") { Downtime.describe(c, it) } + "\nBlocked apps could connect then. " +
+                    "“Block connections without VPN” prevents that: tap, then ⚙ next to Firewall, and turn it on.", vpn, true, true)
+        }
         if (FirewallService.alwaysOn() == false) out += Issue("always_on", "Always-on VPN is off",
-            "After a reboot, apps can connect before Firewall starts. Always-on VPN makes Android start Firewall first. " +
-                "Tap, then ⚙ next to Firewall, and turn it on. Leave “Block connections without VPN” off.", vpn, true)
+            "Blocked apps can connect while Firewall starts, updates or restarts. Tap, then ⚙ next to Firewall, and turn on both " +
+                "“Always-on VPN” and “Block connections without VPN”.", vpn, true)
+        else if (Build.VERSION.SDK_INT >= 29 && FirewallService.running && !FirewallService.lockdown()) out += Issue("lockdown", "Blocked apps can slip through",
+            "Each time a rule changes, or Firewall updates or restarts, Android lets blocked apps connect for a moment. To stop that, " +
+                "tap, then ⚙ next to Firewall, and turn on “Block connections without VPN”. Apps you allowed keep working, but go through " +
+                "Firewall; a few bank or video apps may refuse that.", vpn, true, true)
 
         val am = c.getSystemService(ActivityManager::class.java)
         if (Build.VERSION.SDK_INT >= 28 && am.isBackgroundRestricted) out += Issue("background", "Background use is restricted",
@@ -98,7 +107,7 @@ object Health {
         fun ok(n: Pair<Network, NetworkCapabilities>) = n.second.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
         val settings = Intent(Settings.ACTION_WIRELESS_SETTINGS)
         return when {
-            real.none(::ok) -> Issue("dns_net", "Private DNS isn't connecting",
+            real.none(::ok) || (FirewallService.lockdown() && vpns.isNotEmpty() && vpns.none(::ok)) -> Issue("dns_net", "Private DNS isn't connecting",
                 "This network can't reach $host, so apps you allowed may have no internet. Tap, then Private DNS, and choose Automatic.", settings, true)
             vpns.isNotEmpty() && vpns.none(::ok) -> Issue("dns_vpn", "Android may show “no internet”",
                 "Its own test of $host through Firewall hasn't passed yet. Apps you allowed aren't affected, and Firewall keeps retrying. " +

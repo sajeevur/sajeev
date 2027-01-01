@@ -3,9 +3,9 @@
 A simple per-app firewall for Android (tested target: Motorola Edge 70 Fusion, Android 14/15).
 
 - Block any app's internet separately on **Wi-Fi** and **mobile data**.
-- No root, no ads, no tracking: it never sends your data anywhere. Firewall itself goes online for two things only: trace route, when you run it, and passing on Android's own test of your Private DNS server.
+- No root, no ads, no tracking: it never sends your data anywhere. Firewall itself goes online for trace route, when you run it, and for Android's own test of your Private DNS server. With "Block connections without VPN" on, it also passes the traffic of allowed apps on, unchanged.
 - Blocked apps are routed into a local VPN tunnel where their traffic is dropped; other apps are untouched.
-- Restarts after reboot; supports Android's **Always-on VPN**.
+- Leak-proof with Android's **Always-on VPN** and **Block connections without VPN**: blocked apps stay offline even while Firewall starts, updates, restarts or changes rules.
 
 ## Get the APK
 Every push runs GitHub Actions → open the **Actions** tab → latest "Build Launcher APK" run → download `firewall-apk`.
@@ -14,8 +14,9 @@ Unzip, copy the `.apk` to the phone, open it and allow "Install unknown apps".
 ## Use
 1. Open Firewall, turn on the switch, accept the VPN prompt.
 2. Tick **Wi-Fi** / **Data** for apps you want to block.
-3. Recommended: Settings → Network & internet → VPN → ⚙ Firewall → turn on **Always-on VPN**.
-   Do **not** turn on "Block connections without VPN" (that would cut off every non-blocked app).
+3. Recommended: Settings → Network & internet → VPN → ⚙ Firewall → turn on **Always-on VPN** and **Block connections without VPN**.
+   Allowed apps then go through Firewall, which uses a little more battery. If a bank or video app refuses to work that way, turn the second switch off.
+   With it on, no app has internet while Firewall is off.
 4. Moto battery tip: Settings → Apps → Firewall → Battery → **Unrestricted**.
 
 Note: Android allows only one VPN at a time, so this can't run alongside another VPN app.

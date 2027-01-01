@@ -27,14 +27,16 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * No-root firewall. Blocked apps are routed into a local VPN tunnel whose
- * packets are dropped (and logged); allowed apps bypass the tunnel entirely,
- * so their traffic never passes through this app.
+ * packets are dropped (and logged). Allowed apps bypass the tunnel, except while Android blocks
+ * connections without VPN: then every app uses the tunnel and [Forwarder] carries the allowed ones.
  */
 class FirewallService : VpnService() {
 
     @Volatile private var tun: ParcelFileDescriptor? = null
     @Volatile private var upAt = 0L
     @Volatile private var closed = false
+    @Volatile private var forwarder: Forwarder? = null
+    @Volatile private var dnsServers = emptyList<InetAddress>()
     private var drainThread: Thread? = null
     private lateinit var cm: ConnectivityManager
 
@@ -54,8 +56,9 @@ class FirewallService : VpnService() {
         if (checkQueued.compareAndSet(false, true)) post {
             checkQueued.set(false)
             val t = tun ?: return@post
-            if (desired() != applied) rebuild()
-            else if (privateDnsHost() != dnsCheck?.host) { passPrivateDnsCheck(t); watchPrivateDns(RETRY_S) }
+            findDnsServers()
+            if (outdated()) rebuild()
+            else if (forwarder == null && privateDnsHost() != dnsCheck?.host) { passPrivateDnsCheck(t); watchPrivateDns(RETRY_S) }
         }
     }
 
@@ -68,6 +71,9 @@ class FirewallService : VpnService() {
     }
     private val netCallback = NetWatch()
     private val defaultCallback = NetWatch()
+    private val vpnCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(n: Network) = queueCheck()
+    }
 
     @Suppress("DEPRECATION")
     private fun underlying(): Network? {
@@ -94,7 +100,7 @@ class FirewallService : VpnService() {
     private fun watchPrivateDns(seconds: Long) {
         dnsWatch?.cancel(false)
         dnsWatch = later(seconds) {
-            val failing = if (dnsCheck == null) emptyList() else failingVpns()
+            val failing = if (privateDnsHost() == null) emptyList() else failingVpns()
             val testing = SystemClock.elapsedRealtime() - upAt < SETTLE_S * 1000
             if (!testing && failing.isNotEmpty()) {
                 dnsCheck?.windowMs = PrivateDnsCheck.SLOW_WINDOW_MS
@@ -130,6 +136,21 @@ class FirewallService : VpnService() {
         throw error
     }
 
+    private fun findDnsServers() { dnsServers = underlying()?.let { cm.getLinkProperties(it)?.dnsServers }.orEmpty() }
+
+    private fun destination(ip: InetAddress, port: Int): InetSocketAddress? {
+        val i = RESOLVERS.indexOf(ip)
+        val servers = dnsServers
+        return if (i < 0) InetSocketAddress(ip, port)
+            else if (servers.isEmpty() || (port != 53 && port != PrivateDnsCheck.PORT)) null
+            else InetSocketAddress(servers[i % servers.size], port)
+    }
+
+    private fun forward(t: ParcelFileDescriptor, cfg: Config): Forwarder {
+        val out = FileOutputStream(t.fileDescriptor)
+        return Forwarder({ b, n -> try { out.write(b, 0, n) } catch (_: IOException) { } }, ::destination).apply { keep(cfg::passes) }
+    }
+
     override fun onCreate() {
         super.onCreate()
         cm = getSystemService(ConnectivityManager::class.java)
@@ -141,6 +162,8 @@ class FirewallService : VpnService() {
             .build()
         cm.registerNetworkCallback(req, netCallback)
         cm.registerDefaultNetworkCallback(defaultCallback)
+        if (Build.VERSION.SDK_INT >= 31) cm.registerNetworkCallback(NetworkRequest.Builder().clearCapabilities()
+            .addTransportType(NetworkCapabilities.TRANSPORT_VPN).setIncludeOtherUidNetworks(true).build(), vpnCallback)
         val f = android.content.IntentFilter(Intent.ACTION_PACKAGE_ADDED).apply { addDataScheme("package") }
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(pkgRx, f, RECEIVER_EXPORTED)
         else registerReceiver(pkgRx, f)
@@ -164,17 +187,31 @@ class FirewallService : VpnService() {
     }
 
     /** What the tunnel should look like right now; rebuilt only when this changes. */
-    private data class Config(val wifi: Boolean, val strict: Boolean, val cut: Boolean,
-                              val listed: Map<String, Int>, val ips: Set<String>, val sched: Boolean)
+    private data class Config(val full: Boolean, val wifi: Boolean, val strict: Boolean, val cut: Boolean,
+                              val listed: Map<String, Int>, val ips: Set<String>, val sched: Boolean) {
+        private val uids = listed.values.toSet()
+        private val addresses = if (full) ips.filter(Rules::isIpLiteral).map(InetAddress::getByName).toSet() else emptySet()
+
+        private fun allows(uid: Int) = uid >= 0 && !cut && ((if (uid % 100_000 in SANDBOXES) uid - 10_000 else uid) in uids) == strict
+
+        fun passes(owner: Int) = owner == SHARED || allows(owner)
+
+        fun owner(uid: Int, to: InetAddress, port: Int) = if (allows(uid)) uid
+            else if (to in addresses || (uid in SYSTEM && (port == 53 || port == PrivateDnsCheck.PORT))) SHARED else BLOCKED
+    }
     @Volatile private var applied: Config? = null
-    private var lastListed = emptyMap<String, Int>()
+    private var last: Config? = null
     private var repeatEntry = false
+    private var failures = 0
+
+    private fun outdated() = tun == null || failures > 0 || desired() != applied
 
     private fun desired(): Config {
         val wifi = currentIsWifi()
         val strict = Rules.strict(this)
-        val ips = if (Build.VERSION.SDK_INT >= 33) Rules.allowedIps(this) else emptySet()
-        if (ScreenOff.active(this)) return Config(wifi, strict, true, emptyMap(), ips, false)
+        val full = if (tun == null) Rules.lockdown(this) else lockdown()
+        val ips = if (full || Build.VERSION.SDK_INT >= 33) Rules.allowedIps(this) else emptySet()
+        if (ScreenOff.active(this)) return Config(full, wifi, strict, true, emptyMap(), ips, false)
         // Apps blocked by an active schedule: removed from the allow-list (strict) or added to the block-list.
         val sched = Schedules.blockedNow(this)
         val base = Rules.listed(this, wifi)
@@ -182,7 +219,7 @@ class FirewallService : VpnService() {
         val dark = if (Extras.screenIsOn(this)) emptySet() else Extras.screenOnly(this)
         val temp = Extras.tempAllowed(this)
         val listed = (if (strict) base - sched - dark + temp else base + sched + dark - temp).mapNotNull { p -> uidOf(p)?.let { p to it } }.toMap()
-        return Config(wifi, strict, false, listed, ips, sched.isNotEmpty())
+        return Config(full, wifi, strict, false, listed, ips, sched.isNotEmpty())
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -193,12 +230,12 @@ class FirewallService : VpnService() {
         try { android.service.quicksettings.TileService.requestListeningState(this,
             android.content.ComponentName(this, FirewallTile::class.java)) } catch (_: Exception) { }
         if (intent?.action == ACTION_STOP) {
-            Guard.off(this)
+            Guard.off(this); Downtime.off(this)
             post { shutTunnel(); Rules.setStatus(this, "Off"); dropForeground(); stopSelf(startId) }
             return START_NOT_STICKY
         }
         post {
-            if (tun == null || desired() != applied) rebuild()
+            if (outdated()) rebuild()
             // Once the VPN is up Android binds to this service as a foreground service, so the
             // temporary notification is no longer needed.
             if (fg) dropForeground()
@@ -229,10 +266,15 @@ class FirewallService : VpnService() {
     private fun rebuild() {
         if (closed) return
         val cfg = desired()
-        val wifi = cfg.wifi
         val strict = cfg.strict
-        val sched = cfg.sched
         val listed = cfg.listed.keys
+        val current = applied
+        if (cfg.full && current?.full == true && current.ips == cfg.ips && forwarder?.alive == true && failures == 0) {
+            applied = cfg
+            forwarder?.keep(cfg::passes)
+            announce(cfg)
+            return
+        }
 
         val b = Builder()
             .setSession("Firewall")
@@ -242,7 +284,8 @@ class FirewallService : VpnService() {
             .addRoute("0.0.0.0", 0)
             .addRoute("::", 0)
             .addDnsServer(PrivateDnsCheck.RESOLVER)
-        if (Build.VERSION.SDK_INT >= 33) {
+        if (Build.VERSION.SDK_INT >= 29 && cfg.full) b.setMtu(Forwarder.MTU).setMetered(false).addDnsServer(PrivateDnsCheck.SERVER)
+        else if (Build.VERSION.SDK_INT >= 33) {
             // Allowed IPs bypass the tunnel for every app. Only literal addresses are accepted:
             // a hostname here would trigger a DNS lookup.
             for (ip in cfg.ips) try {
@@ -255,9 +298,9 @@ class FirewallService : VpnService() {
         fun add(pkg: String, allowed: Boolean) = try {
             if (allowed) b.addAllowedApplication(pkg) else b.addDisallowedApplication(pkg); true
         } catch (_: PackageManager.NameNotFoundException) { false }
-        val cut = cfg.cut
+        val cut = cfg.cut || cfg.full
         if (cut) {
-            // Screen-off cut: every app except us goes into the dropping tunnel.
+            // Screen-off cut, or Android blocking connections without VPN: every app except us goes into the tunnel.
             b.addDisallowedApplication(packageName)
         } else if (strict) {
             // Everything goes into the (dropping) tunnel except allowed apps.
@@ -270,7 +313,7 @@ class FirewallService : VpnService() {
 
         // Android keeps the old UIDs when the package list is unchanged, which misses a reinstalled app.
         // Repeating one entry makes the list differ, so the UIDs are worked out again.
-        val moved = cfg.listed != lastListed && listed == lastListed.keys
+        val moved = last?.let { it.full != cfg.full || (!cfg.full && cfg.listed != it.listed && listed == it.listed.keys) } == true
         val repeat = repeatEntry != moved
         if (repeat) {
             if (cut || strict) b.addDisallowedApplication(packageName) else listed.firstOrNull()?.let { add(it, true) }
@@ -280,20 +323,21 @@ class FirewallService : VpnService() {
             Log.e(TAG, "establish failed", e); null
         }
         if (newTun == null) {
-            applied = null
-            if (tun != null) Rules.setStatus(this, "Error: the latest change could not be applied")
-            else { Rules.setStatus(this, "Error: Android refused to start the firewall VPN"); stopSelf() }
+            Rules.setStatus(this, "Error: " + if (tun != null) "the latest change could not be applied" else "Android refused to start the firewall VPN")
+            if (failures++ < MAX_RETRIES) later(1L shl failures) { post { if (outdated()) rebuild() } } else if (tun == null) stopSelf()
             return
         }
+        failures = 0
 
         val first = tun == null
         stopTunnel()
         tun = newTun
         applied = cfg
-        lastListed = cfg.listed; repeatEntry = repeat
+        last = cfg; repeatEntry = repeat
         upAt = SystemClock.elapsedRealtime()
         synchronized(flows) { flows.clear() }
-        passPrivateDnsCheck(newTun)
+        findDnsServers()
+        if (cfg.full) forwarder = forward(newTun, cfg) else passPrivateDnsCheck(newTun)
         drainThread = Thread {
             val buf = ByteArray(32767)
             try {
@@ -307,12 +351,18 @@ class FirewallService : VpnService() {
             } catch (_: Exception) { }
         }.apply { isDaemon = true; start() }
 
-        val what = (if (sched) "schedule on · " else "") + if (strict) "strict · ${listed.size} app(s) allowed" else "${listed.size} app(s) blocked"
-        Rules.setStatus(this, if (cut) "Screen off · all internet blocked" else "${if (wifi) "Wi-Fi" else "Mobile data"} · $what")
-        onChange?.invoke()
-        if (first && Rules.isEnabled(this)) Guard.on(this)
-        watchLeaks(cfg)
+        announce(cfg)
+        if (first) { Downtime.up(this); if (Rules.isEnabled(this)) Guard.on(this); queueCheck() }
+        Rules.setLockdown(this, lockdown())
         watchPrivateDns(40)
+    }
+
+    private fun announce(cfg: Config) {
+        val what = (if (cfg.sched) "schedule on · " else "") +
+            if (cfg.strict) "strict · ${cfg.listed.size} app(s) allowed" else "${cfg.listed.size} app(s) blocked"
+        Rules.setStatus(this, if (cfg.cut) "Screen off · all internet blocked" else "${if (cfg.wifi) "Wi-Fi" else "Mobile data"} · $what")
+        onChange?.invoke()
+        watchLeaks(cfg)
     }
 
     private var leakTask: ScheduledFuture<*>? = null
@@ -320,7 +370,7 @@ class FirewallService : VpnService() {
     private fun watchLeaks(cfg: Config) {
         leakTask?.cancel(false)
         val blocked = LeakCheck.blockedUids(this, cfg.strict || cfg.cut, cfg.listed.keys)
-        LeakCheck.keep(blocked)
+        LeakCheck.keep(blocked, cfg.full)
         leakTask = later(60) { LeakCheck.track(this, blocked) }
     }
 
@@ -342,34 +392,38 @@ class FirewallService : VpnService() {
         } else return
         if (ver == 4 && dnsCheck?.handle(b, len, proto, off) == true) return
         if ((proto != 6 && proto != 17) || len < off + 4) return
-        if (proto == 6 && (len < off + 14 || (b[off + 13].toInt() and 0x02) == 0)) return // TCP SYN only
+        val cfg = applied ?: return
+        val fwd = forwarder
+        if (proto == 6 && (len < off + 14 || (b[off + 13].toInt() and 0x02) == 0)) { fwd?.packet(b, len, BLOCKED); return } // TCP SYN only
         val sport = ((b[off].toInt() and 0xFF) shl 8) or (b[off + 1].toInt() and 0xFF)
         val dport = ((b[off + 2].toInt() and 0xFF) shl 8) or (b[off + 3].toInt() and 0xFF)
 
         // A blocked app streaming over UDP (e.g. QUIC) sends a packet after packet on one flow.
         // Count the flow, not each packet, so we don't do an owner lookup (a system call) per packet.
-        if (proto == 17 && dport != 53) {
-            val now = System.currentTimeMillis()
-            val k = "${dst.hostAddress}|$dport|$sport"
-            val seen = synchronized(flows) {
-                val last = flows[k]
-                if (last != null && now - last < 10_000) true else { flows[k] = now; false }
-            }
-            if (seen) return
+        val k = "${dst.hostAddress}|$dport|$sport"
+        val now = SystemClock.elapsedRealtime()
+        if (proto == 17) {
+            val seen = synchronized(flows) { flows[k] }?.takeIf { it.cfg === cfg && now - it.at < 10_000 }
+            if (seen != null && seen.owner != BLOCKED) { fwd?.packet(b, len, seen.owner); return }
+            if (seen != null && dport != 53) return
         }
-
-        var host = dst.hostAddress ?: "?"
-        if (proto == 17 && dport == 53) dnsName(b, off + 8, len)?.let { host = it }
 
         val uid = if (Build.VERSION.SDK_INT >= 29) try {
             cm.getConnectionOwnerUid(proto, InetSocketAddress(src, sport), InetSocketAddress(dst, dport))
         } catch (_: Exception) { -1 } else -1
+        val owner = if (fwd == null) BLOCKED else cfg.owner(uid, dst, dport)
+        if (proto == 17) synchronized(flows) { flows[k] = Seen(cfg, owner, now) }
+        if (owner != BLOCKED) { fwd?.packet(b, len, owner); return }
+
+        var host = dst.hostAddress ?: "?"
+        if (proto == 17 && dport == 53) dnsName(b, off + 8, len)?.let { host = it }
         if (!ScreenOff.active(this)) ActivityLog.add(this, uid, host, dport, proto, GeoIp.country(dst), dst.hostAddress ?: "")
     }
 
+    private class Seen(val cfg: Config, val owner: Int, val at: Long)
     /** Recently seen UDP flows; oldest dropped past 512. Guarded by its own lock. */
-    private val flows = object : LinkedHashMap<String, Long>(64, 0.75f, true) {
-        override fun removeEldestEntry(e: MutableMap.MutableEntry<String, Long>?) = size > 512
+    private val flows = object : LinkedHashMap<String, Seen>(64, 0.75f, true) {
+        override fun removeEldestEntry(e: MutableMap.MutableEntry<String, Seen>?) = size > 512
     }
 
     private fun dnsName(b: ByteArray, start: Int, len: Int): String? {
@@ -399,16 +453,17 @@ class FirewallService : VpnService() {
     private fun stopTunnel() {
         drainThread?.interrupt(); drainThread = null
         dnsCheck?.close(); dnsCheck = null
+        forwarder?.close(); forwarder = null
         try { tun?.close() } catch (_: Exception) { }
         tun = null; applied = null
     }
 
-    private fun shutTunnel() { stopTunnel(); LeakCheck.keep(emptySet()); onChange?.invoke() }
+    private fun shutTunnel() { stopTunnel(); LeakCheck.keep(emptySet(), false); onChange?.invoke() }
 
     override fun onRevoke() {
-        Rules.setEnabled(this, false)
+        Rules.setEnabled(this, false); Rules.setLockdown(this, false)
         Rules.setStatus(this, "Off (another VPN took over)")
-        Guard.off(this)
+        Guard.off(this); Downtime.off(this)
         closed = true
         shutTunnel(); stopSelf()
     }
@@ -418,6 +473,7 @@ class FirewallService : VpnService() {
         worker.shutdownNow(); background.shutdownNow()
         try { cm.unregisterNetworkCallback(netCallback) } catch (_: Exception) { }
         try { cm.unregisterNetworkCallback(defaultCallback) } catch (_: Exception) { }
+        try { cm.unregisterNetworkCallback(vpnCallback) } catch (_: Exception) { }
         try { unregisterReceiver(pkgRx) } catch (_: Exception) { }
         try { unregisterReceiver(screenRx) } catch (_: Exception) { }
         if (live === this) live = null
@@ -429,9 +485,15 @@ class FirewallService : VpnService() {
         private const val ACTION_STOP = "stop"
         private const val EXTRA_FG = "fg"
         private const val FG_ID = 3
+        private const val MAX_RETRIES = 6
         private const val RETRY_S = 4L
         private const val SETTLE_S = 15L
         private const val IDLE_S = 900L
+        private const val BLOCKED = -1
+        private const val SHARED = -2
+        private val SYSTEM = 0 until android.os.Process.FIRST_APPLICATION_UID
+        private val SANDBOXES = 20_000..29_999
+        private val RESOLVERS = listOf(PrivateDnsCheck.RESOLVER, PrivateDnsCheck.SERVER).map(InetAddress::getByName)
 
         @Volatile private var live: FirewallService? = null
         @Volatile var onChange: (() -> Unit)? = null

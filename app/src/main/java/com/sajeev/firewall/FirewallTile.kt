@@ -15,7 +15,8 @@ class FirewallTile : TileService() {
         if (Rules.isEnabled(this)) {
             // With app lock on, turning the firewall OFF must go through the lock: open the app
             // (Android asks to unlock the phone first; the app then asks for its own lock).
-            if (Security.lockEnabled(this) && Security.deviceSecure(this)) { openApp(); return }
+            // The app also warns first when turning off would leave every app offline.
+            if (FirewallService.lockdown() || (Security.lockEnabled(this) && Security.deviceSecure(this))) { openApp(); return }
             if (isLocked) { unlockAndRun { turnOff() }; return }
             turnOff()
         } else if (VpnService.prepare(this) == null) {
